@@ -42,7 +42,8 @@ export async function serviceBoxes(db: EdgeDb, teamId: string, service: string) 
     .select({ boxId: edgeServiceBoxes.boxId, options: edgeServiceBoxes.options })
     .from(edgeServiceBoxes)
     .where(inTeam(edgeServiceBoxes, teamId, eq(edgeServiceBoxes.service, service)))
-    .orderBy(edgeServiceBoxes.assignedAt)
+    // Saved in the same second, boxes keep one order (the first connected one answers).
+    .orderBy(edgeServiceBoxes.assignedAt, edgeServiceBoxes.boxId)
     .all();
   return rows.map((r) => ({ boxId: r.boxId, options: parseOptions(r.options) }));
 }

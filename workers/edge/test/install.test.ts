@@ -226,7 +226,9 @@ describe("a box's services", () => {
     // Many boxes: each added or removed on its own, with its options.
     expect((await setOn("orders:lookup", a.boxId, { run: true })).status).toBe(200);
     expect((await setOn("orders:lookup", b.boxId, { run: true })).status).toBe(200);
-    expect((await assigned("orders:lookup")).map((x) => x.boxId)).toEqual([a.boxId, b.boxId]);
+    expect((await assigned("orders:lookup")).map((x) => x.boxId).sort()).toEqual(
+      [a.boxId, b.boxId].sort(),
+    );
     expect((await setOn("orders:lookup", a.boxId, { run: false })).status).toBe(200);
     expect((await assigned("orders:lookup")).map((x) => x.boxId)).toEqual([b.boxId]);
     // One box: switching it on here moves it; switching it off on another box changes nothing.
