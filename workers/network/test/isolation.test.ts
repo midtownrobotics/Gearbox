@@ -38,6 +38,11 @@ async function seed(team: TeamUsers): Promise<Seeded> {
   const tag = `t${crypto.randomUUID().slice(0, 8)}`;
   const mac = `02:${crypto.randomUUID().slice(0, 2)}:00:00:00:01`;
   const { admin } = team;
+  // Recording sites is off by default (E.8): on, so each team has browsing data to keep apart.
+  await jsonAs(admin, "/network/control/settings", {
+    method: "PATCH",
+    body: { recordSites: true },
+  });
   const box = (path: string, body: unknown) =>
     fromBox(team.teamId, path, { method: "POST", body: JSON.stringify(body) });
 

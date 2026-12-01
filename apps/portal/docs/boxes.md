@@ -15,7 +15,19 @@ Switch edge boxes on on **Integrations**; then **Boxes** is in Admin. Only admin
 ## What a box needs
 
 - A small Linux computer (a Raspberry Pi 4 or 5, an Orange Pi 5, a small PC) with internet access.
-- What the services you'll run on it need: two network ports to be the shop's router (Network), a printer it can reach (printing), a door switch and a speaker (door sounds).
+- What the services you'll run on it need (below).
+
+## What each service needs
+
+| Service | App | What the box needs |
+| --- | --- | --- |
+| Network | Network | Two wired network ports: one to the internet (a router or a cellular hotspot), one to the shop's network. The box is the shop's router, set up by hand (`infra/edge`). One box per team |
+| Shop drive | Network | Space for the files (the shop's router box gives it 10 GB). Anyone on the shop network can reach it, so only use it for files that are fine for anyone there to see |
+| Door sounds | Network | A door switch wired to a GPIO pin, and a speaker on the box's audio output. The input and the speaker are options |
+| Printing | Shop | A printer it can reach, with CUPS installed (`sudo apt install cups`). It can run on several boxes: a box near each printer |
+| Part lookup | Orders | Only internet access. It can run on several boxes |
+
+The Boxes page shows what each box has (under **Details**), and the page where you choose boxes marks one that seems to lack something.
 
 ## Add a box
 

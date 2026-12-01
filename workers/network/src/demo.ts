@@ -64,7 +64,9 @@ export async function loadDemo(db: NetworkDb, teamId: string) {
   const today = now - (now % (24 * HOUR));
   await db
     .insert(netSettings)
-    .values(withTeam(teamId, { capBytes: 50 * GB, cycleStartDay: 1, updatedAt: now }));
+    .values(
+      withTeam(teamId, { capBytes: 50 * GB, cycleStartDay: 1, updatedAt: now, recordSites: 1 }),
+    );
   for (const [i, client] of CLIENTS.entries()) {
     await db.insert(netClients).values(
       withTeam(teamId, {

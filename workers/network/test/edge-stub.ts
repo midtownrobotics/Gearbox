@@ -47,6 +47,16 @@ const OLD_ROWS: Record<string, Record<string, unknown>[]> = {
     },
   ],
   net_blocklist_domains: [{ teamId: OLD_TEAM, blocklistId: 880, domain: "games.example.com" }],
+  net_site_usage_daily: [
+    {
+      teamId: OLD_TEAM,
+      mac: "02:00:00:00:88:01",
+      ts: 1,
+      site: "old.example.com",
+      dlBytes: 10,
+      ulBytes: 1,
+    },
+  ],
 };
 
 export async function edgeStub(request: Request) {

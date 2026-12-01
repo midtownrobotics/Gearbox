@@ -74,6 +74,8 @@ export const netSettings = sqliteTable("net_settings", {
   timeZone: text("time_zone"),
   /** The state version the Network box last applied (blocking "pending" until it matches). */
   appliedStateVersion: integer("applied_state_version").notNull().default(0),
+  /** 1: the sites each device uses are recorded (off by default, migration 0002). */
+  recordSites: integer("record_sites").notNull().default(0),
 });
 
 export const netBlocklists = sqliteTable("net_blocklists", {

@@ -21,6 +21,7 @@ describe("Network's team settings", () => {
       cycleStartDay: 1,
       enforce: false,
       dnsHardening: false,
+      recordSites: false,
     });
   });
 

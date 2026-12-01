@@ -54,6 +54,7 @@ As of 10 October 2026, five of the six Phase 0 steps are done on `main`, Phase 1
 
 | Change | Roadmap step | Pull request |
 | --- | --- | --- |
+| Network only records the sites each device uses once a team's admins switch on **Record sites** (Controls), off by default; switching it off deletes them, and the box stops sending them. The privacy policy and terms say so, and Portal's Edge boxes doc says what each service needs from a box | Edge E.8, E.9 | This PR |
 | Edge has no app of its own: edge boxes are switched on on the team's Integrations page, and its Boxes and Add a box pages are in the team home's Admin. Edge's address only answers boxes; its pages go to Boxes | Edge (beside E.7) | This PR |
 | A tenth app, **Network**: Edge's network pages (usage, sites, devices, blocking), the shop drive and door sounds move into it, with its own worker and database; each team's history is copied from Edge by itself. Its services run on the boxes chosen on its Admin page, and boxes send it their data through Edge. Edge is now only for managing boxes | Edge E.7 | This PR |
 | Shop and Orders own printing and part lookup on the team's edge boxes: admins choose the boxes on Shop's new Printers page and Orders' Admin page; printing can run on several boxes, with every box's printers on Shop's new Print page. Edge's Print and Printers pages are gone. App workers reach their services through `edgeService()` in `@g3/auth` | Edge E.6 | This PR |
@@ -498,7 +499,7 @@ After Phase 6 a team can build its own variant of an app, submit it, and see it 
 
 **The plan is in `docs/roadmap/edge.md`.** In short (decided 30 November 2026): a box starts blank and runs only the Edge agent, a supervisor, and a team pairs as many boxes as it likes. The Edge app is admin-only box management. Services belong to apps: each app lists them in its manifest, and admins choose on the app's Admin page which boxes run them; the box downloads each as its own bundle and runs it as its own process. App workers call a service, never a box, and the edge Worker merges or routes the call across boxes. Edge's network pages, the shop drive and door sounds move to a new Network app.
 
-Steps E.0 to E.7 are done (the box link, team-scoped data, a key per box; many boxes per team, added with one install command, paired with a code and updated from the Boxes page; the agent as a supervisor running each feature as its own service from a small bundle; admins choosing which boxes run each service, with its options; Shop and Orders owning printing and part lookup as their own services; and a Network app with Edge's network pages, data, drive and door sounds, so Edge only manages boxes). E.8 to E.10 are not started: privacy, the setup kit, and custom services.
+Steps E.0 to E.8 are done (the box link, team-scoped data, a key per box; many boxes per team, added with one install command, paired with a code and updated from the Boxes page; the agent as a supervisor running each feature as its own service from a small bundle; admins choosing which boxes run each service, with its options; Shop and Orders owning printing and part lookup as their own services; and a Network app with Edge's network pages, data, drive and door sounds, so Edge only manages boxes). E.8 to E.10 are not started: privacy, the setup kit, and custom services.
 
 ## Pit log downloader
 
@@ -670,7 +671,7 @@ The risk that matters most is one team seeing another team's data. Most of the s
 
 - [ ] Does Gearbox need a representative in the EU? This is a question for your reviewer.
 - [ ] Should any country be listed as unsupported, beyond those US sanctions rule out? Also for your reviewer.
-- [ ] Is Network's per-site tracking off by default for other teams' boxes (E.8)? The privacy policy and terms now describe what it records, and the terms make each team tell the people on its network.
+- [x] Is Network's per-site tracking off by default for other teams' boxes (E.8)? Yes, for every team: **Record sites** is off until a team's admins switch it on, and switching it off deletes them (decided 1 December 2026). The privacy policy and terms say so.
 
 ### Answered
 

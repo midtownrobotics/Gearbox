@@ -66,14 +66,16 @@ export const networkAgentRouter = new Hono<AppEnv>()
       if (!batch) return c.json({ error: "Invalid sites batch." }, 400);
       return batch;
     }),
-    async (c) =>
-      c.json(
-        await ingestSites(
-          createNetworkDb(c.env.NETWORK_DB),
-          c.get("teamId"),
-          c.req.valid("json").rows,
-        ),
-      ),
+    async (c) => {
+      const db = createNetworkDb(c.env.NETWORK_DB);
+      const teamId = c.get("teamId");
+      // Recording sites is off (docs/roadmap/edge.md, E.8): a box that hasn't heard yet is told by
+      // the state version, and what it sent is dropped.
+      if ((await getSettings(db, teamId)).recordSites !== 1) {
+        return c.json({ ok: true, ignored: true });
+      }
+      return c.json(await ingestSites(db, teamId, c.req.valid("json").rows));
+    },
   );
 
 /** Routes for the UI (G3ID session). Everyone can read; admins can edit. */
@@ -316,7 +318,7 @@ export const networkRouter = new Hono<AppEnv>()
       if (changed.length > 0) {
         await logTeamChange(c.env, teamId, {
           userId: c.get("userId"),
-          app: "edge",
+          app: "network",
           what: "Data cap",
           changed: settingLabels(manifest, changed),
         });

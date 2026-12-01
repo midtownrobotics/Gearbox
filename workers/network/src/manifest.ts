@@ -53,6 +53,15 @@ export const manifest = defineManifest({
       editedBy: "admin",
       page: "/controls",
     },
+    {
+      key: "recordSites",
+      label: "Record sites",
+      type: "boolean",
+      default: false,
+      help: "The sites each device uses, seen only by admins; switching it off deletes them",
+      editedBy: "admin",
+      page: "/controls",
+    },
   ],
   plugins: [],
   // What Network runs on the team's edge boxes (docs/roadmap/edge.md, E.7): admins choose the

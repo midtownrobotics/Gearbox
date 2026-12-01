@@ -30,6 +30,8 @@ export class Pusher {
     private worker: NetworkClient,
     /** Called with the desired-state version from each worker response. */
     private onStateVersion: (version: number) => void = () => {},
+    /** Whether the team records sites; while it doesn't, finished hours are dropped, not sent. */
+    private recordSites: () => boolean = () => true,
   ) {}
 
   flush(): Promise<void> {
@@ -85,6 +87,10 @@ export class Pusher {
     for (;;) {
       const hours = this.sites.unsentHours(before, SITE_HOURS_PER_BATCH);
       if (hours.length === 0) return;
+      if (!this.recordSites()) {
+        this.sites.markHoursSent(hours);
+        continue;
+      }
       const res = await this.worker.sites.$post({
         json: { rows: this.sites.rowsFor(hours, TOP_SITES_PER_CLIENT_HOUR) },
       });

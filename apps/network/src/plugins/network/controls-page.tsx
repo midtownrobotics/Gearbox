@@ -3,6 +3,7 @@ import {
   Button,
   Card,
   ConfirmButton,
+  ConfirmQuestion,
   ErrorBanner,
   Loading,
   Page,
@@ -34,6 +35,7 @@ async function mutate(
 }
 
 export function ControlsPage() {
+  const [stoppingSites, setStoppingSites] = useState(false);
   const { data, error, reload } = useLoad(loadControls, []);
   const [actionError, setActionError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -92,6 +94,36 @@ export function ControlsPage() {
               )
             }
           />
+          <Toggle
+            label="Record sites"
+            description="Keep the sites each device uses, for Sites and a device's page. Only admins see them. Switching it off deletes them."
+            checked={data.recordSites}
+            disabled={busy}
+            onChange={(recordSites) =>
+              recordSites
+                ? run(() =>
+                    mutate(() => api.network.control.settings.$patch({ json: { recordSites } })),
+                  )
+                : setStoppingSites(true)
+            }
+          />
+          {stoppingSites && (
+            <ConfirmQuestion
+              size="sm"
+              question="Stop recording sites? The sites recorded so far are deleted, and can't be brought back."
+              confirmLabel="Stop and delete"
+              keepLabel="Keep recording"
+              onKeep={() => setStoppingSites(false)}
+              onConfirm={() => {
+                setStoppingSites(false);
+                void run(() =>
+                  mutate(() =>
+                    api.network.control.settings.$patch({ json: { recordSites: false } }),
+                  ),
+                );
+              }}
+            />
+          )}
         </div>
       </Card>
 

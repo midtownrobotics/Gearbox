@@ -16,7 +16,7 @@ import { writeAudit } from "../../lib/audit";
 import { chunk, rowsPerInsert } from "../../lib/d1";
 import { manifest } from "../../manifest";
 import type { AppEnv } from "../../types";
-import { getSettings, teamTimeZone } from "./common";
+import { getSettings, recordSitesStatements, teamTimeZone } from "./common";
 import { clientName } from "./common";
 import {
   GRANT_DURATIONS,
@@ -92,6 +92,7 @@ export const controlRouter = new Hono<AppEnv>()
       now: t,
       enforce: settings.enforce === 1,
       dnsHardening: settings.dnsHardening === 1,
+      recordSites: settings.recordSites === 1,
       stateVersion: settings.stateVersion,
       appliedStateVersion: settings.appliedStateVersion,
       blocklists,
@@ -111,11 +112,12 @@ export const controlRouter = new Hono<AppEnv>()
     "/settings",
     requireAdmin,
     validator("json", (value, c) => {
-      const { enforce, dnsHardening } = (value ?? {}) as Record<string, unknown>;
-      const out: { enforce?: boolean; dnsHardening?: boolean } = {};
+      const { enforce, dnsHardening, recordSites } = (value ?? {}) as Record<string, unknown>;
+      const out: { enforce?: boolean; dnsHardening?: boolean; recordSites?: boolean } = {};
       for (const [key, v] of [
         ["enforce", enforce],
         ["dnsHardening", dnsHardening],
+        ["recordSites", recordSites],
       ] as const) {
         if (v === undefined) continue;
         if (typeof v !== "boolean") return c.json({ error: `${key} must be true or false.` }, 400);
@@ -130,19 +132,27 @@ export const controlRouter = new Hono<AppEnv>()
       const flag = (v: boolean | undefined) => (v === undefined ? undefined : v ? 1 : 0);
       const teamId = c.get("teamId");
       const before = await getSettings(db, teamId);
-      const changed = (["enforce", "dnsHardening"] as const).filter(
+      const changed = (["enforce", "dnsHardening", "recordSites"] as const).filter(
         (key) => changes[key] !== undefined && changes[key] !== Boolean(before[key]),
       );
-      await db
-        .update(netSettings)
-        .set({ enforce: flag(changes.enforce), dnsHardening: flag(changes.dnsHardening) })
-        .where(inTeam(netSettings, teamId));
+      if (changes.enforce !== undefined || changes.dnsHardening !== undefined) {
+        await db
+          .update(netSettings)
+          .set({ enforce: flag(changes.enforce), dnsHardening: flag(changes.dnsHardening) })
+          .where(inTeam(netSettings, teamId));
+      }
+      // Off deletes the sites recorded so far (common.ts).
+      if (changed.includes("recordSites")) {
+        await db.batch([...recordSitesStatements(db, teamId, Boolean(changes.recordSites))]);
+      }
       await afterChange(c, db, "network.control.settings", changes);
       if (changed.length > 0) {
         await logTeamChange(c.env, teamId, {
           userId: c.get("userId"),
-          app: "edge",
-          what: "Network blocking",
+          app: "network",
+          what: changed.includes("recordSites")
+            ? "Network blocking and site recording"
+            : "Network blocking",
           changed: settingLabels(manifest, [...changed]),
         });
       }

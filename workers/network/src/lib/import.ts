@@ -96,6 +96,10 @@ export async function continueImport(
         await insert.onConflictDoNothing().run();
       }
     }
+    // A team that recorded sites in Edge keeps recording them (docs/roadmap/edge.md, E.8).
+    if (rows.length > 0 && (table === netSiteUsage || table === netSiteUsageDaily)) {
+      await db.update(netSettings).set({ recordSites: 1 }).where(inTeam(netSettings, teamId)).run();
+    }
     if (rows.length < PAGE) {
       tableIndex++;
       afterRow = 0;

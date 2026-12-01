@@ -128,6 +128,8 @@ export async function desiredState(db: NetworkDb, teamId: string) {
     version: settings.stateVersion,
     enforce: settings.enforce === 1,
     dnsHardening: settings.dnsHardening === 1,
+    /** Whether the box sends the sites each device uses (off: it drops them). */
+    recordSites: settings.recordSites === 1,
     blocklists: lists
       .filter((l) => l.enabled && l.domains.length > 0)
       .map(({ id, action, rateKbps, domains }) => ({ id, action, rateKbps, domains })),

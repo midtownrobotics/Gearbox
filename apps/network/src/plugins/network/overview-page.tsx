@@ -183,6 +183,10 @@ function TopSites({ label }: { label: string }) {
         <ErrorBanner message={error} />
       ) : !data ? (
         <Loading />
+      ) : !data.recording ? (
+        <p className="text-sm text-secondary-400">
+          Recording sites is off. Switch it on under Controls.
+        </p>
       ) : sites.length === 0 ? (
         <p className="text-sm text-secondary-400">No site data for these dates.</p>
       ) : (

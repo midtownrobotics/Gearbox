@@ -27,8 +27,12 @@ export const sitesRouter = new Hono<AppEnv>()
     const teamId = c.get("teamId");
     const range = await pageRange(c, db, teamId);
     if ("error" in range) return c.json({ error: range.error }, 400);
-    const sites = await topSites(db, teamId, range.from, range.to);
-    return c.json({ range: plain(range), sites });
+    const [sites, settings] = await Promise.all([
+      topSites(db, teamId, range.from, range.to),
+      getSettings(db, teamId),
+    ]);
+    // Whether the team records sites (off by default): the pages say so when it doesn't.
+    return c.json({ range: plain(range), sites, recording: settings.recordSites === 1 });
   })
   .get("/site/:site", requireAdmin, rangeQuery, async (c) => {
     const db = createNetworkDb(c.env.NETWORK_DB);
@@ -76,5 +80,6 @@ export const sitesRouter = new Hono<AppEnv>()
     return c.json({
       range: plain(range),
       sites: await clientSites(db, teamId, mac, range.from, range.to),
+      recording: (await getSettings(db, teamId)).recordSites === 1,
     });
   });

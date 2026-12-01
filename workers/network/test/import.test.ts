@@ -38,6 +38,8 @@ describe("the copy from Edge", () => {
       blocklists: { name: string; domains: string[] }[];
     }>(team.admin, "/network/control");
     expect(control.enforce).toBe(true);
+    // It recorded sites in Edge, so it still does (E.8).
+    expect((control as unknown as { recordSites: boolean }).recordSites).toBe(true);
     expect(control.blocklists.map((l) => [l.name, l.domains])).toEqual([
       ["Games", ["games.example.com"]],
     ]);

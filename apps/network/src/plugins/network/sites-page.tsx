@@ -38,6 +38,15 @@ export function SitesPage() {
   return (
     <Page title="Sites">
       <RangePicker range={data.range} />
+      {!data.recording && (
+        <p className="rounded-lg border border-line bg-inset px-4 py-3 text-sm text-secondary-700">
+          Recording sites is off, so nothing new is added here. Switch it on under{" "}
+          <Link to="/controls" className="text-primary-700 underline">
+            Controls
+          </Link>
+          .
+        </p>
+      )}
       <p className="text-sm text-secondary-500">
         Data by site for {rangeLabel(data.range)}, updated hourly. “(unknown)” is traffic the box
         couldn’t name, such as VPNs; “(other)” is each device’s smaller sites.

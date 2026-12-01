@@ -115,6 +115,11 @@ export class Enforcer {
     return { lanInterface, wanInterface, lanIp };
   }
 
+  /** Whether the team records sites (its last-known state; recorded until a state says not). */
+  get recordSites() {
+    return this.state?.recordSites !== false;
+  }
+
   /** Re-applies the last-known state (at startup and every collection). */
   async ensure() {
     if (this.state) await this.apply(this.state);

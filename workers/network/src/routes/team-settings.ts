@@ -4,7 +4,7 @@ import { createNetworkDb } from "../db";
 import { netSettings } from "../db/schema";
 import { writeAudit } from "../lib/audit";
 import { manifest } from "../manifest";
-import { getSettings } from "../modules/network/common";
+import { getSettings, recordSitesStatements } from "../modules/network/common";
 import { bumpStateVersion, pokeAgent } from "../modules/network/control";
 import type { AppEnv } from "../types";
 
@@ -20,6 +20,7 @@ export const teamSettingsRouter = teamSettingsRoutes<AppEnv>(manifest, "Network 
         cycleStartDay: settings.cycleStartDay,
         enforce: settings.enforce === 1,
         dnsHardening: settings.dnsHardening === 1,
+        recordSites: settings.recordSites === 1,
       },
       secretsSet: {},
       integrations: {},
@@ -30,7 +31,12 @@ export const teamSettingsRouter = teamSettingsRoutes<AppEnv>(manifest, "Network 
     const teamId = c.get("teamId");
     await getSettings(db, teamId);
     const flag = (v: unknown) => (v === undefined ? undefined : v ? 1 : 0);
-    const toBox = changes.enforce !== undefined || changes.dnsHardening !== undefined;
+    const before = await getSettings(db, teamId);
+    const sitesChange =
+      changes.recordSites !== undefined &&
+      Boolean(changes.recordSites) !== (before.recordSites === 1);
+    const toBox =
+      changes.enforce !== undefined || changes.dnsHardening !== undefined || sitesChange;
     await db.batch([
       db
         .update(netSettings)
@@ -49,6 +55,7 @@ export const teamSettingsRouter = teamSettingsRoutes<AppEnv>(manifest, "Network 
         "network.settings.update",
         changes,
       ),
+      ...(sitesChange ? recordSitesStatements(db, teamId, Boolean(changes.recordSites)) : []),
       ...(toBox ? [bumpStateVersion(db, teamId)] : []),
     ]);
     if (toBox) c.executionCtx.waitUntil(pokeAgent(c.env, teamId));

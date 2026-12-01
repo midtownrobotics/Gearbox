@@ -14,7 +14,7 @@ Do these as an admin, once the box is added in Edge.
 - [ ] On **Admin**, under **Network**, choose the box that's your shop's router. Leave its ports and address blank unless the box names them differently
 - [ ] Choose boxes for the **Shop drive** and **Door sounds** too, if you use them
 - [ ] Set the monthly data cap on **Overview**, if your internet is metered
-- [ ] Look at **Controls** before switching blocking on
+- [ ] Look at **Controls** before switching blocking on, and decide whether to **Record sites** (off unless you switch it on; tell your shop network's users if you do)
 
 Network runs on one box at a time: the one between your shop's devices and the internet. A box that seems to lack two wired network ports is marked; you can still choose it.
 
