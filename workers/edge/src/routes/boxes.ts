@@ -15,10 +15,9 @@ import {
 } from "../lib/agent";
 import { writeAudit } from "../lib/audit";
 import { newPairingCode, normalizeCode, sha256, teamBox, teamBoxes } from "../lib/box-key";
+import type { InterfacesResponse } from "../lib/interface-types";
 import { latestRelease } from "../lib/releases";
 import { SERVICES } from "../lib/services";
-import { getSettings } from "../modules/network/common";
-import type { InterfacesResponse } from "../modules/network/interface-types";
 import type { AppEnv } from "../types";
 
 const TOO_OLD_TO_UPDATE =
@@ -114,9 +113,8 @@ export const boxesRouter = new Hono<AppEnv>()
   .get("/", requireAdmin, async (c) => {
     const db = createEdgeDb(c.env.EDGE_DB);
     const teamId = c.get("teamId");
-    const [boxes, settings, release, assigned] = await Promise.all([
+    const [boxes, release, assigned] = await Promise.all([
       teamBoxes(db, teamId),
-      getSettings(db, teamId),
       latestRelease(c.env.RELEASES),
       db
         .select({ service: edgeServiceBoxes.service, boxId: edgeServiceBoxes.boxId })
@@ -127,8 +125,6 @@ export const boxesRouter = new Hono<AppEnv>()
     const links = await Promise.all(boxes.map((b) => linkStatus(c.env, b.id).catch(() => null)));
     return c.json({
       now: now(),
-      /** Latest network settings version; the Network box is up to date when it has applied it. */
-      stateVersion: settings.stateVersion,
       /** The newest agent a box can update to (null until one is published). */
       latestVersion: release?.version ?? null,
       boxes: boxes.map((b, i) => ({

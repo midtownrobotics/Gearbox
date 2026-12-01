@@ -30,6 +30,7 @@ const WORKERS: Record<string, Exclude<AppName, "portal">> = {
   edge: "edge",
   g3id: "id",
   inventory: "inventory",
+  network: "network",
   orders: "orders",
   pit: "pit",
   schedule: "schedule",

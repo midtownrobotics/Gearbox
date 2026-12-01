@@ -15,12 +15,8 @@ export function formatBytes(bytes: number): string {
 
 export const GB = 1e9;
 
-// Dates and times are the box's local time (it's in the shop), as the worker counts days and
-// billing cycles. Set from /me when the app loads (shared/auth.tsx).
-let timeZone = "UTC";
-export function setBoxTimeZone(zone: string) {
-  timeZone = zone;
-}
+/** Edge shows times in the viewer's own time zone (Network counts days in its box's). */
+const timeZone: string | undefined = undefined;
 
 const format = (ts: number, options: Intl.DateTimeFormatOptions) =>
   new Intl.DateTimeFormat("en-US", { timeZone, ...options }).format(new Date(ts * 1000));

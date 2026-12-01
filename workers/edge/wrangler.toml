@@ -4,13 +4,14 @@ name = "edge"
 main = "src/index.ts"
 compatibility_date = "2026-05-17"
 
-# Daily rollup of old usage rows, team by team (src/modules/network/index.ts).
-[triggers]
-crons = ["30 8 * * *"]
-
 [[services]]
 binding = "G3ID"
 service = "g3id"
+
+# Network: what its boxes send it (routes/service-calls.ts' calls out).
+[[services]]
+binding = "NETWORK"
+service = "network"
 
 [[d1_databases]]
 binding = "EDGE_DB"
@@ -47,12 +48,13 @@ name = "edge-production"
 # No workers.dev address: the gateway is the only way in, so its identity headers can be trusted.
 workers_dev = false
 
-[env.production.triggers]
-crons = ["30 8 * * *"]
-
 [[env.production.services]]
 binding = "G3ID"
 service = "g3id-production"
+
+[[env.production.services]]
+binding = "NETWORK"
+service = "network-production"
 
 [[env.production.d1_databases]]
 binding = "EDGE_DB"
@@ -88,12 +90,13 @@ workers_dev = false
 [env.staging.define]
 __G3_STAGING__ = "true"
 
-[env.staging.triggers]
-crons = ["30 8 * * *"]
-
 [[env.staging.services]]
 binding = "G3ID"
 service = "g3id-staging"
+
+[[env.staging.services]]
+binding = "NETWORK"
+service = "network-staging"
 
 [[env.staging.d1_databases]]
 binding = "EDGE_DB"

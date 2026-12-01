@@ -3,7 +3,6 @@ import { env } from "cloudflare:test";
 import { type TestUser, newTeamId, teamUsers } from "@g3/testing/users";
 import { call, callAs, jsonAs } from "@g3/testing/worker";
 import { afterEach, describe, expect, it } from "vitest";
-import { networkScheduled } from "../src/modules/network";
 import { ALL_SERVICES, boxCall, pairBox, runOn, trade } from "./box";
 
 // Each team has its own boxes (roadmap Phase 3, E.1 and E.2; docs/roadmap/edge.md, E.3): each box
@@ -11,7 +10,6 @@ import { ALL_SERVICES, boxCall, pairBox, runOn, trade } from "./box";
 // (E.5), and the team's data, settings and days (in its Network box's time zone) are its own.
 
 const database = (env as unknown as { EDGE_DB: D1Database }).EDGE_DB;
-const DAY = 86400;
 
 async function teamWithBox() {
   const team = teamUsers(newTeamId());
@@ -90,7 +88,7 @@ describe("pairing", () => {
   it("lets admins move a service to another box, rename and remove boxes", async () => {
     const a = await teamWithBox();
     const laser = await pairBox(a.team.admin, "Laser");
-    await runOn(a.team.admin, "edge:network", [laser.boxId]);
+    await runOn(a.team.admin, "network:router", [laser.boxId]);
     expect(await state(a.team.teamId, laser.key)).toBe(200);
     expect(await state(a.team.teamId, a.key)).toBe(409);
     await jsonAs(a.team.admin, `/boxes/${laser.boxId}`, {
@@ -102,7 +100,7 @@ describe("pairing", () => {
       "/boxes",
     );
     const runsNetwork = (b: { services: { id: string }[] }) =>
-      b.services.some((s) => s.id === "edge:network");
+      b.services.some((s) => s.id === "network:router");
     expect(boxes.filter(runsNetwork).map((b) => b.name)).toEqual(["Shop box"]);
 
     // Removing a box stops its key and its services.
@@ -110,9 +108,9 @@ describe("pairing", () => {
     expect(await state(a.team.teamId, laser.key)).toBe(401);
     const left = await jsonAs<{ services: { id: string; assigned: unknown[] }[] }>(
       a.team.admin,
-      "/services?app=edge",
+      "/services?app=network",
     );
-    expect(left.services.find((s) => s.id === "edge:network")?.assigned).toEqual([]);
+    expect(left.services.find((s) => s.id === "network:router")?.assigned).toEqual([]);
   });
 
   it("is for admins only, never from a kiosk", async () => {
@@ -161,116 +159,47 @@ describe("a box's link", () => {
   });
 });
 
-describe("a team's network data", () => {
-  it("is counted per team, even for keys every box sends", async () => {
-    const a = await teamWithBox();
-    const b = await teamWithBox();
-    const ts = Math.floor(Date.now() / 1000 / 300) * 300 - 600;
-    for (const [{ team, key }, bytes] of [
-      [a, 1000],
-      [b, 7000],
-    ] as const) {
-      await boxCall(team.teamId, key, "/agent/network/usage", {
+describe("a box's calls out to the app that owns a service", () => {
+  type Passed = { path: string; team: string; box: string; agentVersion: string; body: string };
+  it("pass on to the app, with the team and box, only from a box that runs it", async () => {
+    const { team, key, boxId } = await teamWithBox();
+    const res = await boxCall(team.teamId, key, "/agent/services/network:router/out/usage?x=1", {
+      method: "POST",
+      body: JSON.stringify({ samples: [] }),
+    });
+    expect(res.status).toBe(200);
+    // Network's answer comes back as it was, its state version too.
+    expect(res.headers.get("X-G3-State-Version")).toBe("7");
+    expect((await res.json()) as Passed).toMatchObject({
+      path: "/api/internal/edge/router/usage?x=1",
+      team: team.teamId,
+      box: boxId,
+      agentVersion: "test",
+      body: '{"samples":[]}',
+    });
+    const laser = await pairBox(team.admin, "Laser");
+    const other = await boxCall(
+      team.teamId,
+      laser.key,
+      "/agent/services/network:router/out/usage",
+      {
         method: "POST",
-        body: JSON.stringify({ samples: [[ts, "_wan", bytes, 0]], clients: [] }),
-      });
-    }
-    const used = async (user: typeof a.team.student) =>
-      (await jsonAs<{ used: number }>(user, "/network/overview")).used;
-    expect(await used(a.team.student)).toBe(1000);
-    expect(await used(b.team.student)).toBe(7000);
+        body: "{}",
+      },
+    );
+    expect(other.status).toBe(409);
   });
 
-  it("starts a new team with no cap set and cycles from the 1st", async () => {
-    const team = teamUsers(newTeamId());
-    expect(await jsonAs(team.student, "/network/settings")).toEqual({
-      capBytes: 0,
-      cycleStartDay: 1,
-    });
-  });
-});
-
-describe("local time", () => {
-  it("is the box's: days and 'until midnight' grants follow the zone it reports", async () => {
+  it("keep the paths agents from before services use for Network", async () => {
     const { team, key } = await teamWithBox();
-    const mac = "02:aa:bb:cc:dd:01";
-    const now = Math.floor(Date.now() / 1000);
-    await boxCall(team.teamId, key, "/agent/network/usage", {
-      method: "POST",
-      headers: { "X-G3-Agent-Time-Zone": "Pacific/Auckland" },
-      body: JSON.stringify({
-        samples: [[Math.floor(now / 300) * 300 - 300, mac, 10, 10]],
-        clients: [{ mac, hostname: "laptop", ip: "192.168.50.9" }],
-      }),
-    });
-    await new Promise((r) => setTimeout(r, 50));
-    expect(await jsonAs(team.student, "/me")).toMatchObject({ timeZone: "Pacific/Auckland" });
-
-    const grant = await jsonAs<{ expiresAt: number }>(team.admin, "/network/control/grants", {
-      method: "POST",
-      body: { mac, blocklistId: null, duration: "today" },
-    });
-    const midnight = new Intl.DateTimeFormat("en-US", {
-      timeZone: "Pacific/Auckland",
-      hourCycle: "h23",
-      hour: "numeric",
-      minute: "numeric",
-    }).format(new Date(grant.expiresAt * 1000));
-    expect(midnight).toBe("00:00");
-    expect(grant.expiresAt - now).toBeLessThanOrEqual(DAY);
-  });
-});
-
-describe("the nightly rollup", () => {
-  it("rolls each team's old rows into its own, in its box's days", async () => {
-    const a = await teamWithBox();
-    const b = await teamWithBox();
-    const old = Math.floor((Date.now() / 1000 - 40 * DAY) / 3600) * 3600;
-    for (const { team } of [a, b]) {
-      await database
-        .prepare(
-          "INSERT INTO net_usage (team_id, mac, ts, dl_bytes, ul_bytes) VALUES (?1, '_wan', ?2, 5, 1), (?1, '_wan', ?3, 7, 1)",
-        )
-        .bind(team.teamId, old, old + 300)
-        .run();
-      await database
-        .prepare(
-          "INSERT INTO net_site_usage (team_id, mac, ts, site, dl_bytes, ul_bytes) VALUES (?, 'm', ?, 'x.com', 3, 1)",
-        )
-        .bind(team.teamId, old)
-        .run();
-    }
-    await database
-      .prepare(
-        "INSERT INTO net_settings (team_id, cap_bytes, cycle_start_day, updated_at, time_zone) VALUES (?, 0, 1, 1, 'Pacific/Auckland') ON CONFLICT (team_id) DO UPDATE SET time_zone = excluded.time_zone",
-      )
-      .bind(b.team.teamId)
-      .run();
-
-    await networkScheduled(env as never);
-
-    for (const { team } of [a, b]) {
-      const hourly = await database
-        .prepare("SELECT ts, dl_bytes AS dl FROM net_usage_hourly WHERE team_id = ?")
-        .bind(team.teamId)
-        .all<{ ts: number; dl: number }>();
-      expect(hourly.results).toEqual([{ ts: old, dl: 12 }]);
-      const raw = await database
-        .prepare("SELECT count(*) AS n FROM net_usage WHERE team_id = ?")
-        .bind(team.teamId)
-        .first<{ n: number }>();
-      expect(raw?.n).toBe(0);
-    }
-    const day = async (teamId: string) =>
-      (
-        await database
-          .prepare("SELECT ts FROM net_site_usage_daily WHERE team_id = ?")
-          .bind(teamId)
-          .first<{ ts: number }>()
-      )?.ts;
-    // A (no zone reported): a UTC day. B: Auckland's standard-time day (UTC+12).
-    expect(await day(a.team.teamId)).toBe(Math.floor(old / DAY) * DAY);
-    expect(await day(b.team.teamId)).toBe(Math.floor((old + 12 * 3600) / DAY) * DAY - 12 * 3600);
+    const state = (await (
+      await boxCall(team.teamId, key, "/agent/network/state")
+    ).json()) as Passed;
+    expect(state.path).toBe("/api/internal/edge/router/state");
+    const ack = (await (
+      await boxCall(team.teamId, key, "/agent/ack", { method: "POST" })
+    ).json()) as Passed;
+    expect(ack.path).toBe("/api/internal/edge/router/ack");
   });
 });
 

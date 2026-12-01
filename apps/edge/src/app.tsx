@@ -18,7 +18,7 @@ export function App() {
             }
           </p>
           <Routes>
-            <Route path="/" element={<Navigate to="/network" replace />} />
+            <Route path="/" element={<Navigate to="/boxes" replace />} />
             {routes.map((r) => (
               <Route key={r.path} path={r.path} element={r.element} />
             ))}

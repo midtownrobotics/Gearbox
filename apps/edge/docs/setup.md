@@ -2,15 +2,15 @@
 title: Set up Edge
 summary: Add your team's boxes with one command on each. Setting one up as the shop's router is still a hands-on job.
 order: 0
-pages: /boxes, /boxes/add, /services
+pages: /boxes, /boxes/add
 ---
 
 > A setup kit any team can follow isn't ready yet. Today, building a box means following the hand-applied setup in [infra/edge](https://github.com/midtownrobotics/Gearbox/tree/main/infra/edge) and the [design notes](https://github.com/midtownrobotics/Gearbox/blob/main/docs/edge.md). If you'd like to try, ask on [GitHub](https://github.com/midtownrobotics/Gearbox/issues).
 
 ## What a box needs
 
-- A small Linux computer with two network ports: one to the internet (a router, or a cellular hotspot), one to the shop's network.
-- For printing, a printer it can reach. For door sounds, a door switch and a speaker.
+- A small Linux computer (a Raspberry Pi 4 or 5, an Orange Pi 5, a small PC) with internet access.
+- What the services you'll run on it need: two network ports to be the shop's router (Network), a printer it can reach (printing), a door switch and a speaker (door sounds).
 
 ## Add a box
 
@@ -23,7 +23,7 @@ The box needs Linux on a 64-bit ARM or x86 computer (a Raspberry Pi 4 or 5, an O
 
 ## Choose what each box runs
 
-A new box runs nothing. On Edge's **Services** page, choose the box for Network, Shop drive and Door sounds; each runs on one box at a time. Printing is chosen on Shop's Admin page and part lookup on Orders' Admin page; both can run on several boxes. Save, and the box starts it within a minute.
+A new box runs nothing. Each app that uses boxes chooses them on its own Admin page: Network (the network, the shop drive, door sounds) on Network's, printing on Shop's, part lookup on Orders'. Save, and the box starts it within a minute.
 
 - A box that seems to lack what a service needs (a second network port, a printer, a door switch or a speaker) is marked. You can still choose it.
 - Some services have options for each box, such as which network ports Network uses or which speaker plays door sounds. Leave one blank to use the box's own setting.
@@ -41,7 +41,7 @@ A box has to be connected to update. A box set up before updates existed says so
 
 ## Then
 
-- [ ] Set the monthly data cap on **Overview**, if your internet is metered
 - [ ] In Shop, choose the boxes that print and add the shop's printer (Admin, then Printing)
 - [ ] In Orders, choose the boxes that look up parts (Admin)
+- [ ] If a box is your shop's router, switch Network on and choose it there (Network, later in these docs)
 - [ ] Try a part lookup by pasting an Amazon, McMaster-Carr or DigiKey link into Orders' New Request

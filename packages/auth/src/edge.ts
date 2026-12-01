@@ -5,6 +5,7 @@
 //   const print = edgeService(c.env, teamId, "shop:print");
 //   await print.boxes();                           // [{ id, name, connected }]
 //   await print.fetch("/printers", { box: id });   // that box's answer, as the service gave it
+//   await print.poke();                            // its boxes: something changed
 //
 // Through the worker's EDGE service binding to Edge's /api/internal routes
 // (workers/edge/src/routes/service-calls.ts), which only workers reach. The app checks who may do
@@ -37,15 +38,24 @@ export function edgeService(env: { EDGE?: Fetcher }, teamId: string, service: st
       if (!res?.ok) return [];
       return ((await res.json()) as { boxes: EdgeServiceBox[] }).boxes;
     },
+    /**
+     * Tells every box running the service that something changed (the box asks again for its
+     * services, and they fetch their state). Best-effort: a box that's offline catches up later.
+     */
+    async poke(): Promise<void> {
+      if (!env.EDGE) return;
+      await env.EDGE.fetch(`${base}/poke`, { method: "POST" });
+    },
     /** Calls the service at `path` (and its query), on `init.box` or the service's box. */
     async fetch(path: string, init: EdgeServiceInit = {}): Promise<Response> {
       if (!env.EDGE) return noEdge();
       const { box, timeoutMs, ...rest } = init;
       const url = new URL(`${base}/call${path.startsWith("/") ? path : `/${path}`}`);
       if (box) url.searchParams.set("box", box);
-      const headers = new Headers(rest.headers);
+      // Written so both the Workers and Bun type definitions accept it (the edge agent sees it).
+      const headers = new Headers(rest.headers as Record<string, string> | undefined);
       if (timeoutMs) headers.set("X-G3-Timeout", String(timeoutMs));
-      return env.EDGE.fetch(new Request(url, { ...rest, headers }));
+      return env.EDGE.fetch(new Request(url.toString(), { ...rest, headers }));
     },
   };
 }

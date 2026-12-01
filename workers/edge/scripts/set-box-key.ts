@@ -2,7 +2,7 @@
 // Stores the hash of an existing key as one of a team's boxes ("<team>-box", named "Edge box"), so
 // that box keeps connecting with the key it has. New boxes are paired on the Boxes page instead.
 // Mostly for local dev, the mock agent's key (mock.env) for the site team (then choose its services
-// on Edge's Services page):
+// on each app's Admin page):
 //   pnpm --filter @g3/worker-edge box-key:set -- --local --key local-dev-agent-key
 //
 // Options: --team frc<number> (default: the site team), --key <key> (default: $EDGE_AGENT_KEY),

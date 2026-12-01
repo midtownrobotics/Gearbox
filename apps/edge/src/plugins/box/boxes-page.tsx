@@ -46,7 +46,7 @@ export function BoxesPage() {
   return (
     <Page
       title="Boxes"
-      description="Your team's edge boxes. Choose which run each service on the Services page."
+      description="Your team's edge boxes. Each app that runs something on them chooses its boxes on its own Admin page."
       actions={
         <div className="flex flex-wrap gap-2">
           {data.boxes.filter((b) => b.connected && isNewer(data.latestVersion, b.agentVersion))
@@ -73,7 +73,6 @@ export function BoxesPage() {
           key={box.id}
           box={box}
           now={data.now}
-          stateVersion={data.stateVersion}
           latestVersion={data.latestVersion}
           updateAll={updateAll}
           onChanged={reload}
@@ -96,7 +95,6 @@ export function BoxesPage() {
 function BoxCard({
   box,
   now,
-  stateVersion,
   latestVersion,
   updateAll,
   onChanged,
@@ -104,7 +102,6 @@ function BoxCard({
 }: {
   box: Box;
   now: number;
-  stateVersion: number;
   latestVersion: string | null;
   updateAll: number;
   onChanged: () => void;
@@ -127,7 +124,6 @@ function BoxCard({
   }
 
   const param = { id: box.id };
-  const applied = box.appliedStateVersion >= stateVersion;
   return (
     <Card>
       {error && <ErrorBanner message={error} />}
@@ -191,17 +187,6 @@ function BoxCard({
               label="Agent uptime"
               value={formatDuration(now - box.agentStartedAt)}
               hint={`since ${formatDateTime(box.agentStartedAt)}`}
-            />
-          )}
-          {box.services.some((s) => s.id === "edge:network") && (
-            <Stat
-              label="Settings"
-              value={applied ? "Applied" : "Pending"}
-              hint={
-                applied
-                  ? "Blocklists and exceptions are up to date"
-                  : "The box hasn't applied the latest changes yet"
-              }
             />
           )}
         </div>

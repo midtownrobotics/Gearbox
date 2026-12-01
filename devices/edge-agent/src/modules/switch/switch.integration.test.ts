@@ -4,10 +4,10 @@ import { describe, expect, test } from "bun:test";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { SwitchSound, SwitchState } from "@g3/worker-edge/switch-types";
+import type { SwitchSound, SwitchState } from "@g3/worker-network/switch-types";
 import { createSwitchModule } from ".";
 import type { AgentConfig } from "../../core/config";
-import type { WorkerClient } from "../../core/worker-client";
+import type { NetworkClient, WorkerClient } from "../../core/worker-client";
 import { SoundStoppedError } from "./player";
 
 const wave = new Uint8Array([
@@ -59,6 +59,7 @@ describe("switch module integration", () => {
         config,
         db,
         worker: {} as WorkerClient,
+        network: {} as NetworkClient,
         sync: { applied: 0 },
       },
       {
@@ -322,6 +323,7 @@ describe("switch module integration", () => {
         config,
         db,
         worker: {} as WorkerClient,
+        network: {} as NetworkClient,
         sync: { applied: 0 },
       });
       expect(reloaded.status().selectedSounds).toEqual(["second.wav", "Greeting.wav"]);
@@ -334,6 +336,7 @@ describe("switch module integration", () => {
         config,
         db,
         worker: {} as WorkerClient,
+        network: {} as NetworkClient,
         sync: { applied: 0 },
       });
       expect(restored.status().selectedSounds).toEqual([]);

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import { type AppService, inTeam } from "@g3/auth";
 import type { AppName } from "@g3/site-config";
+import { manifest as networkManifest } from "@g3/worker-network/manifest";
 import { manifest as ordersManifest } from "@g3/worker-orders/manifest";
 import { manifest as shopManifest } from "@g3/worker-shop/manifest";
 import { and, eq } from "drizzle-orm";
@@ -24,7 +25,7 @@ export type CatalogService = AppService & {
 };
 
 /** The manifests with services. An app that gets some is added here. */
-const MANIFESTS = [edgeManifest, shopManifest, ordersManifest];
+const MANIFESTS = [edgeManifest, networkManifest, shopManifest, ordersManifest];
 
 export const SERVICES: ReadonlyMap<string, CatalogService> = new Map(
   MANIFESTS.flatMap((m) =>
@@ -102,9 +103,7 @@ export class NoServiceBox extends AgentError {
   constructor(service: string) {
     const known = SERVICES.get(service);
     super(
-      `No edge box runs ${known?.label ?? service}. An admin chooses one on ${
-        !known || known.app === "edge" ? "Edge's Services page" : `${known.appName}'s Admin page`
-      }.`,
+      `No edge box runs ${known?.label ?? service}. An admin chooses one on ${known?.appName ?? "the app"}'s Admin page.`,
       503,
     );
   }

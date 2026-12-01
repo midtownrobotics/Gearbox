@@ -1,6 +1,13 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-import { deleteTeamRows, exportTeamRows, moveTarget, moveTeamRows, teamExport } from "@g3/auth";
-import { isDemoTeam } from "@g3/demo";
+import {
+  deleteTeamRows,
+  exportTeamRows,
+  inTeam,
+  moveTarget,
+  moveTeamRows,
+  teamExport,
+} from "@g3/auth";
+import { getTableColumns, sql } from "drizzle-orm";
 import { Hono } from "hono";
 import { createEdgeDb } from "../db";
 import {
@@ -18,7 +25,6 @@ import {
   netUsage,
   netUsageHourly,
 } from "../db/schema";
-import { demoWords, loadDemo } from "../demo";
 import { disconnectBox } from "../lib/agent";
 import { teamBoxes } from "../lib/box-key";
 import { manifest } from "../manifest";
@@ -28,7 +34,6 @@ import type { AppEnv } from "../types";
 const TEAM_TABLES = [
   edgeBoxes,
   edgePairingCodes,
-  edgeServiceBoxes,
   edgeServiceBoxes,
   netBlocklistDomains,
   netGrants,
@@ -42,6 +47,19 @@ const TEAM_TABLES = [
   edgeAudit,
 ];
 
+/** Network's tables, still here until every team's copy to Network is done. */
+const NETWORK_TABLES: Record<string, (typeof TEAM_TABLES)[number]> = {
+  net_settings: netSettings,
+  net_clients: netClients,
+  net_blocklists: netBlocklists,
+  net_blocklist_domains: netBlocklistDomains,
+  net_grants: netGrants,
+  net_usage: netUsage,
+  net_usage_hourly: netUsageHourly,
+  net_site_usage: netSiteUsage,
+  net_site_usage_daily: netSiteUsageDaily,
+};
+
 function disconnectAll(env: AppEnv["Bindings"], boxes: { id: string }[]) {
   return Promise.all(boxes.map((b) => disconnectBox(env, b.id).catch(() => undefined)));
 }
@@ -52,14 +70,34 @@ function disconnectAll(env: AppEnv["Bindings"], boxes: { id: string }[]) {
  * library), its boxes' keys, links and data go too.
  */
 export const internalRouter = new Hono<AppEnv>()
-  // The public demo (roadmap Phase 5): its sample data, after the nightly reset deleted the
-  // team's, and the words in it, which the gateway lets demo visitors send.
-  .post("/teams/:teamId/demo", async (c) => {
-    const teamId = c.req.param("teamId");
-    if (!isDemoTeam(teamId)) return c.json({ error: "Only the demo team." }, 403);
-    return c.json(await loadDemo(createEdgeDb(c.env.EDGE_DB), teamId));
+  // Network's one-time copy of its data (docs/roadmap/edge.md, E.7; Network's src/lib/import.ts):
+  // the teams with network data here, and a team's rows of one table, a page at a time in the
+  // order they were added. Edge's network tables go once every team's copy is done.
+  .get("/network-teams", async (c) => {
+    const db = createEdgeDb(c.env.EDGE_DB);
+    // tenancy: all teams (which teams still have network data to copy to Network)
+    const rows = await db.selectDistinct({ teamId: netSettings.teamId }).from(netSettings).all();
+    // tenancy: all teams (which teams still have network data to copy to Network)
+    const usage = await db
+      .selectDistinct({ teamId: netUsageHourly.teamId })
+      .from(netUsageHourly)
+      .all();
+    return c.json({ teams: [...new Set([...rows, ...usage].map((r) => r.teamId))] });
   })
-  .get("/demo/words", (c) => c.json({ words: demoWords() }))
+  .get("/teams/:teamId/network-rows/:table", async (c) => {
+    const table = NETWORK_TABLES[c.req.param("table")];
+    if (!table) return c.json({ error: "Not a network table." }, 404);
+    const after = Number(c.req.query("after")) || 0;
+    const limit = Math.min(Math.max(Number(c.req.query("limit")) || 500, 1), 1000);
+    const rows = await createEdgeDb(c.env.EDGE_DB)
+      .select({ rowid: sql<number>`rowid`, ...getTableColumns(table) })
+      .from(table)
+      .where(inTeam(table, c.req.param("teamId"), sql`rowid > ${after}`))
+      .orderBy(sql`rowid`)
+      .limit(limit)
+      .all();
+    return c.json({ rows });
+  })
   // The team's data, for its admins to download before switching Edge off (the platform's app
   // library). Key and pairing code hashes are left out.
   .get("/teams/:teamId/export", async (c) => {

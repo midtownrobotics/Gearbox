@@ -4,10 +4,8 @@ import { eq, sql } from "drizzle-orm";
 import type { Context } from "hono";
 import { createMiddleware } from "hono/factory";
 import { createEdgeDb } from "../db";
-import { edgeBoxes, netSettings } from "../db/schema";
+import { edgeBoxes } from "../db/schema";
 import { boxForKey } from "../lib/box-key";
-import { boxRuns } from "../lib/services";
-import { getSettings } from "../modules/network/common";
 import type { AppEnv } from "../types";
 
 // A box signs in with its own key (lib/box-key.ts), on its team's own address: the gateway says
@@ -24,10 +22,10 @@ function boxOf(c: Context<AppEnv>, teamId: string) {
 /**
  * Records the box's agent version, last-seen time, applied state version, time zone and public
  * address from its X-G3-Agent-* headers (how the Boxes page knows it's online and whether changes
- * are pending). The time zone of the box running Network is also the team's network days'
- * (net_settings).
+ * are pending). Network keeps its own copy of the Network box's time zone and state version, from
+ * the same headers passed on to it.
  */
-export function recordAgentContact(c: Context<AppEnv>, runsNetwork: boolean) {
+export function recordAgentContact(c: Context<AppEnv>) {
   const teamId = c.get("teamId");
   const boxId = c.get("boxId");
   const version = c.req.header("X-G3-Agent-Version");
@@ -62,10 +60,6 @@ export function recordAgentContact(c: Context<AppEnv>, runsNetwork: boolean) {
       })
       .where(inTeam(edgeBoxes, teamId, eq(edgeBoxes.id, boxId)))
       .run();
-    if (runsNetwork && zone) {
-      await getSettings(db, teamId);
-      await db.update(netSettings).set({ timeZone: zone }).where(inTeam(netSettings, teamId)).run();
-    }
   };
   c.executionCtx.waitUntil(work());
 }
@@ -78,26 +72,4 @@ export const requireAgentKey = createMiddleware<AppEnv>(async (c, next) => {
   c.set("teamId", teamId);
   c.set("boxId", box.id);
   await next();
-});
-
-/**
- * Authenticates the box running the team's Network service (edge:network) by its key and records
- * its contact, for that service's routes (uploads, its state, acks). Another of the team's boxes
- * gets 409, so two boxes' network data never mix. Returns the desired state version in
- * X-G3-State-Version so the service re-syncs if it missed a poke.
- */
-export const requireAgent = createMiddleware<AppEnv>(async (c, next) => {
-  const teamId = requestTeamId(c);
-  const box = await boxOf(c, teamId);
-  if (!box) return c.json({ error: "Unauthorized." }, 401);
-  c.set("teamId", teamId);
-  c.set("boxId", box.id);
-  if (!(await boxRuns(createEdgeDb(c.env.EDGE_DB), teamId, box.id, "edge:network"))) {
-    recordAgentContact(c, false);
-    return c.json({ error: "This box doesn't run the team's Network service." }, 409);
-  }
-  await next();
-  const settings = await getSettings(createEdgeDb(c.env.EDGE_DB), teamId);
-  c.res.headers.set("X-G3-State-Version", String(settings.stateVersion));
-  recordAgentContact(c, true);
 });

@@ -1,9 +1,17 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-import { Hono } from "hono";
+import { type Context, Hono } from "hono";
 import { createEdgeDb } from "../db";
 import { AgentError, boxFetch, linkStatus } from "../lib/agent";
 import { teamBoxes } from "../lib/box-key";
-import { NoServiceBox, SERVICES, boxRuns, serviceBox, serviceBoxes } from "../lib/services";
+import {
+  NoServiceBox,
+  SERVICES,
+  boxRuns,
+  pokeBoxes,
+  serviceBox,
+  serviceBoxes,
+} from "../lib/services";
+import { recordAgentContact, requireAgentKey } from "../middleware/auth";
 import type { AppEnv } from "../types";
 
 // How an app's worker reaches its own services on the team's boxes (docs/roadmap/edge.md, E.6),
@@ -14,6 +22,7 @@ import type { AppEnv } from "../types";
 //
 //   GET  /teams/:teamId/services/:service/boxes    the boxes running it: [{ id, name, connected }]
 //   ANY  /teams/:teamId/services/:service/call/*   the call, on `?box=` or the service's box
+//   POST /teams/:teamId/services/:service/poke     every box running it: something changed
 
 const json = (body: unknown, status: number) => Response.json(body, { status });
 
@@ -43,6 +52,19 @@ export const serviceCallsRouter = new Hono<AppEnv>()
         connected: connected[i],
       })),
     });
+  })
+  .post("/teams/:teamId/services/:service/poke", async (c) => {
+    const teamId = c.req.param("teamId");
+    const service = SERVICES.get(c.req.param("service"));
+    if (!service) return c.json({ error: "Service not found." }, 404);
+    const running = await serviceBoxes(createEdgeDb(c.env.EDGE_DB), teamId, service.id);
+    c.executionCtx.waitUntil(
+      pokeBoxes(
+        c.env,
+        running.map((r) => r.boxId),
+      ),
+    );
+    return c.json({ ok: true }, 202);
   })
   .all("/teams/:teamId/services/:service/call/*", async (c) => {
     const teamId = c.req.param("teamId");
@@ -85,3 +107,51 @@ export const serviceCallsRouter = new Hono<AppEnv>()
       throw err;
     }
   });
+
+/** Each app with services on boxes, and its worker's binding here. */
+const APP_BINDINGS: Partial<Record<string, "NETWORK">> = { network: "NETWORK" };
+
+/**
+ * Passes a box's call for one of its services on to the app that owns it (docs/roadmap/edge.md,
+ * E.7): the box signs in here with its key, and the app's worker gets it at
+ * /api/internal/edge/<service's name>/<rest> with the team (X-Team-Id) and box (X-Edge-Box-Id),
+ * and the box's own X-G3-Agent-* headers. A box that doesn't run the service gets 409.
+ */
+export async function forwardOut(c: Context<AppEnv>, serviceId: string, rest: string) {
+  const service = SERVICES.get(serviceId);
+  const binding = service && APP_BINDINGS[service.app];
+  if (!service || !binding) return c.json({ error: "Service not found." }, 404);
+  const teamId = c.get("teamId");
+  const boxId = c.get("boxId");
+  const runs = await boxRuns(createEdgeDb(c.env.EDGE_DB), teamId, boxId, service.id);
+  recordAgentContact(c);
+  if (!runs) return c.json({ error: `This box doesn't run the team's ${service.label}.` }, 409);
+  const headers = new Headers({ "X-Team-Id": teamId, "X-Edge-Box-Id": boxId });
+  for (const [name, value] of c.req.raw.headers) {
+    if (/^x-g3-agent-/i.test(name) || /^content-type$/i.test(name)) headers.set(name, value);
+  }
+  const hasBody = !["GET", "HEAD"].includes(c.req.method);
+  const search = new URL(c.req.url).search;
+  return c.env[binding].fetch(
+    new Request(`http://${service.app}/api/internal/edge/${service.name}${rest}${search}`, {
+      method: c.req.method,
+      headers,
+      body: hasBody ? await c.req.arrayBuffer() : undefined,
+    }),
+  );
+}
+
+/**
+ * Boxes' calls out (their key): `/agent/services/:service/out/*`, and the paths agents from before
+ * services use for Network (`/agent/network/*`, `/agent/ack`).
+ */
+export const agentOutRouter = new Hono<AppEnv>()
+  .all("/services/:service/out/*", requireAgentKey, (c) => {
+    const rest = new URL(c.req.url).pathname.match(/\/services\/[^/]+\/out(\/.*)?$/)?.[1] ?? "/";
+    return forwardOut(c, decodeURIComponent(c.req.param("service")), rest);
+  })
+  .all("/network/*", requireAgentKey, (c) => {
+    const rest = new URL(c.req.url).pathname.match(/\/agent\/network(\/.*)?$/)?.[1] ?? "/";
+    return forwardOut(c, "network:router", rest);
+  })
+  .post("/ack", requireAgentKey, (c) => forwardOut(c, "network:router", "/ack"));

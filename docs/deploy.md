@@ -267,9 +267,18 @@ Edge's migration `0006_boxes.sql` gives each box its own row, id and link, and m
 
 Before merging the release PR that brings it, **make Edge's releases bucket** (the worker binds to it, so its deploy fails without it): `wrangler r2 bucket create g3-edge-releases` (staging's, `g3-edge-releases-staging`, is made by `pnpm staging:create`). Every deploy then publishes the edge agent to it (`scripts/publish-edge-agent.ts`, only when its version isn't there yet), and a box downloads it from the edge worker with a pairing code, or with its key when it updates. The bucket stays private.
 
-Edge's migration `0008_service_boxes.sql` (E.5) gives each team's main box every service and drops the main box; nothing to do by hand. After it, a newly paired box runs nothing until it's chosen on Edge's Services page.
+Edge's migration `0008_service_boxes.sql` (E.5) gives each team's main box every service and drops the main box; nothing to do by hand. After it, a newly paired box runs nothing until an app chooses it on its Admin page.
 
 G3's box gets the updater once by hand: upgrade it with `install-agent.sh` and this release's agent (`infra/edge/README.md`). After that, **Update** on the Boxes page upgrades it.
+
+## The Network app (once, Edge step E.7)
+
+Network is a new app with its own worker and D1 database. Before merging the release PR that brings it:
+
+1. **Its database:** `wrangler d1 create g3-network-prod`, and its id as `database_id` under `[[env.production.d1_databases]]` in `workers/network/wrangler.toml` (the placeholder of zeros there won't deploy). Staging's (`g3-network-staging`) is made by `pnpm staging:create`.
+2. Nothing else: the release runs Network's migrations with the others, deploys its worker before the gateway and Edge bind to it, and Edge's migration `0010` renames the services (`network:router`, `network:drive`, `network:door-sounds`).
+
+Right after the release: switch Network on for G3 (its home's Manage Apps) and open it. Its history, devices, blocklists and cap come over from Edge's database by themselves (in the background, and nightly until done; `/me` says `importing` until then). G3's box keeps working without an update: its old `/agent/network/*` calls go through Edge to Network. Edge's old `net_*` tables are dropped by a later Edge migration once the copy is confirmed.
 
 ## Deleting teams and Share-A-Cart secrets (once, roadmap Phase 3)
 

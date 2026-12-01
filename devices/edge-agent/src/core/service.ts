@@ -4,7 +4,7 @@ import { loadConfig } from "./config";
 import { getMeta, openDb } from "./db";
 import type { EdgeModule, ModuleContext } from "./module";
 import { SERVICE_API } from "./service-api";
-import { type SyncState, createWorkerClient } from "./worker-client";
+import { type SyncState, createNetworkClient, createWorkerClient } from "./worker-client";
 
 // A service: one feature (network, print, …) run by the supervisor as its own process, from its
 // own bundle (docs/roadmap/edge.md, E.4). Each bundle's entry (src/services/<name>.ts) calls
@@ -41,6 +41,7 @@ export async function runService(name: string, create: (ctx: ModuleContext) => E
     db,
     sync,
     worker: createWorkerClient(config, startedAt, sync),
+    network: createNetworkClient(config, startedAt, sync),
   };
   const module = create(ctx);
 

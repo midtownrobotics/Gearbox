@@ -102,6 +102,7 @@ const BINDINGS = {
   attendance: "ATTENDANCE",
   inventory: "INVENTORY",
   schedule: "SCHEDULE",
+  network: "NETWORK",
 } as const satisfies Record<Worker, string>;
 
 /** Headers only the gateway sets. */
@@ -410,6 +411,7 @@ const DEV_APPS: Record<Worker, keyof typeof devPorts.apps> = {
   attendance: "attendance",
   inventory: "inventory",
   schedule: "schedule",
+  network: "network",
 };
 
 function devPage(request: Request, url: URL, app: Worker): Promise<Response> {

@@ -122,6 +122,7 @@ const DATABASES: Database[] = [
     alsoTeams: ["starter"],
   },
   { worker: "pit", binding: "PIT_DB" },
+  { worker: "network", binding: "NETWORK_DB" },
   {
     worker: "schedule",
     binding: "SCHEDULE_DB",

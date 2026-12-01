@@ -59,6 +59,11 @@
       "port": 5187,
       "name": "Schedule",
       "url": "http://localhost:5187"
+    },
+    "network": {
+      "port": 5188,
+      "name": "Network",
+      "url": "http://localhost:5188"
     }
   },
   "workers": {
@@ -127,6 +132,12 @@
       "inspectorPort": 9240,
       "name": "Schedule Worker",
       "url": "http://localhost:8798"
+    },
+    "network": {
+      "port": 8799,
+      "inspectorPort": 9241,
+      "name": "Network Worker",
+      "url": "http://localhost:8799"
     },
     "gateway": {
       "port": 8796,

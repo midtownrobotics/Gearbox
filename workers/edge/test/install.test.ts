@@ -153,7 +153,7 @@ describe("updating a box", () => {
 describe("a box's services", () => {
   it("are the ones admins chose for it, with their options", async () => {
     const team = teamUsers(newTeamId());
-    const shop = await pairBox(team.admin, "Shop box", ["edge:network"]);
+    const shop = await pairBox(team.admin, "Shop box", ["network:router"]);
     const other = await pairBox(team.admin, "Laser");
     const list = async (key: string) =>
       (await (await boxCall(team.teamId, key, "/agent/services")).json()) as {
@@ -162,7 +162,7 @@ describe("a box's services", () => {
     expect((await list(shop.key)).services).toEqual([
       {
         name: "network",
-        service: "edge:network",
+        service: "network:router",
         version: "9.9.9",
         sha256: SHA,
         size: BUNDLE.length,
@@ -172,7 +172,7 @@ describe("a box's services", () => {
     ]);
     expect((await list(other.key)).services).toEqual([]);
     // Moved to the other box, with an option: the one box it runs on.
-    await jsonAs(team.admin, "/services/edge:network", {
+    await jsonAs(team.admin, "/services/network:router", {
       method: "PUT",
       body: { boxIds: [other.boxId], options: { [other.boxId]: { lanInterface: "eth1" } } },
     });
@@ -187,7 +187,7 @@ describe("a box's services", () => {
     const put = (user: typeof team.admin, service: string, body: unknown) =>
       callAs(user, `/services/${service}`, { method: "PUT", body });
     // Network runs on one box; part lookup on many.
-    expect((await put(team.admin, "edge:network", { boxIds: [a.boxId, b.boxId] })).status).toBe(
+    expect((await put(team.admin, "network:router", { boxIds: [a.boxId, b.boxId] })).status).toBe(
       400,
     );
     expect((await put(team.admin, "orders:lookup", { boxIds: [a.boxId, b.boxId] })).status).toBe(
@@ -195,7 +195,7 @@ describe("a box's services", () => {
     );
     expect(
       (
-        await put(team.admin, "edge:network", {
+        await put(team.admin, "network:router", {
           boxIds: [a.boxId],
           options: { [a.boxId]: { nope: "x" } },
         })
@@ -223,8 +223,8 @@ describe("a box's services", () => {
     }>(team.admin, "/services");
     const missing = (id: string) => services.find((s) => s.id === id)?.missing[box.boxId];
     expect(missing("shop:print")).toEqual(["cups"]);
-    expect(missing("edge:switch")).toEqual([]);
-    expect(missing("edge:network")).toEqual(["two network ports"]);
+    expect(missing("network:door-sounds")).toEqual([]);
+    expect(missing("network:router")).toEqual(["two network ports"]);
   });
 
   it("download with the box's key", async () => {

@@ -153,6 +153,22 @@ const APPS: App[] = [
     },
   },
   {
+    dir: "workers/network",
+    teamTables: {
+      networkAudit: "network_audit",
+      networkImports: "network_imports",
+      netClients: "net_clients",
+      netUsage: "net_usage",
+      netUsageHourly: "net_usage_hourly",
+      netSettings: "net_settings",
+      netBlocklists: "net_blocklists",
+      netBlocklistDomains: "net_blocklist_domains",
+      netGrants: "net_grants",
+      netSiteUsage: "net_site_usage",
+      netSiteUsageDaily: "net_site_usage_daily",
+    },
+  },
+  {
     dir: "workers/inventory",
     teamTables: {
       fields: "fields",

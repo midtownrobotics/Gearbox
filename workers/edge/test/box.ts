@@ -33,14 +33,14 @@ export async function pairBox(admin: TestUser, name = "Edge box", services: stri
 
 /** Every service there is: a box like a team's one box before services. */
 export const ALL_SERVICES = [
-  "edge:network",
-  "edge:drive",
-  "edge:switch",
+  "network:router",
+  "network:drive",
+  "network:door-sounds",
   "shop:print",
   "orders:lookup",
 ];
 
-/** Chooses the boxes that run a service, like the Services page. */
+/** Chooses the boxes that run a service, like an app's Admin page. */
 export function runOn(admin: TestUser, service: string, boxIds: string[]) {
   return jsonAs(admin, `/services/${service}`, { method: "PUT", body: { boxIds, options: {} } });
 }
