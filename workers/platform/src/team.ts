@@ -415,7 +415,7 @@ export const teamRouter = new Hono<AppEnv>()
       app: slug,
       details: enabled ? { restored, seeded } : { deleteAfter: values.deleteAfter },
     });
-    const apps = `${teamAppUrlVia(c.env.LOCAL_GATEWAY_URL, teamId, "portal")}/admin`;
+    const apps = `${teamAppUrlVia(c.env.LOCAL_GATEWAY_URL, teamId, "portal")}/admin/apps`;
     const who = c.get("userDisplayName");
     await tellAdmins(
       c.env,

@@ -14,6 +14,7 @@ import { MemberPage } from "./member-page";
 import { MembersPage } from "./members-page";
 import { NotificationsPage } from "./notifications-page";
 import { OperatorAccessPage } from "./operator-access-page";
+import { OverviewPage } from "./overview-page";
 import { SeasonPage } from "./season-page";
 import { SignInPage } from "./sign-in-page";
 import { StoragePage } from "./storage-page";
@@ -46,7 +47,9 @@ export const adminPlugin: Plugin = {
       : []),
     { path: "/admin/storage", element: admin(<StoragePage />) },
     { path: "/admin/storage/seasons", element: admin(<SeasonPage />) },
-    { path: "/admin", element: admin(<AppsPage />) },
+    // Every admin page, grouped (the Admin group's first); Manage Apps was here until it moved.
+    { path: "/admin", element: admin(<OverviewPage />) },
+    { path: "/admin/apps", element: admin(<AppsPage />) },
     { path: "/admin/members", element: admin(<MembersPage />) },
     { path: "/admin/members/:id", element: admin(<MemberPage />) },
     { path: "/admin/kiosks", element: admin(<KiosksPage />) },
@@ -64,7 +67,8 @@ export const adminPlugin: Plugin = {
   ],
   navItems: [
     { label: "Storage", to: "/admin/storage", order: 16.5, requiresAdmin: true, group: "Admin" },
-    { label: "Manage Apps", to: "/admin", order: 10, requiresAdmin: true, group: "Admin" },
+    { label: "Admin", to: "/admin", order: 9, requiresAdmin: true, group: "Admin" },
+    { label: "Manage Apps", to: "/admin/apps", order: 10, requiresAdmin: true, group: "Admin" },
     { label: "Members", to: "/admin/members", order: 11, requiresAdmin: true, group: "Admin" },
     {
       label: "Appearance",

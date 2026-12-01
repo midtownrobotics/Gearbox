@@ -395,7 +395,7 @@ export function IntegrationsPage() {
               {i.owner && !ownerOn && (
                 <p className="text-sm text-secondary-600">
                   Switch on {ownerName(i.owner)} on the{" "}
-                  <Link to="/admin" className="font-semibold text-primary-700 underline">
+                  <Link to="/admin/apps" className="font-semibold text-primary-700 underline">
                     Manage Apps
                   </Link>{" "}
                   page to connect one.

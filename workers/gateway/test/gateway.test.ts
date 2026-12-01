@@ -271,7 +271,7 @@ describe("apps a team hasn't switched on", () => {
     expect(res.status).toBe(404);
     const page = await res.text();
     expect(page).toContain("Shop isn't switched on for this team.");
-    expect(page).toContain(`href="${team("4242")}/admin"`);
+    expect(page).toContain(`href="${team("4242")}/admin/apps"`);
   });
 
   it("answers their API, and calls to it from the team's other pages, with JSON", async () => {

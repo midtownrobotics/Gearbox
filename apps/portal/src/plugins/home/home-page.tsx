@@ -292,7 +292,7 @@ export function HomePage() {
           {me?.isAdmin && teamApps !== "all" && (teamApps?.size ?? 0) <= 2 && (
             <p className="mt-4 rounded-lg border border-line bg-surface p-4 text-secondary-700">
               Your team has no apps switched on yet.{" "}
-              <a href="/admin" className="font-semibold text-primary-600 hover:underline">
+              <a href="/admin/apps" className="font-semibold text-primary-600 hover:underline">
                 Choose your apps
               </a>
             </p>
