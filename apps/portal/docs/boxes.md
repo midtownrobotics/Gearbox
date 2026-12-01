@@ -1,11 +1,16 @@
 ---
-title: Set up Edge
-summary: Add your team's boxes with one command on each. Setting one up as the shop's router is still a hands-on job.
-order: 0
-pages: /boxes, /boxes/add
+title: Edge boxes
+summary: Small computers in your shop that apps run on. Add them with one command each, and keep them up to date.
+order: 6.5
+pages: /admin/boxes /admin/boxes/add
+access: admin
 ---
 
-> A setup kit any team can follow isn't ready yet. Today, building a box means following the hand-applied setup in [infra/edge](https://github.com/midtownrobotics/Gearbox/tree/main/infra/edge) and the [design notes](https://github.com/midtownrobotics/Gearbox/blob/main/docs/edge.md). If you'd like to try, ask on [GitHub](https://github.com/midtownrobotics/Gearbox/issues).
+Building a box as your shop's router still means following the hand-applied setup in [infra/edge](https://github.com/midtownrobotics/Gearbox/tree/main/infra/edge).
+
+An **edge box** is a small computer in your shop that apps run things on: Network (the shop network's data use and blocking, a shared drive, door sounds), Shop's printing and Orders' part lookup. Most teams don't have one, and every app works without it.
+
+Switch edge boxes on on **Integrations**; then **Boxes** is in Admin. Only admins see it.
 
 ## What a box needs
 
@@ -14,8 +19,8 @@ pages: /boxes, /boxes/add
 
 ## Add a box
 
-1. Switch Edge on, on [Manage Apps](/portal/apps).
-2. On Edge's **Boxes** page, choose **Add a box** and give it a name.
+1. On [Integrations](/portal/integrations), switch **Edge boxes** on.
+2. On **Boxes**, choose **Add a box** and give it a name.
 3. Copy the command it shows and run it on the box. It installs the agent, pairs the box and starts it. Its code works once, for 30 minutes.
 4. The page says when the box has connected.
 
@@ -33,15 +38,15 @@ A new box runs nothing. Each app that uses boxes chooses them on its own Admin p
 
 ## Keep boxes up to date
 
-When a newer agent is out, a box on the Boxes page shows **Update available**. Choose **Update** on it, or **Update all**. The box downloads the new version, restarts on it and shows its new version in a minute or two. If the new version doesn't start, the box goes back to the one it had.
+When a newer agent is out, a box on **Boxes** shows **Update available**. Choose **Update** on it, or **Update all**. The box downloads the new version, restarts on it and shows its new version in a minute or two. If the new version doesn't start, the box goes back to the one it had.
 
 The agent itself updates with these buttons. The features it runs (network, printing, part lookup, the drive, door sounds) update on their own when a new version is out, and go back to the one before if the new one keeps failing. **Details** on a box shows what it's running and what hardware it has.
 
-A box has to be connected to update. A box set up before updates existed says so: run its install command once more (**Re-pair**, then the command it shows), and it updates from the Boxes page after that.
+A box has to be connected to update. A box set up before updates existed says so: run its install command once more (**Re-pair**, then the command it shows), and it updates from **Boxes** after that.
 
 ## Then
 
 - [ ] In Shop, choose the boxes that print and add the shop's printer (Admin, then Printing)
 - [ ] In Orders, choose the boxes that look up parts (Admin)
-- [ ] If a box is your shop's router, switch Network on and choose it there (Network, later in these docs)
+- [ ] If a box is your shop's router, switch Network on and choose it on Network's Admin page (Network, later in these docs)
 - [ ] Try a part lookup by pasting an Amazon, McMaster-Carr or DigiKey link into Orders' New Request

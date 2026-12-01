@@ -54,6 +54,7 @@ As of 10 October 2026, five of the six Phase 0 steps are done on `main`, Phase 1
 
 | Change | Roadmap step | Pull request |
 | --- | --- | --- |
+| Edge has no app of its own: edge boxes are switched on on the team's Integrations page, and its Boxes and Add a box pages are in the team home's Admin. Edge's address only answers boxes; its pages go to Boxes | Edge (beside E.7) | This PR |
 | A tenth app, **Network**: Edge's network pages (usage, sites, devices, blocking), the shop drive and door sounds move into it, with its own worker and database; each team's history is copied from Edge by itself. Its services run on the boxes chosen on its Admin page, and boxes send it their data through Edge. Edge is now only for managing boxes | Edge E.7 | This PR |
 | Shop and Orders own printing and part lookup on the team's edge boxes: admins choose the boxes on Shop's new Printers page and Orders' Admin page; printing can run on several boxes, with every box's printers on Shop's new Print page. Edge's Print and Printers pages are gone. App workers reach their services through `edgeService()` in `@g3/auth` | Edge E.6 | This PR |
 | Edge: apps list the services they run on edge boxes in their manifests, and admins choose which boxes run each one, with its options (network ports, the door switch's input, the speaker), on the app's page with a shared picker that flags boxes lacking what a service needs; Edge's five are on its new Services page for now. The main box is gone: each team's was given every service | Edge E.5 | This PR |

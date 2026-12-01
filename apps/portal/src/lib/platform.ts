@@ -29,6 +29,8 @@ export type LibraryApp = TeamApp & {
   keepsDataWhenOff: boolean;
   /** Its data can be downloaded (offered before switching it off). */
   exportable: boolean;
+  /** Switched on the Integrations page, not Manage Apps (Edge's boxes). */
+  onIntegrations: boolean;
 };
 
 export type LogEntry = {

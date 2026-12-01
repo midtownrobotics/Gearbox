@@ -1,7 +1,6 @@
-import { env } from "cloudflare:test";
 // SPDX-License-Identifier: AGPL-3.0-only
-import { admin, kioskAdmin, student } from "@g3/testing/users";
-import { newTeamId, teamUsers } from "@g3/testing/users";
+import { env } from "cloudflare:test";
+import { admin, kioskAdmin, newTeamId, student, teamUsers } from "@g3/testing/users";
 import { call, callAs, jsonAs } from "@g3/testing/worker";
 import { describe, expect, it } from "vitest";
 import { networkScheduled } from "../src/modules/network";

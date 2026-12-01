@@ -150,6 +150,8 @@ async function library(env: AppEnv["Bindings"], teamId: string) {
         keepsDataWhenOff: !app.hooks.delete,
         /** Its data can be downloaded (its export hook). */
         exportable: app.hooks.export,
+        /** Switched on the Integrations page, not Manage Apps (Edge). */
+        onIntegrations: app.switchedOn === "integrations",
       };
     });
 }

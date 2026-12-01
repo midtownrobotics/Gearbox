@@ -259,7 +259,7 @@ Right after the release:
 
 - **Agent:** upgrade G3's box to the agent in this release (`infra/edge/README.md`); it reports the box's time zone. Before that, G3's days stay New York's (the migration stored it). Check the box's own zone first: `timedatectl` should say the shop's (`sudo timedatectl set-timezone America/New_York`).
 - **Secret:** delete the edge worker's `EDGE_AGENT_KEY` secret (`wrangler secret delete EDGE_AGENT_KEY --env production` in `workers/edge`); nothing reads it.
-- **Another team's box:** an admin pairs it on the Edge app's Boxes page (since Edge step E.3; `infra/edge/README.md`).
+- **Another team's box:** an admin adds it on the Boxes page in the team home's Admin (`infra/edge/README.md`).
 
 ## Many boxes per team (once, Edge step E.3)
 

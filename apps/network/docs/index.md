@@ -2,10 +2,9 @@
 title: Network
 summary: The shop network through your edge box: data use by device and site, blocking, a shared drive and door sounds.
 order: 19
-preview: Network isn't ready for other teams yet. You're welcome to try it, but it may not work with your setup, and we can't promise help or fixes.
 ---
 
-Network is for teams whose shop network runs through an **edge box** (set up in Edge, before these docs): a small computer between the shop's devices and its internet connection. Every other app works without it.
+Network is for teams whose shop network runs through an **edge box** (added on your home's **Boxes** page: Edge boxes, in the team home's docs): a small computer between the shop's devices and its internet connection. Every other app works without it.
 
 With a box running Network, your team gets:
 

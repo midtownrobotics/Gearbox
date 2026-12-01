@@ -14,11 +14,11 @@ import {
 } from "@g3/ui";
 import { type FormEvent, useState } from "react";
 import { Link } from "react-router-dom";
-import { api, getErrorMessage } from "../../shared/api";
-import { formatAgo, formatDateTime, formatDuration } from "../../shared/format";
-import { useLoad } from "../../shared/use-load";
 import { HardwareList, ServiceList, hardwareSummary } from "./hardware";
 import { PairingCommands } from "./pairing";
+import { api, getErrorMessage } from "./shared";
+import { formatAgo, formatDateTime, formatDuration } from "./shared";
+import { useLoad } from "./shared";
 import { UpdateControl, isNewer } from "./update";
 
 async function loadBoxes() {
@@ -55,7 +55,7 @@ export function BoxesPage() {
               Update all
             </Button>
           )}
-          <Link to="/boxes/add" className={buttonClass()}>
+          <Link to="/admin/boxes/add" className={buttonClass()}>
             Add a box
           </Link>
         </div>

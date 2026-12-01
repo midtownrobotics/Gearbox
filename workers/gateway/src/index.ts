@@ -398,14 +398,14 @@ export function fromLocalHost(hostname: string): string | null {
 }
 
 /** Local dev: each app's Vite dev server, which serves its pages (.dev-ports.json). */
-const DEV_APPS: Record<Worker, keyof typeof devPorts.apps> = {
+/** Each app's Vite dev server (Edge has no pages: the gateway sends them to Portal's Boxes). */
+const DEV_APPS: Record<Exclude<Worker, "edge">, keyof typeof devPorts.apps> = {
   platform: "platform",
   id: "g3id",
   portal: "portal",
   shop: "shop",
   pit: "pit",
   orders: "orders",
-  edge: "edge",
   scouting: "scouting",
   skillTree: "skill-tree",
   attendance: "attendance",
@@ -415,6 +415,7 @@ const DEV_APPS: Record<Worker, keyof typeof devPorts.apps> = {
 };
 
 function devPage(request: Request, url: URL, app: Worker): Promise<Response> {
+  if (app === "edge") return Promise.resolve(json(404, "Edge has no pages."));
   const page = new URL(`${url.pathname}${url.search}`, devPorts.apps[DEV_APPS[app]].url);
   return fetch(new Request(page.toString(), request));
 }
@@ -487,6 +488,11 @@ export default {
         if (!platformCall) return moving(request);
         apps = "all";
       } else apps = found;
+    }
+    // Edge has no pages (docs/roadmap/edge.md): its address is only for boxes' API calls, and its
+    // Boxes page is in the team's home's admin.
+    if (target.app === "edge" && !isApiCall) {
+      return Response.redirect(`${homeOf(url, local)}/admin/boxes`, 302);
     }
     if (!appEnabled(apps, target.app)) return notEnabled(request, target.app, homeOf(url, local));
 

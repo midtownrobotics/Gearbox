@@ -35,11 +35,6 @@
       "name": "Scouting",
       "url": "http://localhost:5182"
     },
-    "edge": {
-      "port": 5183,
-      "name": "Edge (Network)",
-      "url": "http://localhost:5183"
-    },
     "orders": {
       "port": 5184,
       "name": "Orders",

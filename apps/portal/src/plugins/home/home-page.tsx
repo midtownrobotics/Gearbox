@@ -27,7 +27,6 @@ import { useEffect, useState } from "react";
 import type { IconType } from "react-icons";
 import { FaDiscord, FaGithub, FaGlobe, FaInstagram, FaSlack } from "react-icons/fa";
 import attendanceIcon from "../../assets/app-icons/attendance.svg";
-import edgeIcon from "../../assets/app-icons/edge.svg";
 import inventoryIcon from "../../assets/app-icons/inventory.svg";
 import networkIcon from "../../assets/app-icons/network.svg";
 import ordersIcon from "../../assets/app-icons/orders.svg";
@@ -108,12 +107,6 @@ const APPS: App[] = [
     label: "Network",
     href: appUrl("network"),
     tile: networkIcon,
-  },
-  {
-    key: "edge",
-    label: "Edge",
-    href: appUrl("edge"),
-    tile: edgeIcon,
   },
   {
     label: "Public Site",

@@ -11,8 +11,8 @@ import {
 } from "@g3/ui";
 import { type FormEvent, useEffect, useState } from "react";
 import { Link } from "react-router-dom";
-import { api, getErrorMessage } from "../../shared/api";
 import { PairingCommands } from "./pairing";
+import { api, getErrorMessage } from "./shared";
 
 type Code = { id: number; code: string; expiresAt: number; name: string };
 type Progress = "waiting" | "paired" | "connected" | "expired";
@@ -44,7 +44,7 @@ export function AddBoxPage() {
       title="Add a box"
       description="Install the agent on a box and pair it with your team."
       actions={
-        <Link to="/boxes" className={buttonClass("secondary")}>
+        <Link to="/admin/boxes" className={buttonClass("secondary")}>
           Back to Boxes
         </Link>
       }
@@ -125,7 +125,7 @@ function Follow({ code, onNewCode }: { code: Code; onNewCode: () => void }) {
     return (
       <div className="space-y-3">
         <SuccessBanner message={`${code.name} is paired and connected.`} />
-        <Link to="/boxes" className={buttonClass()}>
+        <Link to="/admin/boxes" className={buttonClass()}>
           See your boxes
         </Link>
       </div>

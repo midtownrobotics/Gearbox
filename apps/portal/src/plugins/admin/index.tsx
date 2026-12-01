@@ -5,6 +5,8 @@ import type { Plugin } from "../../shared/plugin-types";
 import { AdminOnly } from "./admin-only";
 import { AppearancePage } from "./appearance-page";
 import { AppsPage } from "./apps-page";
+import { AddBoxPage } from "./boxes/add-box-page";
+import { BoxesPage } from "./boxes/boxes-page";
 import { IntegrationsPage } from "./integrations-page";
 import { KiosksPage } from "./kiosks-page";
 import { LogPage } from "./log-page";
@@ -52,6 +54,9 @@ export const adminPlugin: Plugin = {
     { path: "/admin/sign-in", element: admin(<SignInPage />) },
     { path: "/admin/slack", element: <SlackMoved /> },
     { path: "/admin/integrations", element: admin(<IntegrationsPage />) },
+    // The team's edge boxes (Edge has no pages of its own; it's switched on on Integrations).
+    { path: "/admin/boxes", element: admin(<BoxesPage />) },
+    { path: "/admin/boxes/add", element: admin(<AddBoxPage />) },
     { path: "/admin/notifications", element: admin(<NotificationsPage />) },
     { path: "/admin/operator-access", element: admin(<OperatorAccessPage />) },
     { path: "/admin/member-access", element: <Navigate to="/admin/operator-access" replace /> },
@@ -82,6 +87,14 @@ export const adminPlugin: Plugin = {
       order: 15,
       requiresAdmin: true,
       group: "Admin",
+    },
+    {
+      label: "Boxes",
+      to: "/admin/boxes",
+      order: 15.5,
+      requiresAdmin: true,
+      group: "Admin",
+      needsApp: "edge",
     },
     {
       label: "Notifications",

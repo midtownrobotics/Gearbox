@@ -14,7 +14,6 @@ import {
 import { Link } from "react-router-dom";
 import { api } from "./api";
 import attendanceIcon from "./assets/app-icons/attendance.svg";
-import edgeIcon from "./assets/app-icons/edge.svg";
 import inventoryIcon from "./assets/app-icons/inventory.svg";
 import networkIcon from "./assets/app-icons/network.svg";
 import ordersIcon from "./assets/app-icons/orders.svg";
@@ -31,7 +30,7 @@ import { MyTeamButton } from "./team-pages";
 
 /**
  * `demo`: the app in the public demo, where its card and launcher tile link. `soon`: not open to
- * other teams yet (Network and Edge: docs/roadmap/edge.md).
+ * other teams yet (Network: docs/roadmap/edge.md).
  */
 type App = { name: string; icon: string; blurb: string; demo: AppName; soon?: boolean };
 
@@ -99,14 +98,6 @@ const APPS: App[] = [
     soon: true,
     blurb:
       "Through an edge box on your shop's network: see how much data each device and site uses, block distractions, share big files and play a sound when the door opens.",
-  },
-  {
-    name: "Edge",
-    demo: "edge",
-    icon: edgeIcon,
-    soon: true,
-    blurb:
-      "Small boxes in your shop that other apps run on: add one with a single command, and keep it up to date from the browser.",
   },
 ];
 

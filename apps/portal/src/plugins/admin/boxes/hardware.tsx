@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import { Badge, ErrorBanner, tones } from "@g3/ui";
-import { api, getErrorMessage } from "../../shared/api";
-import { formatBytes, formatDateTime } from "../../shared/format";
-import { useLoad } from "../../shared/use-load";
+import { api, getErrorMessage } from "./shared";
+import { formatBytes, formatDateTime } from "./shared";
+import { useLoad } from "./shared";
 
 type Hardware = {
   arch?: string;

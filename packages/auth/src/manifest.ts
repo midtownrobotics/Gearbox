@@ -127,6 +127,12 @@ export type AppManifest = {
   preview?: string;
   /** Always on, for every team (sign-in, the team's home): never in the library. */
   alwaysOn?: true;
+  /**
+   * Switched on and off on the team's Integrations page (Portal's admin), not Manage Apps: an app
+   * with no pages of its own that other apps use (Edge: the team's boxes, managed on Portal's admin
+   * Boxes page). It's left out of Manage Apps, Portal's grid and the All Apps menu.
+   */
+  switchedOn?: "integrations";
   /** The app's version, from its worker's package.json. */
   version: string;
   /**

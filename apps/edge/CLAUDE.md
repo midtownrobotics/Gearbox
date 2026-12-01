@@ -1,1 +1,0 @@
-@../../workers/edge/AGENTS.md

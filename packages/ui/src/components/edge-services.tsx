@@ -63,8 +63,8 @@ export function EdgeServices({ app }: { app: AppName }) {
       <Card title="Edge boxes">
         <p className="text-sm text-secondary-600">
           Your team has no edge boxes yet.{" "}
-          <a className="text-primary-700 underline" href={`${appUrl("edge")}/boxes/add`}>
-            Add one in Edge
+          <a className="text-primary-700 underline" href={`${appUrl("portal")}/admin/boxes/add`}>
+            Add one on your home's Boxes page
           </a>
           , then choose it here.
         </p>

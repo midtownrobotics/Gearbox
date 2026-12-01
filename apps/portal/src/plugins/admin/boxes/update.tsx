@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import { Badge, Button, ErrorBanner, SuccessBanner, tones } from "@g3/ui";
 import { useEffect, useRef, useState } from "react";
-import { api, getErrorMessage } from "../../shared/api";
+import { api, getErrorMessage } from "./shared";
 
 /** Whether `latest` is a newer version than `current` (dotted numbers; anything else differs). */
 export function isNewer(latest: string | null, current: string | null) {

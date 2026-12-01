@@ -1,10 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-only
+import { appUrl } from "@g3/site-config";
 import { Button } from "@g3/ui";
 import { useState } from "react";
-import { formatDateTime } from "../../shared/format";
+import { formatDateTime } from "./shared";
 
-/** This team's Edge API, as the box reaches it (the page's own address). */
-const apiUrl = () => `${window.location.origin}/api`;
+/** This team's Edge API, as the box reaches it (Edge's own address: boxes always connect there). */
+const apiUrl = () => `${appUrl("edge")}/api`;
 
 /** Installs the agent on a blank box and pairs it: one command, run on the box. */
 export const installCommand = (code: string) =>

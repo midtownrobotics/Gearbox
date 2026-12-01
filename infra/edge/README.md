@@ -39,7 +39,7 @@ The build cross-compiles a Linux ARM64 binary (about 80 MB) on any of these, so 
 
 ## Install or upgrade the agent
 
-Once a box has the updater (`g3-edge-update.path`, installed by `install-agent.sh` and by the Boxes page's one-command install), upgrade it from the Edge app instead: **Update** on the Boxes page. The steps below are for the first install, and for changes to the files in this folder.
+Once a box has the updater (`g3-edge-update.path`, installed by `install-agent.sh` and by the Boxes page's one-command install), upgrade it from the browser instead: **Update** on the Boxes page (your team home's Admin). The steps below are for the first install, and for changes to the files in this folder.
 
 Run from the repo root while on the shop LAN. Use the version in `devices/edge-agent/package.json` as `<version>`; reusing a label replaces that version's binary, so add a suffix such as `-<short-commit>` if you want to keep the old one for rollback.
 
@@ -63,9 +63,9 @@ ssh -t g3@192.168.50.1 'cd ~/edge-infra && sudo ./install-agent.sh ./g3-edge-age
 
 SSH and `sudo` may each ask for the Pi's password. Copying the folder doesn't change the box's network config; only the steps under "Changing the network config" do.
 
-A box that only runs the agent (not the shop's router) needs none of this: **Add a box** on the Edge app's Boxes page gives one command that installs and pairs it. The rest of this guide is for the shop router box.
+A box that only runs the agent (not the shop's router) needs none of this: **Add a box** on the Boxes page (your team home's Admin, once Edge boxes are on in Integrations) gives one command that installs and pairs it. The rest of this guide is for the shop router box.
 
-On the very first install, `install-agent.sh` creates `/etc/g3-edge/agent.env` and stops. Pair the box: an admin chooses **Pair a box** on the Edge app's Boxes page, which shows a command with a one-time code (`sudo /opt/g3-edge/current/g3-edge-agent pair https://<number>-edge.frcgearbox.com/api ABCD-EFGH`). Run it on the box: it writes the box's own key and the team's Edge address into `agent.env`. Then run the same install command again. A new box runs nothing until it's chosen for services on Network's Admin page (for the shop router box: Network, and whichever others it runs). Set the box's time zone to the shop's (`sudo timedatectl set-timezone America/New_York`, or wherever the shop is): the team's days, billing cycles and "until midnight" exceptions are counted in it.
+On the very first install, `install-agent.sh` creates `/etc/g3-edge/agent.env` and stops. Pair the box: an admin chooses **Add a box** on the Boxes page (the team home's Admin), which shows a command with a one-time code (`sudo /opt/g3-edge/current/g3-edge-agent pair https://<number>-edge.frcgearbox.com/api ABCD-EFGH`). Run it on the box: it writes the box's own key and the team's Edge address into `agent.env`. Then run the same install command again. A new box runs nothing until it's chosen for services on Network's Admin page (for the shop router box: Network, and whichever others it runs). Set the box's time zone to the shop's (`sudo timedatectl set-timezone America/New_York`, or wherever the shop is): the team's days, billing cycles and "until midnight" exceptions are counted in it.
 
 **Check it** (same command on every OS):
 
@@ -124,8 +124,8 @@ Only for a new box (or a fresh Armbian install). Do these on the box over SSH, f
    sudo cp local/etc/nftables.conf /etc/nftables.conf && sudo nft -f /etc/nftables.conf
    ```
 5. **Shop drive:** `sudo ./setup-drive.sh` (makes the 10 GB image at `/srv/g3-drive`, mounts it, starts the `drive.local` announcement). Optionally keep mDNS off the hotspot side: `sudo sed -i 's/^#\?allow-interfaces=.*/allow-interfaces=lan0/' /etc/avahi/avahi-daemon.conf && sudo systemctl restart avahi-daemon g3-drive-mdns`.
-6. **Door sounds:** wire the microswitch between physical pin 22 (GPIO2_D4, Linux GPIO 92) and GND (pin 20); never connect it to 5 V. Plug powered speakers into the 3.5 mm jack. If `aplay -l` shows a card other than `rockchipes8388`, set `EDGE_SWITCH_AUDIO_DEVICE` in `agent.env` and restart the agent. Upload sounds in the Edge app under **Edge Box → Door Sounds**. The test button starts playback immediately, and **Stop sound** stops it; one sound plays at a time, so a new test or door opening replaces the one playing. Use Refresh status to see any later playback error. The sound starts after the door opens, repeats while it stays open, and stops as soon as the switch reads closed; a stable close rearms the next opening.
-7. **Printer:** in the Edge app, **Print → Printers → Find printers**, then **Add** and **Print test page**.
+6. **Door sounds:** wire the microswitch between physical pin 22 (GPIO2_D4, Linux GPIO 92) and GND (pin 20); never connect it to 5 V. Plug powered speakers into the 3.5 mm jack. If `aplay -l` shows a card other than `rockchipes8388`, set `EDGE_SWITCH_AUDIO_DEVICE` in `agent.env` and restart the agent. Upload sounds in the Network app under **Door Sounds**. The test button starts playback immediately, and **Stop sound** stops it; one sound plays at a time, so a new test or door opening replaces the one playing. Use Refresh status to see any later playback error. The sound starts after the door opens, repeats while it stays open, and stops as soon as the switch reads closed; a stable close rearms the next opening.
+7. **Printer:** in Shop, **Admin → Printing → Printers → Find printers**, then **Add** and **Print test page**.
 
 Remove the `# TEMP` SSH-on-`wan0` rule in `nftables.conf` (both copies) before going live.
 

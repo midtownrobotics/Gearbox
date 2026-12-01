@@ -32,7 +32,6 @@ export const portalAppLabels = {
   schedule: "Schedule",
   attendance: "Attendance",
   network: "Network",
-  edge: "Edge",
 } as const;
 
 /**
