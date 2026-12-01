@@ -70,6 +70,12 @@ type ServiceRow = {
   error: string | null;
 };
 
+/** Why a box said no: its own message when it gave one, else its status. */
+async function boxError(res: Response) {
+  const body = (await res.json().catch(() => ({}))) as { error?: string };
+  return body.error ?? `The edge box returned HTTP ${res.status}.`;
+}
+
 /** How long a pairing code works. */
 export const PAIRING_CODE_SECONDS = 30 * 60;
 const MAX_NAME = 60;
@@ -288,7 +294,7 @@ export const boxesRouter = new Hono<AppEnv>()
     try {
       const res = await boxFetch(c.env, box.id, "/update", { timeoutMs: 8_000 });
       if (res.status === 404) return c.json({ error: TOO_OLD_TO_UPDATE }, 409);
-      if (!res.ok) return c.json({ error: `The box answered HTTP ${res.status}.` }, 502);
+      if (!res.ok) return c.json({ error: await boxError(res) }, 502);
       return c.json((await res.json()) as UpdateAnswer);
     } catch (err) {
       if (err instanceof AgentError) return c.json({ error: err.message }, err.status);
@@ -301,7 +307,7 @@ export const boxesRouter = new Hono<AppEnv>()
     if (!box) return c.json({ error: "Box not found." }, 404);
     try {
       const res = await boxFetch(c.env, box.id, "/health", { timeoutMs: 8_000 });
-      if (!res.ok) return c.json({ error: `The box answered HTTP ${res.status}.` }, 502);
+      if (!res.ok) return c.json({ error: await boxError(res) }, 502);
       const health = (await res.json()) as { services?: ServiceRow[] };
       return c.json({
         builtIn: !Array.isArray(health.services),
@@ -319,14 +325,18 @@ export const boxesRouter = new Hono<AppEnv>()
       throw err;
     }
   })
-  // A box's LAN and WAN addresses, asked live over its link.
+  // A box's own addresses, every port, asked live over its link. An agent from before services
+  // only has its Network service's (its shop network and internet ports).
   .get("/:id/interfaces", requireAdmin, async (c) => {
     const box = await teamBox(createEdgeDb(c.env.EDGE_DB), c.get("teamId"), c.req.param("id"));
     if (!box) return c.json({ error: "Box not found." }, 404);
     try {
-      const res = await boxFetch(c.env, box.id, "/network/interfaces", { timeoutMs: 8_000 });
+      let res = await boxFetch(c.env, box.id, "/interfaces", { timeoutMs: 8_000 });
+      if (res.status === 404) {
+        res = await boxFetch(c.env, box.id, "/network/interfaces", { timeoutMs: 8_000 });
+      }
       if (res.status === 404) return c.json({ error: AGENT_TOO_OLD }, 502);
-      if (!res.ok) return c.json({ error: `The edge box returned HTTP ${res.status}.` }, 502);
+      if (!res.ok) return c.json({ error: await boxError(res) }, 502);
       return c.json((await res.json()) as InterfacesResponse);
     } catch (err) {
       if (err instanceof AgentError) return c.json({ error: err.message }, err.status);

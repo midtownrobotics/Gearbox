@@ -2,10 +2,10 @@
 import type { Database } from "bun:sqlite";
 import type { BoxInterface } from "@g3/worker-edge/interface-types";
 import type { AgentConfig } from "../../core/config";
+import { readInterface } from "../../core/interfaces";
 import type { Counters } from "./deltas";
 import { DnsLogTailer } from "./dns-log";
 import { flowKey, parseFlowKey } from "./flows";
-import { readInterface } from "./interfaces";
 import { nft } from "./nft";
 import { type Lease, parseLeases, parseNftFlowSet, parseNftSet } from "./parse";
 import { type Neighbor, type PresenceSource, parseNeighbors } from "./presence";

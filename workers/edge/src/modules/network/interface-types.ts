@@ -1,5 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-/** Wire types for the agent's GET /network/interfaces: the box's own addresses. */
+/**
+ * Wire types for a box's own addresses: the agent's GET /interfaces (every port, no roles), and the
+ * Network service's GET /network/interfaces (its shop network and internet ports).
+ */
 
 export interface BoxAddress {
   /** e.g. "192.168.50.1" or "2607:fb90::1". */
@@ -9,8 +12,8 @@ export interface BoxAddress {
 }
 
 export interface BoxInterface {
-  /** "lan" (the shop network) or "wan" (the hotspot). */
-  role: "lan" | "wan";
+  /** "lan" (the shop network) or "wan" (the internet), from the Network service; null from the box. */
+  role: "lan" | "wan" | null;
   /** Linux name, e.g. "lan0". */
   name: string;
   /** Kernel operstate: "up", "down", "unknown", ... null if the interface is missing. */

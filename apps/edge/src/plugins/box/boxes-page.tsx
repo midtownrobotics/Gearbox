@@ -425,11 +425,11 @@ function BoxDetails({ box }: { box: Box }) {
       {interfaces.data && (
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-10 gap-y-4 min-w-0">
           {interfaces.data.interfaces.map((i) => (
-            <div key={i.role} className="min-w-0">
+            <div key={i.name} className="min-w-0">
               <p className="text-xs font-bold uppercase tracking-widest text-secondary-400">
-                {ROLE_LABELS[i.role].label}{" "}
+                {i.role ? ROLE_LABELS[i.role].label : i.name}{" "}
                 <span className="font-normal normal-case tracking-normal">
-                  {ROLE_LABELS[i.role].hint} · {i.name}
+                  {i.role ? `${ROLE_LABELS[i.role].hint} · ${i.name}` : ""}
                   {i.state && i.state !== "up" ? ` · ${i.state}` : ""}
                   {!i.state ? " · not found" : ""}
                 </span>

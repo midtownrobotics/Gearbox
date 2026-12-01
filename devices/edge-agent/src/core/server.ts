@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import { Hono } from "hono";
+import { readAllInterfaces } from "./interfaces";
 import { bearerMatches } from "./key";
 import type { Supervisor } from "./supervisor";
 import { readUpdateStatus, requestUpdate } from "./update";
@@ -60,6 +61,16 @@ export function createAgentApp(
         );
       }
       return c.json({ ok: true, from: AGENT_VERSION }, 202);
+    })
+    // The box's own addresses, every port: not a service's, so every box answers.
+    .get("/interfaces", async (c) => {
+      if (!authorized(c.req.header("Authorization"))) {
+        return c.json({ error: "Unauthorized." }, 401);
+      }
+      return c.json({
+        checkedAt: Math.floor(Date.now() / 1000),
+        interfaces: await readAllInterfaces(),
+      });
     })
     .get("/update", (c) => {
       if (!authorized(c.req.header("Authorization"))) {
