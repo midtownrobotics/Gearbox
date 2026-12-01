@@ -1,5 +1,6 @@
-import { type AppName, appUrl } from "@g3/site-config";
 // SPDX-License-Identifier: AGPL-3.0-only
+
+import { type AppName, appUrl } from "@g3/site-config";
 import {
   Badge,
   Button,
