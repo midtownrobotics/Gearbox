@@ -32,6 +32,9 @@ export const edgeBoxes = sqliteTable("edge_boxes", {
   publicIpSince: integer("public_ip_since"),
   /** The time zone the box is set to. */
   timeZone: text("time_zone"),
+  /** What it has (its agent's hardware report, JSON), and when it said (migration 0007). */
+  hardware: text("hardware"),
+  hardwareAt: integer("hardware_at"),
 });
 
 /**

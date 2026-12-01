@@ -12,15 +12,25 @@ import { boxCall, pairBox, trade } from "./box";
 const releases = (env as unknown as { RELEASES: R2Bucket }).RELEASES;
 const BINARY = new TextEncoder().encode("not really an agent");
 const SHA = "a".repeat(64);
+const BUNDLE = new TextEncoder().encode("// not really the network service");
 
 beforeAll(async () => {
   await releases.put("agent/9.9.9/g3-edge-agent-linux-arm64", BINARY);
+  await releases.put("agent/9.9.9/services/network.js", BUNDLE);
   await releases.put(
     "agent/latest.json",
     JSON.stringify({
       version: "9.9.9",
       builds: {
         arm64: { key: "agent/9.9.9/g3-edge-agent-linux-arm64", sha256: SHA, size: BINARY.length },
+      },
+      services: {
+        network: {
+          key: "agent/9.9.9/services/network.js",
+          sha256: SHA,
+          size: BUNDLE.length,
+          api: 1,
+        },
       },
     }),
   );
@@ -137,5 +147,63 @@ describe("updating a box", () => {
       404,
     );
     expect((await callAs(other, `/boxes/${box.boxId}/update`)).status).toBe(404);
+  });
+});
+
+describe("a box's services", () => {
+  it("are every published service on the main box, and none on another", async () => {
+    const team = teamUsers(newTeamId());
+    const main = await pairBox(team.admin);
+    const other = await pairBox(team.admin, "Laser");
+    const list = async (key: string) =>
+      (await (await boxCall(team.teamId, key, "/agent/services")).json()) as {
+        services: { name: string; version: string; api: number }[];
+      };
+    expect((await list(main.key)).services).toEqual([
+      { name: "network", version: "9.9.9", sha256: SHA, size: BUNDLE.length, api: 1 },
+    ]);
+    expect((await list(other.key)).services).toEqual([]);
+    // Making the other box the main one moves them.
+    await jsonAs(team.admin, `/boxes/${other.boxId}`, { method: "PATCH", body: { main: true } });
+    expect((await list(other.key)).services.map((s) => s.name)).toEqual(["network"]);
+    expect((await list(main.key)).services).toEqual([]);
+  });
+
+  it("download with the box's key", async () => {
+    const team = teamUsers(newTeamId());
+    const box = await pairBox(team.admin);
+    const res = await boxCall(team.teamId, box.key, "/agent/services/network/download");
+    expect(new Uint8Array(await res.arrayBuffer())).toEqual(BUNDLE);
+    expect((await boxCall(team.teamId, box.key, "/agent/services/nope/download")).status).toBe(404);
+    expect((await onTeam(team.teamId, "/agent/services/network/download")).status).toBe(401);
+  });
+});
+
+describe("a box's hardware", () => {
+  it("is what its agent last reported, on the Boxes page", async () => {
+    const team = teamUsers(newTeamId());
+    const box = await pairBox(team.admin);
+    const report = { arch: "arm64", model: "Orange Pi 5", gpioChips: 5, cups: true };
+    const sent = await boxCall(team.teamId, box.key, "/agent/hardware", {
+      method: "POST",
+      body: JSON.stringify(report),
+    });
+    expect(sent.status).toBe(200);
+    const { boxes } = await jsonAs<{ boxes: { hardware: unknown; hardwareAt: number }[] }>(
+      team.admin,
+      "/boxes",
+    );
+    expect(boxes[0].hardware).toEqual(report);
+    expect(boxes[0].hardwareAt).toBeTypeOf("number");
+    const bad = await boxCall(team.teamId, box.key, "/agent/hardware", {
+      method: "POST",
+      body: "[1, 2]",
+    });
+    expect(bad.status).toBe(400);
+    const huge = await boxCall(team.teamId, box.key, "/agent/hardware", {
+      method: "POST",
+      body: JSON.stringify({ usb: "x".repeat(20_000) }),
+    });
+    expect(huge.status).toBe(413);
   });
 });

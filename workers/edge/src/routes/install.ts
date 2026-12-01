@@ -1,8 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-import { requestTeamId } from "@g3/auth";
+import { inTeam, requestTeamId } from "@g3/auth";
 import { teamAppUrlVia } from "@g3/site-config";
+import { eq } from "drizzle-orm";
 import { Hono } from "hono";
 import { createEdgeDb } from "../db";
+import { edgeBoxes } from "../db/schema";
 import { normalizeCode } from "../lib/box-key";
 import { installScript, refusalScript } from "../lib/install-script";
 import { INVALID_CODE, usableCode } from "../lib/pairing";
@@ -87,3 +89,47 @@ export const releaseRouter = new Hono<AppEnv>()
     const res = build && (await download(c.env.RELEASES, build.key));
     return res || c.json({ error: NOT_PUBLISHED }, 404);
   });
+
+/**
+ * The services a box runs (docs/roadmap/edge.md, E.4), for its supervisor
+ * (devices/edge-agent/src/core/supervisor.ts), with the box's key. Until apps choose boxes for
+ * their services (E.5), the team's main box runs every published service and other boxes none.
+ */
+export const servicesRouter = new Hono<AppEnv>()
+  .get("/", requireAgentKey, async (c) => {
+    const release = c.get("boxIsMain") ? await latestRelease(c.env.RELEASES) : null;
+    const services = Object.entries(release?.services ?? {}).map(([name, bundle]) => ({
+      name,
+      version: release?.version ?? "",
+      sha256: bundle.sha256,
+      size: bundle.size,
+      api: bundle.api,
+    }));
+    return c.json({ services });
+  })
+  .get("/:name/download", requireAgentKey, async (c) => {
+    const bundle = (await latestRelease(c.env.RELEASES))?.services[c.req.param("name")];
+    const res = bundle && (await download(c.env.RELEASES, bundle.key));
+    return res || c.json({ error: NOT_PUBLISHED }, 404);
+  });
+
+/** A report bigger than this isn't one the agent sent. */
+const MAX_HARDWARE_BYTES = 16 * 1024;
+
+/** What a box has (its agent's hardware report, devices/edge-agent/src/core/hardware.ts). */
+export const hardwareRouter = new Hono<AppEnv>().post("/", requireAgentKey, async (c) => {
+  const text = await c.req.text();
+  if (text.length > MAX_HARDWARE_BYTES) return c.json({ error: "Too big." }, 413);
+  try {
+    const parsed = JSON.parse(text);
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) throw new Error();
+  } catch {
+    return c.json({ error: "Not a hardware report." }, 400);
+  }
+  await createEdgeDb(c.env.EDGE_DB)
+    .update(edgeBoxes)
+    .set({ hardware: text, hardwareAt: Math.floor(Date.now() / 1000) })
+    .where(inTeam(edgeBoxes, c.get("teamId"), eq(edgeBoxes.id, c.get("boxId"))))
+    .run();
+  return c.json({ ok: true });
+});

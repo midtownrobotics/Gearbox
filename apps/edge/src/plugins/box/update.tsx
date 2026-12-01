@@ -49,12 +49,13 @@ export function UpdateControl({
   const stopped = useRef(false);
   const outdated = isNewer(latest, box.agentVersion);
 
-  useEffect(
-    () => () => {
+  // Set again on mount: React's dev mode mounts, unmounts and mounts again.
+  useEffect(() => {
+    stopped.current = false;
+    return () => {
       stopped.current = true;
-    },
-    [],
-  );
+    };
+  }, []);
 
   async function start() {
     setResult(null);

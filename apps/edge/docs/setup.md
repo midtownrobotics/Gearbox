@@ -29,6 +29,8 @@ Your team can pair more than one box. The **main box** runs Edge's network, prin
 
 When a newer agent is out, a box on the Boxes page shows **Update available**. Choose **Update** on it, or **Update all**. The box downloads the new version, restarts on it and shows its new version in a minute or two. If the new version doesn't start, the box goes back to the one it had.
 
+The agent itself updates with these buttons. The features it runs (network, printing, part lookup, the drive, door sounds) update on their own when a new version is out, and go back to the one before if the new one keeps failing. **Details** on a box shows what it's running and what hardware it has.
+
 A box has to be connected to update. A box set up before updates existed says so: run its install command once more (**Re-pair**, then the command it shows), and it updates from the Boxes page after that.
 
 ## Then

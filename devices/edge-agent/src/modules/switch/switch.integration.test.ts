@@ -22,6 +22,8 @@ describe("switch module integration", () => {
       workerUrl: "http://unused",
       agentKey: "test",
       dbPath: ":memory:",
+      stateDir: "/tmp",
+      servicesFromSource: false,
       httpPort: 8700,
       mock: true,
       wanInterface: "wan0",

@@ -14,7 +14,7 @@ import {
   probeLink,
 } from "../lib/agent";
 import { writeAudit } from "../lib/audit";
-import { newPairingCode, normalizeCode, sha256, teamBox, teamBoxes } from "../lib/box-key";
+import { mainBox, newPairingCode, normalizeCode, sha256, teamBox, teamBoxes } from "../lib/box-key";
 import { latestRelease } from "../lib/releases";
 import { getSettings } from "../modules/network/common";
 import { pokeAgent } from "../modules/network/control";
@@ -34,6 +34,40 @@ type UpdateAnswer = {
     error: string | null;
     at: number;
   } | null;
+};
+
+/** A box's hardware report as stored (its agent's JSON; devices/edge-agent/src/core/hardware.ts). */
+export interface HardwareReport {
+  arch?: string;
+  model?: string | null;
+  os?: string | null;
+  kernel?: string | null;
+  cpus?: number;
+  memoryBytes?: number;
+  network?: { name: string; mac: string | null; up: boolean; wireless: boolean }[];
+  gpioChips?: number;
+  audio?: string[];
+  cups?: boolean;
+  usb?: string[];
+}
+
+function parseHardware(raw: string | null): HardwareReport | null {
+  if (!raw) return null;
+  try {
+    return JSON.parse(raw) as HardwareReport;
+  } catch {
+    return null;
+  }
+}
+
+/** A service on a box, as its agent's /health says (devices/edge-agent/src/core/supervisor.ts). */
+type ServiceRow = {
+  name: string;
+  version: string | null;
+  running: boolean;
+  startedAt: number | null;
+  restarts: number;
+  error: string | null;
 };
 
 /** How long a pairing code works. */
@@ -111,6 +145,8 @@ export const boxesRouter = new Hono<AppEnv>()
         publicIp: b.publicIp,
         publicIpSince: b.publicIpSince,
         timeZone: b.timeZone,
+        hardware: parseHardware(b.hardware),
+        hardwareAt: b.hardwareAt,
       })),
     });
   })
@@ -188,6 +224,7 @@ export const boxesRouter = new Hono<AppEnv>()
       box: box.name,
       ...(name ? { name } : {}),
     });
+    const oldMain = becomesMain ? await mainBox(db, teamId) : undefined;
     if (becomesMain) {
       // One main box per team: the old one first (a unique index allows only one).
       const unsetMain = db
@@ -205,7 +242,15 @@ export const boxesRouter = new Hono<AppEnv>()
         what: `${name ?? box.name} is now the main edge box`,
         changed: ["Main box"],
       });
-      // The new main box takes the network settings now, not at its next upload.
+      // The services move now, not at the boxes' next check: the old main box stops them, and the
+      // new one starts them and takes the network settings.
+      if (oldMain) {
+        c.executionCtx.waitUntil(
+          boxFetch(c.env, oldMain.id, "/sync", { method: "POST", timeoutMs: 5000 }).catch(
+            () => undefined,
+          ),
+        );
+      }
       c.executionCtx.waitUntil(pokeAgent(c.env, teamId));
     }
     return c.json({ ok: true });
@@ -274,6 +319,30 @@ export const boxesRouter = new Hono<AppEnv>()
       if (res.status === 404) return c.json({ error: TOO_OLD_TO_UPDATE }, 409);
       if (!res.ok) return c.json({ error: `The box answered HTTP ${res.status}.` }, 502);
       return c.json((await res.json()) as UpdateAnswer);
+    } catch (err) {
+      if (err instanceof AgentError) return c.json({ error: err.message }, err.status);
+      throw err;
+    }
+  })
+  // The services running on a box, asked live (an agent from before services has none).
+  .get("/:id/services", requireAdmin, async (c) => {
+    const box = await teamBox(createEdgeDb(c.env.EDGE_DB), c.get("teamId"), c.req.param("id"));
+    if (!box) return c.json({ error: "Box not found." }, 404);
+    try {
+      const res = await boxFetch(c.env, box.id, "/health", { timeoutMs: 8_000 });
+      if (!res.ok) return c.json({ error: `The box answered HTTP ${res.status}.` }, 502);
+      const health = (await res.json()) as { services?: ServiceRow[] };
+      return c.json({
+        builtIn: !Array.isArray(health.services),
+        services: (health.services ?? []).map((s) => ({
+          name: s.name,
+          version: s.version,
+          running: s.running,
+          startedAt: s.startedAt,
+          restarts: s.restarts,
+          error: s.error,
+        })),
+      });
     } catch (err) {
       if (err instanceof AgentError) return c.json({ error: err.message }, err.status);
       throw err;

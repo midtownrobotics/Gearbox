@@ -19,6 +19,7 @@ import { Link } from "react-router-dom";
 import { api, getErrorMessage } from "../../shared/api";
 import { formatAgo, formatDateTime, formatDuration } from "../../shared/format";
 import { useLoad } from "../../shared/use-load";
+import { HardwareList, ServiceList, hardwareSummary } from "./hardware";
 import { PairingCommands } from "./pairing";
 import { UpdateControl, isNewer } from "./update";
 
@@ -148,6 +149,9 @@ function BoxCard({
               {box.connected ? "Connected" : "Not connected"}
             </span>
           </p>
+          {hardwareSummary(box.hardware) && (
+            <p className="text-sm text-secondary-600 mt-1">{hardwareSummary(box.hardware)}</p>
+          )}
           <p className="text-xs text-secondary-400 mt-1">
             Paired by {box.pairedByName} on {formatDateTime(box.pairedAt)} · key ends in{" "}
             {box.keyHint}
@@ -221,7 +225,7 @@ function BoxCard({
 
       <div className="mt-4">
         <Button size="sm" variant="secondary" onClick={() => setDetails((d) => !d)}>
-          {details ? "Hide details" : "Connection and addresses"}
+          {details ? "Hide details" : "Details"}
         </Button>
       </div>
       {details && <BoxDetails box={box} />}
@@ -413,6 +417,20 @@ function BoxDetails({ box }: { box: Box }) {
         ) : (
           <p className="text-sm text-secondary-500 mt-1">Not known yet.</p>
         )}
+      </div>
+
+      <div>
+        <p className="text-xs font-bold uppercase tracking-widest text-secondary-400 mb-2">
+          Services
+        </p>
+        <ServiceList boxId={box.id} connected={box.connected} />
+      </div>
+
+      <div>
+        <p className="text-xs font-bold uppercase tracking-widest text-secondary-400 mb-2">
+          Hardware
+        </p>
+        <HardwareList hardware={box.hardware} at={box.hardwareAt} />
       </div>
 
       {interfaces.error && <ErrorBanner message={interfaces.error} />}

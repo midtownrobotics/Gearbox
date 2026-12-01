@@ -30,7 +30,8 @@ export function recordAgentContact(c: Context<AppEnv>, main: boolean) {
   const boxId = c.get("boxId");
   const version = c.req.header("X-G3-Agent-Version");
   const startedAt = Number(c.req.header("X-G3-Agent-Started"));
-  const applied = Number(c.req.header("X-G3-Agent-State-Version") ?? 0);
+  const appliedHeader = c.req.header("X-G3-Agent-State-Version");
+  const applied = Number(appliedHeader ?? 0);
   if (!version || !Number.isInteger(startedAt)) return;
   const now = Math.floor(Date.now() / 1000);
   // Set by Cloudflare where the request arrived (the gateway passes it on), so
@@ -46,7 +47,10 @@ export function recordAgentContact(c: Context<AppEnv>, main: boolean) {
         agentVersion: version,
         agentStartedAt: startedAt,
         lastSeenAt: now,
-        appliedStateVersion: Number.isInteger(applied) ? applied : 0,
+        // Only when it said (an agent's own requests and its network service's do).
+        ...(appliedHeader !== undefined && Number.isInteger(applied)
+          ? { appliedStateVersion: applied }
+          : {}),
         // Without the header (local dev), keep the last known address.
         publicIp: sql`coalesce(${publicIp}, ${edgeBoxes.publicIp})`,
         publicIpSince: sql`case

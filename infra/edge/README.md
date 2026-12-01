@@ -73,7 +73,7 @@ On the very first install, `install-agent.sh` creates `/etc/g3-edge/agent.env` a
 ssh g3@192.168.50.1 'systemctl is-active g3-edge-agent && curl -fsS http://127.0.0.1:8700/health && echo && readlink -f /opt/g3-edge/current'
 ```
 
-The health output should show `"link": {"connected": true, ...}`: the box's own connection to the edge worker, which is how printing, part lookups and the live pages reach it. The agent opens it itself (to `EDGE_WORKER_URL`, with `EDGE_AGENT_KEY`) and reconnects whenever it drops, so there's no tunnel or port to set up. After 5 minutes, `network` should show `lastCollectError: null`, `lastSitesError: null` and `presence.lastError: null`. The box's **Connection and addresses** on the Boxes page shows the same from the app.
+The health output should show `"link": {"connected": true, ...}`: the box's own connection to the edge worker, which is how printing, part lookups and the live pages reach it. The agent opens it itself (to `EDGE_WORKER_URL`, with `EDGE_AGENT_KEY`) and reconnects whenever it drops, so there's no tunnel or port to set up. `services` lists what the box runs (on the main box: network, print, lookup, drive, switch), each with `running: true`; after 5 minutes, the network service's `details` should show `lastCollectError: null`, `lastSitesError: null` and `presence.lastError: null`. **Details** on the Boxes page shows the same from the app. Each service logs to the agent's journal (`journalctl -u g3-edge-agent`), with its name in brackets.
 
 ## Moving an existing box off the tunnel (once)
 

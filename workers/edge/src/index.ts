@@ -14,7 +14,7 @@ import { teamTimeZone } from "./modules/network/common";
 import { printRouter } from "./modules/print/routes";
 import { switchRouter } from "./modules/switch/routes";
 import { boxesRouter } from "./routes/boxes";
-import { installRouter, releaseRouter } from "./routes/install";
+import { hardwareRouter, installRouter, releaseRouter, servicesRouter } from "./routes/install";
 import { internalRouter } from "./routes/internal";
 import { pairRouter } from "./routes/pair";
 import { teamSettingsRouter } from "./routes/team-settings";
@@ -73,6 +73,9 @@ const app = base
   .route("/agent", installRouter)
   // A paired box's update: the latest build for it (its key).
   .route("/agent/release", releaseRouter)
+  // A box's supervisor: which services it runs and their bundles, and what hardware it has.
+  .route("/agent/services", servicesRouter)
+  .route("/agent/hardware", hardwareRouter)
   .route("/agent/network", networkAgentRouter)
   .route("/internal", internalRouter);
 

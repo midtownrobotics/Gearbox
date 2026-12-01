@@ -5,6 +5,10 @@ export interface AgentConfig {
   /** This box's key, written into agent.env by `g3-edge-agent pair`. */
   agentKey: string;
   dbPath: string;
+  /** The agent's own folder: its database, its services' bundles and their sockets. */
+  stateDir: string;
+  /** Local dev: run services from src/services instead of downloaded bundles. */
+  servicesFromSource: boolean;
   httpPort: number;
   /** Use fake counters/leases instead of nft, sysfs, and dnsmasq (for local dev). */
   mock: boolean;
@@ -56,10 +60,13 @@ function int(name: string, fallback: number) {
 
 /** Reads config from the environment (systemd loads /etc/g3-edge/agent.env). */
 export function loadConfig(): AgentConfig {
+  const stateDir = (process.env.EDGE_STATE_DIR ?? "/var/lib/g3-edge").replace(/\/$/, "");
   return {
     workerUrl: required("EDGE_WORKER_URL").replace(/\/$/, ""),
     agentKey: required("EDGE_AGENT_KEY"),
-    dbPath: process.env.EDGE_DB_PATH ?? "/var/lib/g3-edge/agent.db",
+    dbPath: process.env.EDGE_DB_PATH ?? `${stateDir}/agent.db`,
+    stateDir,
+    servicesFromSource: process.env.EDGE_SERVICES_FROM_SOURCE === "1",
     httpPort: int("EDGE_HTTP_PORT", 8700),
     mock: process.env.EDGE_MOCK === "1",
     wanInterface: process.env.EDGE_WAN_IF ?? "wan0",
