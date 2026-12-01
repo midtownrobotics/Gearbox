@@ -16,6 +16,7 @@ Do these as a mentor, before members start requesting.
 - [ ] Choose a few **trusted students** on Admin to look after the catalog
 - [ ] Connect [Share-A-Cart](#share-a-cart) if you order from Amazon
 - [ ] If you use [Inventory](/inventory), decide whether received parts must go into it
+- [ ] If your team has Edge boxes, an admin chooses which look up parts on Admin, under **Part lookup**, so links from sites like Amazon fill in
 - [ ] Tell members where to request parts: [New Request](team:orders/catalog)
 
 ## Money and calendar

@@ -23,7 +23,7 @@ The box needs Linux on a 64-bit ARM or x86 computer (a Raspberry Pi 4 or 5, an O
 
 ## Choose what each box runs
 
-A new box runs nothing. On Edge's **Services** page, choose the box for each service: Network, Printing, Part lookup, Shop drive and Door sounds. Most run on one box at a time; part lookup can run on several. Save, and the box starts it within a minute.
+A new box runs nothing. On Edge's **Services** page, choose the box for Network, Shop drive and Door sounds; each runs on one box at a time. Printing is chosen on Shop's Admin page and part lookup on Orders' Admin page; both can run on several boxes. Save, and the box starts it within a minute.
 
 - A box that seems to lack what a service needs (a second network port, a printer, a door switch or a speaker) is marked. You can still choose it.
 - Some services have options for each box, such as which network ports Network uses or which speaker plays door sounds. Leave one blank to use the box's own setting.
@@ -42,5 +42,6 @@ A box has to be connected to update. A box set up before updates existed says so
 ## Then
 
 - [ ] Set the monthly data cap on **Overview**, if your internet is metered
-- [ ] Add the shop's printer on **Printers**
+- [ ] In Shop, choose the boxes that print and add the shop's printer (Admin, then Printing)
+- [ ] In Orders, choose the boxes that look up parts (Admin)
 - [ ] Try a part lookup by pasting an Amazon, McMaster-Carr or DigiKey link into Orders' New Request

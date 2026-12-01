@@ -1,15 +1,9 @@
 ---
-title: Printing, drive and door sounds
-summary: The shop's printer, its shared drive and the door's sounds.
+title: Drive and door sounds
+summary: The shop's shared drive and the door's sounds.
 order: 2
-pages: /print /print/printers /drive /door-sounds /sound-requests
+pages: /drive /door-sounds /sound-requests
 ---
-
-## Printing
-
-Anyone signed in can print on **Print**, and from Shop's drawings. Prints are one-sided, black and white. Members can cancel their own jobs; admins manage printers on **Printers**.
-
-Nothing is stored in Gearbox: the file goes straight to the box. If the box isn't connected, printing says so.
 
 ## The shop drive
 

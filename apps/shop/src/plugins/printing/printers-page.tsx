@@ -1,11 +1,36 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-import { Button, Card, ConfirmButton, ErrorBanner, Loading, Page, TextField } from "@g3/ui";
+import {
+  Button,
+  Card,
+  ConfirmButton,
+  EdgeServices,
+  ErrorBanner,
+  Field,
+  Loading,
+  Page,
+  TextField,
+  buttonClass,
+  inputClass,
+} from "@g3/ui";
 import { useState } from "react";
-import { api, getErrorMessage } from "../../shared/api";
-import { useAuthUser } from "../../shared/auth";
-import { useLoad } from "../../shared/use-load";
+import { Link } from "react-router-dom";
+import { api } from "../../shared/api";
+import { getErrorMessage } from "../../shared/api-error";
 import { PrinterAlerts } from "./alerts";
-import { type PrinterRow, alertsFor, loadPrinters, networkError, printerStatus } from "./shared";
+import {
+  type PrinterRow,
+  type Printers,
+  alertsFor,
+  asResponse,
+  loadPrinters,
+  networkError,
+  printerKey,
+  printerStatus,
+  useLoad,
+} from "./shared";
+
+// Shop's Printers page, for admins (docs/roadmap/edge.md, E.6: moved from Edge): which edge boxes
+// run Shop's printing, and the printers on each.
 
 type Discovered = {
   uri: string;
@@ -26,18 +51,14 @@ function queueName(text: string) {
 }
 
 export function PrintersPage() {
-  const user = useAuthUser();
   const { data, error, reload } = useLoad(loadPrinters, []);
   const [actionError, setActionError] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
 
-  async function act(
-    key: string,
-    fn: () => Promise<{ ok: boolean; status: number; json(): Promise<unknown> }>,
-  ) {
+  async function act(key: string, fn: () => Promise<unknown>) {
     setBusy(key);
     try {
-      const res = await fn();
+      const res = asResponse(await fn());
       setActionError(res.ok ? null : await getErrorMessage(res));
     } catch (err) {
       setActionError(networkError(err));
@@ -48,53 +69,61 @@ export function PrintersPage() {
   }
 
   return (
-    <Page title="Printers">
+    <Page
+      title="Printers"
+      description="Choose which edge boxes print for Shop, and set up the printers on each."
+      actions={
+        <Link to="/admin" className={buttonClass("secondary")}>
+          Back to Admin
+        </Link>
+      }
+    >
+      <EdgeServices app="shop" />
       {actionError && <ErrorBanner message={actionError} />}
+      {data?.unavailable.map((u) => (
+        <ErrorBanner key={u.box} message={`${u.boxName}: ${u.error}`} />
+      ))}
       {error ? (
         <ErrorBanner message={error} />
       ) : !data ? (
         <Loading />
       ) : (
-        <Card>
-          {data.length === 0 ? (
-            <p className="text-sm text-secondary-400">No printers are set up on the edge box.</p>
-          ) : (
-            <ul className="divide-y divide-secondary-100">
-              {data.map((p) => (
-                <PrinterItem
-                  key={p.name}
-                  printer={p}
-                  isAdmin={user.isAdmin}
-                  busy={busy}
-                  act={act}
-                />
-              ))}
-            </ul>
-          )}
-        </Card>
+        data.boxes.map((box) => {
+          const printers = data.printers.filter((p) => p.box === box.id);
+          return (
+            <Card key={box.id} title={`Printers on ${box.name}`}>
+              {printers.length === 0 ? (
+                <p className="text-sm text-secondary-400">
+                  {box.connected ? "No printers yet." : "This box isn't connected."}
+                </p>
+              ) : (
+                <ul className="divide-y divide-secondary-100">
+                  {printers.map((p) => (
+                    <PrinterItem key={printerKey(p)} printer={p} busy={busy} act={act} />
+                  ))}
+                </ul>
+              )}
+            </Card>
+          );
+        })
       )}
-      {user.isAdmin && data && <AddPrinter onAdded={reload} existing={data} />}
+      {data && data.boxes.length > 0 && <AddPrinter onAdded={reload} listing={data} />}
     </Page>
   );
 }
 
 function PrinterItem({
   printer: p,
-  isAdmin,
   busy,
   act,
 }: {
   printer: PrinterRow;
-  isAdmin: boolean;
   busy: string | null;
-  act: (
-    key: string,
-    fn: () => Promise<{ ok: boolean; status: number; json(): Promise<unknown> }>,
-  ) => Promise<void>;
+  act: (key: string, fn: () => Promise<unknown>) => Promise<void>;
 }) {
   const status = printerStatus(p);
   const alerts = alertsFor(p);
-  const param = { param: { name: p.name } };
+  const param = { param: { name: p.name }, query: { box: p.box } };
   const printerApi = api.print.printers[":name"];
   return (
     <li className="py-3 space-y-2">
@@ -136,7 +165,7 @@ function PrinterItem({
           ))}
         </div>
       )}
-      {isAdmin && (
+      {
         <div className="flex flex-wrap gap-1">
           {!p.isDefault && (
             <Button
@@ -147,6 +176,7 @@ function PrinterItem({
                 act(`default-${p.name}`, () =>
                   printerApi[":action{default|resume|test}"].$post({
                     param: { name: p.name, action: "default" },
+                    query: { box: p.box },
                   }),
                 )
               }
@@ -162,6 +192,7 @@ function PrinterItem({
               act(`test-${p.name}`, () =>
                 printerApi[":action{default|resume|test}"].$post({
                   param: { name: p.name, action: "test" },
+                  query: { box: p.box },
                 }),
               )
             }
@@ -177,6 +208,7 @@ function PrinterItem({
                 act(`resume-${p.name}`, () =>
                   printerApi[":action{default|resume|test}"].$post({
                     param: { name: p.name, action: "resume" },
+                    query: { box: p.box },
                   }),
                 )
               }
@@ -187,18 +219,20 @@ function PrinterItem({
           <ConfirmButton
             size="sm"
             label="Remove"
-            question={`Remove ${p.description ?? p.name} from the edge box?`}
+            question={`Remove ${p.description ?? p.name} from ${p.boxName}?`}
             disabled={busy !== null}
             onConfirm={() => void act(`remove-${p.name}`, () => printerApi.$delete(param))}
           />
         </div>
-      )}
+      }
     </li>
   );
 }
 
-/** Admin: find printers on the shop network, or add one by address. */
-function AddPrinter({ onAdded, existing }: { onAdded: () => void; existing: PrinterRow[] }) {
+/** Admin: find printers on a box's network, or add one by address. */
+function AddPrinter({ onAdded, listing }: { onAdded: () => void; listing: Printers }) {
+  const [box, setBox] = useState(listing.boxes[0]?.id ?? "");
+  const existing = listing.printers.filter((p) => p.box === box);
   const [found, setFound] = useState<Discovered[] | null>(null);
   const [searching, setSearching] = useState(false);
   const [adding, setAdding] = useState<string | null>(null);
@@ -209,9 +243,9 @@ function AddPrinter({ onAdded, existing }: { onAdded: () => void; existing: Prin
     setSearching(true);
     setError(null);
     try {
-      const res = await api.print.discover.$post();
+      const res = await api.print.discover.$post({ query: { box } });
       if (res.ok) setFound((await res.json()).printers);
-      else setError(await getErrorMessage(res));
+      else setError(await getErrorMessage(asResponse(res)));
     } catch (err) {
       setError(networkError(err));
     } finally {
@@ -222,16 +256,24 @@ function AddPrinter({ onAdded, existing }: { onAdded: () => void; existing: Prin
   async function add(uri: string, label: string) {
     setAdding(uri);
     setError(null);
-    let res: Awaited<ReturnType<typeof api.print.printers.$post>>;
+    let res: Response;
     try {
-      res = await api.print.printers.$post({
-        json: {
-          name: queueName(label),
-          uri,
-          description: label,
-          makeDefault: existing.length === 0,
-        },
-      });
+      res = asResponse(
+        await api.print.printers.$post(
+          { query: { box } },
+          {
+            init: {
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({
+                name: queueName(label),
+                uri,
+                description: label,
+                makeDefault: existing.length === 0,
+              }),
+            },
+          },
+        ),
+      );
     } catch (err) {
       setError(networkError(err));
       return;
@@ -259,6 +301,24 @@ function AddPrinter({ onAdded, existing }: { onAdded: () => void; existing: Prin
   return (
     <Card title="Add a printer">
       <div className="space-y-4">
+        {listing.boxes.length > 1 && (
+          <Field label="On box">
+            <select
+              className={`${inputClass} max-w-full`}
+              value={box}
+              onChange={(e) => {
+                setBox(e.target.value);
+                setFound(null);
+              }}
+            >
+              {listing.boxes.map((b) => (
+                <option key={b.id} value={b.id}>
+                  {b.name}
+                </option>
+              ))}
+            </select>
+          </Field>
+        )}
         <div className="flex flex-wrap items-center gap-3">
           <Button size="sm" onClick={discover} disabled={searching}>
             {searching ? "Searching the shop network…" : "Find printers"}

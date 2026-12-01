@@ -31,13 +31,13 @@ export async function pairBox(admin: TestUser, name = "Edge box", services: stri
   return box;
 }
 
-/** Every service Edge has: a box like a team's one box before services. */
+/** Every service there is: a box like a team's one box before services. */
 export const ALL_SERVICES = [
   "edge:network",
-  "edge:print",
-  "edge:lookup",
   "edge:drive",
   "edge:switch",
+  "shop:print",
+  "orders:lookup",
 ];
 
 /** Chooses the boxes that run a service, like the Services page. */

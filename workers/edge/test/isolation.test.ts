@@ -140,7 +140,6 @@ it("keeps every team's box, network and browsing data to itself", async () => {
           duration: "4h",
           reason: "Not yours",
         },
-        "POST /lookup": { url: "https://example.com/product" },
       };
     },
   });

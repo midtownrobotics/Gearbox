@@ -55,9 +55,9 @@ export const DEMO_BLOCKED: readonly Blocked[] = [
   { app: "edge", method: "POST", path: /^\/boxes\/[^/]+\/update/ },
   { app: "pit", method: "POST", path: /^\/downloaders\/(codes|pair)/ },
   { app: "edge", method: "*", path: /^\/switch\// },
-  { app: "edge", method: "*", path: /^\/print\// },
   { app: "shop", method: "POST", path: /^\/admin\/(onshape|chat)\// },
-  { app: "shop", method: "*", path: /^\/print\// },
+  // Printing reaches the team's edge boxes (and their printers).
+  { app: "shop", method: "*", path: /^\/print(\/|$)/ },
   { app: "orders", method: "*", path: /^\/share-a-cart\/(connect|callback|disconnect)/ },
   { app: "orders", method: "POST", path: /^\/orders\/import/ },
   // AdvantageScope: its layout is the team's (each visitor's stays in their tab), and assets are

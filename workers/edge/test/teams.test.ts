@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import { env } from "cloudflare:test";
 import { type TestUser, newTeamId, teamUsers } from "@g3/testing/users";
-import { callAs, jsonAs } from "@g3/testing/worker";
+import { call, callAs, jsonAs } from "@g3/testing/worker";
 import { afterEach, describe, expect, it } from "vitest";
 import { networkScheduled } from "../src/modules/network";
 import { ALL_SERVICES, boxCall, pairBox, runOn, trade } from "./box";
@@ -274,17 +274,47 @@ describe("the nightly rollup", () => {
   });
 });
 
-describe("part lookup", () => {
-  it("says a team has no box, apart from a box that's offline", async () => {
-    const lookup = { method: "POST", body: { url: "https://example.com/product" } };
-    const none = teamUsers(newTeamId());
-    const res = await callAs(none.student, "/lookup", lookup);
-    expect(res.status).toBe(503);
-    expect(await res.json()).toMatchObject({ code: "no_box" });
+describe("an app's calls to its services", () => {
+  const lookup = (teamId: string, query = "") =>
+    call(`/internal/teams/${teamId}/services/orders:lookup/call/${query}`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ url: "https://example.com/product" }),
+    });
+
+  it("say when no box runs the service, apart from a box that's offline", async () => {
+    const none = await lookup(newTeamId());
+    expect(none.status).toBe(503);
+    expect(await none.json()).toMatchObject({ code: "no_box" });
 
     const { team } = await teamWithBox();
-    const offline = await callAs(team.student, "/lookup", lookup);
+    const offline = await lookup(team.teamId);
     expect(offline.status).toBe(503);
     expect(await offline.json()).not.toMatchObject({ code: "no_box" });
+  });
+
+  it("pass the service its own path, with the service's name encoded as edgeService sends it", async () => {
+    const { team, boxId } = await teamWithBox();
+    const res = await call(
+      `/internal/teams/${team.teamId}/services/${encodeURIComponent("shop:print")}/call/printers?box=${boxId}`,
+    );
+    // The box isn't connected in tests: what matters is that it got as far as the box, and the
+    // agent's own path is /print/printers (link.test.ts checks paths that reach a connected box).
+    expect(res.status).toBe(503);
+    expect(await res.json()).not.toMatchObject({ code: "no_box" });
+  });
+
+  it("list the boxes running it, and only go to one of the team's that does", async () => {
+    const a = await teamWithBox();
+    const b = await teamWithBox();
+    const listed = await call(`/internal/teams/${a.team.teamId}/services/shop:print/boxes`);
+    expect(await listed.json()).toEqual({
+      boxes: [{ id: a.boxId, name: "Edge box", connected: false }],
+    });
+    // Another team's box, or a box that doesn't run it.
+    expect((await lookup(a.team.teamId, `?box=${b.boxId}`)).status).toBe(404);
+    const laser = await pairBox(a.team.admin, "Laser");
+    expect((await lookup(a.team.teamId, `?box=${laser.boxId}`)).status).toBe(404);
+    expect((await call(`/internal/teams/${a.team.teamId}/services/nope:x/boxes`)).status).toBe(404);
   });
 });

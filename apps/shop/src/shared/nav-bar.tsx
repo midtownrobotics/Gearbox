@@ -1,7 +1,16 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import { wordmark } from "@g3/site-config";
 import { versionLabel } from "@g3/site-config/versions";
-import { AppNavBar, Button, Dialog, Field, TextField, activePath, linkWith } from "@g3/ui";
+import {
+  AppNavBar,
+  Button,
+  Dialog,
+  Field,
+  TextField,
+  activePath,
+  linkWith,
+  useAppOn,
+} from "@g3/ui";
 import { useEffect, useRef, useState } from "react";
 import { Link, useLocation } from "react-router-dom";
 import { matchMachineProcess } from "./derive";
@@ -26,7 +35,11 @@ export function NavBar({ items }: { items: PluginNavItem[] }) {
     if (machine) logoHref = processPath(machine.id);
   }
 
-  const shown = kiosk.active ? [] : items;
+  const edgeOn = useAppOn("edge");
+  // Pages that need another app are left out while the team has it off (Print, without Edge).
+  const shown = kiosk.active
+    ? []
+    : items.filter((item) => item.needsApp !== "edge" || edgeOn !== false);
   const active = activePath(
     pathname,
     shown.map((item) => item.to),

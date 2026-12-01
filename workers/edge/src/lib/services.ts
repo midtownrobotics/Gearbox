@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import { type AppService, inTeam } from "@g3/auth";
 import type { AppName } from "@g3/site-config";
+import { manifest as ordersManifest } from "@g3/worker-orders/manifest";
+import { manifest as shopManifest } from "@g3/worker-shop/manifest";
 import { and, eq } from "drizzle-orm";
 import { type EdgeDb, createEdgeDb } from "../db";
 import { edgeServiceBoxes } from "../db/schema";
@@ -17,16 +19,18 @@ export type CatalogService = AppService & {
   /** `<app>:<name>`. */
   id: string;
   app: AppName;
+  /** The app's name ("Shop"), for messages. */
+  appName: string;
 };
 
 /** The manifests with services. An app that gets some is added here. */
-const MANIFESTS = [edgeManifest];
+const MANIFESTS = [edgeManifest, shopManifest, ordersManifest];
 
 export const SERVICES: ReadonlyMap<string, CatalogService> = new Map(
   MANIFESTS.flatMap((m) =>
     (m.services ?? []).map((s): [string, CatalogService] => {
       const id = `${m.slug}:${s.name}`;
-      return [id, { ...s, id, app: m.slug }];
+      return [id, { ...s, id, app: m.slug, appName: m.name }];
     }),
   ),
 );
@@ -96,8 +100,13 @@ export function optionsEnv(service: CatalogService, options: Record<string, stri
 export class NoServiceBox extends AgentError {
   readonly code = "no_box";
   constructor(service: string) {
-    const label = SERVICES.get(service)?.label ?? service;
-    super(`No edge box runs ${label}. An admin chooses one on Edge's Services page.`, 503);
+    const known = SERVICES.get(service);
+    super(
+      `No edge box runs ${known?.label ?? service}. An admin chooses one on ${
+        !known || known.app === "edge" ? "Edge's Services page" : `${known.appName}'s Admin page`
+      }.`,
+      503,
+    );
   }
 }
 

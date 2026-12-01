@@ -65,8 +65,8 @@ export const manifest = defineManifest({
     },
   ],
   plugins: [],
-  // Until Shop, Orders and a Network app take theirs (docs/roadmap/edge.md, E.6 and E.7), Edge
-  // runs every built-in service; admins choose boxes on its Services page.
+  // Until a Network app takes them (docs/roadmap/edge.md, E.7); Shop runs printing and Orders part
+  // lookup (their manifests). Admins choose boxes on Edge's Services page.
   services: [
     {
       name: "network",
@@ -98,26 +98,6 @@ export const manifest = defineManifest({
           default: "192.168.50.1",
         },
       ],
-    },
-    {
-      name: "print",
-      label: "Printing",
-      summary: "Prints Shop's drawings on the box's printers.",
-      bundle: "print",
-      boxes: "one",
-      needs: ["cups"],
-      page: "/services",
-      options: [],
-    },
-    {
-      name: "lookup",
-      label: "Part lookup",
-      summary: "Fills in a part's details from vendor links Orders can't read by itself.",
-      bundle: "lookup",
-      boxes: "many",
-      needs: [],
-      page: "/services",
-      options: [],
     },
     {
       name: "drive",

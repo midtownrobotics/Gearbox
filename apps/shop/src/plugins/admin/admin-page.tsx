@@ -14,13 +14,15 @@ import {
   SuccessBanner,
   Switch,
   TextField,
+  buttonClass,
   chatName,
   focusRing,
   inputClass,
+  useAppOn,
   useTeamChat,
 } from "@g3/ui";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { useLocation } from "react-router-dom";
+import { Link, useLocation } from "react-router-dom";
 import { api } from "../../shared/api";
 import { getErrorMessage } from "../../shared/api-error";
 import { InfoTip } from "../../shared/info-tip";
@@ -50,6 +52,7 @@ export function AdminPage() {
   // A required quality check is at the end of every part, so it can't be removed while it is.
   const requiredCheck = user?.qualityCheck.required ? user.qualityCheck.processId : null;
   const chat = chatName(useTeamChat());
+  const edgeOn = useAppOn("edge");
   const [banner, setBanner] = useState<string | null>(null);
   const [done, setDone] = useState<string | null>(null);
   const [deletingObsolete, setDeletingObsolete] = useState(false);
@@ -207,6 +210,17 @@ export function AdminPage() {
         {error && <ErrorBanner message={error} />}
         {banner && <ErrorBanner message={banner} />}
         {done && <SuccessBanner message={done} />}
+
+        {isAdmin && edgeOn !== false && (
+          <Section title="Printing" defaultOpen={false}>
+            <p className="text-sm text-secondary-600">
+              Choose which edge boxes print for Shop, and set up their printers.
+            </p>
+            <Link to="/admin/printers" className={`${buttonClass("secondary", "sm")} mt-3`}>
+              Printers
+            </Link>
+          </Section>
+        )}
 
         {/* Section 1: Actions Log */}
         <Section title="Actions Log" defaultOpen={false}>

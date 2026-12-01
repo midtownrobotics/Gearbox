@@ -7,6 +7,7 @@ import {
   requireAuth,
   settingLabels,
 } from "@g3/auth";
+import { LOOKUP_USAGE_KEY } from "@g3/worker-orders/lookup-types";
 import { desc, eq } from "drizzle-orm";
 import { Hono } from "hono";
 import { validator } from "hono/validator";
@@ -17,7 +18,6 @@ import { DAY, billingCycle } from "../../lib/time";
 import { manifest } from "../../manifest";
 import { requireAgent } from "../../middleware/auth";
 import { type AppEnv, WAN_KEY } from "../../types";
-import { LOOKUP_USAGE_KEY } from "../lookup/types";
 import { clientName, getSettings, teamTimeZone } from "./common";
 import { desiredState } from "./control";
 import { controlRouter } from "./control-routes";

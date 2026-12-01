@@ -13,7 +13,7 @@ pages: /request
 ## Which links fill in
 
 - **Filled in for every team:** REV, and stores on Shopify: WCP, AndyMark, The Thrifty Bot, CTRE, Swerve Drive Specialties, Swyft, Last Anvil, Limelight, Armabot and most other robot part stores.
-- **Other sites** (Amazon, McMaster-Carr, DigiKey) are only filled in when your team has an Edge box. Without one, a blue note says the vendor isn't supported without an Edge box: type the name and price in yourself.
+- **Other sites** (Amazon, McMaster-Carr, DigiKey) are only filled in when one of your team's Edge boxes runs part lookup (chosen on Orders' Admin page). Without one, a blue note says so: type the name and price in yourself.
 - If a lookup fails another way (the store's page can't be read, or your Edge box is offline), the note is red. Type the details in, or try again later.
 
 ## Fill it in

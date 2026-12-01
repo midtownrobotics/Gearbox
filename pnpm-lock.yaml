@@ -454,12 +454,12 @@ importers:
         specifier: ^6.28.0
         version: 6.30.3(react-dom@19.2.6(react@19.2.6))(react@19.2.6)
     devDependencies:
-      '@g3/auth':
-        specifier: workspace:*
-        version: link:../../packages/auth
       '@cloudflare/workers-types':
         specifier: 'catalog:'
         version: 4.20260702.1
+      '@g3/auth':
+        specifier: workspace:*
+        version: link:../../packages/auth
       '@g3/site-config':
         specifier: workspace:*
         version: link:../../packages/site-config
@@ -729,6 +729,12 @@ importers:
       '@g3/worker-edge':
         specifier: workspace:*
         version: link:../../workers/edge
+      '@g3/worker-orders':
+        specifier: workspace:*
+        version: link:../../workers/orders
+      '@g3/worker-shop':
+        specifier: workspace:*
+        version: link:../../workers/shop
       '@types/bun':
         specifier: ^1.2.0
         version: 1.4.2
@@ -942,6 +948,12 @@ importers:
       '@g3/site-config':
         specifier: workspace:*
         version: link:../../packages/site-config
+      '@g3/worker-orders':
+        specifier: workspace:*
+        version: link:../orders
+      '@g3/worker-shop':
+        specifier: workspace:*
+        version: link:../shop
       drizzle-orm:
         specifier: 'catalog:'
         version: 0.44.7(@cloudflare/workers-types@4.20260702.1)(bun-types@1.4.2)
@@ -1112,9 +1124,6 @@ importers:
       '@g3/testing':
         specifier: workspace:*
         version: link:../../packages/testing
-      '@g3/worker-edge':
-        specifier: workspace:*
-        version: link:../edge
       '@g3/worker-inventory':
         specifier: workspace:*
         version: link:../inventory

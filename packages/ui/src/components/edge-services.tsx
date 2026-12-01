@@ -40,6 +40,8 @@ const NEED_LABELS: Record<Need, string> = {
 async function load(app: AppName): Promise<Listing> {
   const res = await fetch(`${apiPath("edge")}/services?app=${app}`, { credentials: "include" });
   if (res.status === 401) redirectToSignIn();
+  // Only admins choose boxes: on a page mentors can open too, it shows nothing for them.
+  if (res.status === 403) return { boxes: [], services: [] };
   const body = (await res.json().catch(() => ({}))) as Listing & { error?: string };
   if (!res.ok) throw new Error(body.error ?? `Couldn't load the services (HTTP ${res.status}).`);
   return body;

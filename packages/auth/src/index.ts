@@ -103,6 +103,8 @@ export {
   TEAM_HEADER,
 } from "./g3id";
 
+export { type EdgeServiceBox, type EdgeServiceInit, edgeService } from "./edge";
+
 export {
   type AppIntegration,
   type AppManifest,

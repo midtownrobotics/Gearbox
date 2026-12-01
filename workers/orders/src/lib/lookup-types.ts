@@ -2,7 +2,7 @@
 /**
  * Wire types for part lookup: orders worker → edge worker → the agent's lookup
  * module. Plain types only (no runtime imports), so the agent and other workers
- * can import them (package export "@g3/worker-edge/lookup-types").
+ * can import them (package export "@g3/worker-orders/lookup-types").
  */
 
 export type PartSource =

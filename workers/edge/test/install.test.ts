@@ -190,7 +190,9 @@ describe("a box's services", () => {
     expect((await put(team.admin, "edge:network", { boxIds: [a.boxId, b.boxId] })).status).toBe(
       400,
     );
-    expect((await put(team.admin, "edge:lookup", { boxIds: [a.boxId, b.boxId] })).status).toBe(200);
+    expect((await put(team.admin, "orders:lookup", { boxIds: [a.boxId, b.boxId] })).status).toBe(
+      200,
+    );
     expect(
       (
         await put(team.admin, "edge:network", {
@@ -201,12 +203,12 @@ describe("a box's services", () => {
     ).toBe(400);
     expect((await put(team.admin, "edge:nothing", { boxIds: [] })).status).toBe(404);
     for (const user of [team.student, team.mentor, team.kioskAdmin]) {
-      expect((await put(user, "edge:lookup", { boxIds: [] })).status).toBe(403);
+      expect((await put(user, "orders:lookup", { boxIds: [] })).status).toBe(403);
       expect((await callAs(user, "/services")).status).toBe(403);
     }
     // Another team's box.
     const other = teamUsers(newTeamId()).admin;
-    expect((await put(other, "edge:lookup", { boxIds: [a.boxId] })).status).toBe(404);
+    expect((await put(other, "orders:lookup", { boxIds: [a.boxId] })).status).toBe(404);
   });
 
   it("are listed with what each box seems to lack", async () => {
@@ -218,9 +220,9 @@ describe("a box's services", () => {
     });
     const { services } = await jsonAs<{
       services: { id: string; missing: Record<string, string[] | null> }[];
-    }>(team.admin, "/services?app=edge");
+    }>(team.admin, "/services");
     const missing = (id: string) => services.find((s) => s.id === id)?.missing[box.boxId];
-    expect(missing("edge:print")).toEqual(["cups"]);
+    expect(missing("shop:print")).toEqual(["cups"]);
     expect(missing("edge:switch")).toEqual([]);
     expect(missing("edge:network")).toEqual(["two network ports"]);
   });

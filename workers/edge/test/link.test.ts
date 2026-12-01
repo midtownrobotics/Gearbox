@@ -100,6 +100,20 @@ describe("the box's link", () => {
     expect(ws).toBeNull();
   });
 
+  it("passes an app's service call to the box with the service's own path", async () => {
+    const seen: string[] = [];
+    await connectAgent(({ path }) => {
+      seen.push(path);
+      return Response.json({ printers: [] });
+    });
+    // As edgeService (@g3/auth) sends it: the service's name encoded.
+    const res = await call(
+      `/internal/teams/${admin.teamId}/services/${encodeURIComponent("shop:print")}/call/printers?box=${BOX}&x=1`,
+    );
+    expect(res.status).toBe(200);
+    expect(seen).toContain("/print/printers?x=1");
+  });
+
   it("says the box is offline when nothing is connected", async () => {
     const connection = await jsonAs<Connection>(admin, `/boxes/${BOX}/connection`);
     expect(connection.state).toBe("offline");

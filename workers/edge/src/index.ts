@@ -9,10 +9,8 @@ import { createEdgeDb } from "./db";
 import { CONNECT_PATH, agentLink } from "./lib/agent-link";
 import { boxRuns } from "./lib/services";
 import { recordAgentContact, requireAgent, requireAgentKey } from "./middleware/auth";
-import { lookupRouter } from "./modules/lookup/routes";
 import { networkAgentRouter, networkRouter, networkScheduled } from "./modules/network";
 import { teamTimeZone } from "./modules/network/common";
-import { printRouter } from "./modules/print/routes";
 import { switchRouter } from "./modules/switch/routes";
 import { boxesRouter } from "./routes/boxes";
 import {
@@ -23,6 +21,7 @@ import {
 } from "./routes/install";
 import { internalRouter } from "./routes/internal";
 import { pairRouter } from "./routes/pair";
+import { serviceCallsRouter } from "./routes/service-calls";
 import { servicesRouter } from "./routes/services";
 import { teamSettingsRouter } from "./routes/team-settings";
 import type { AppEnv } from "./types";
@@ -59,8 +58,6 @@ const app = base
   .route("/boxes", boxesRouter)
   .route("/services", servicesRouter)
   .route("/network", networkRouter)
-  .route("/print", printRouter)
-  .route("/lookup", lookupRouter)
   .route("/switch", switchRouter)
   .route("/team-settings", teamSettingsRouter)
   // Agent-facing routes (a box's key, on its team's address), one prefix per module.
@@ -86,7 +83,8 @@ const app = base
   .route("/agent/services", agentServicesRouter)
   .route("/agent/hardware", hardwareRouter)
   .route("/agent/network", networkAgentRouter)
-  .route("/internal", internalRouter);
+  .route("/internal", internalRouter)
+  .route("/internal", serviceCallsRouter);
 
 export type EdgeApp = typeof app;
 export { app };

@@ -5,8 +5,6 @@
   "private": true,
   "exports": {
     ".": "./src/index.ts",
-    "./print-types": "./src/modules/print/types.ts",
-    "./lookup-types": "./src/modules/lookup/types.ts",
     "./switch-types": "./src/modules/switch/types.ts",
     "./presence-types": "./src/modules/network/presence-types.ts",
     "./interface-types": "./src/modules/network/interface-types.ts",
@@ -29,6 +27,8 @@
     "@g3/auth": "workspace:*",
     "@g3/demo": "workspace:*",
     "@g3/site-config": "workspace:*",
+    "@g3/worker-orders": "workspace:*",
+    "@g3/worker-shop": "workspace:*",
     "drizzle-orm": "catalog:",
     "hono": "catalog:"
   },

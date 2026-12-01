@@ -1,20 +1,34 @@
 // SPDX-License-Identifier: AGPL-3.0-only
+// Print any file on the team's printers, and see the queue (docs/roadmap/edge.md, E.6: moved from
+// Edge). Printers on several boxes are listed together, each with its box.
 import { Button, Card, ErrorBanner, Loading, Page, TextField, inputClass } from "@g3/ui";
-import type { PrinterAlert } from "@g3/worker-edge/print-types";
+import type { PrinterAlert } from "@g3/worker-shop/print-types";
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
-import { api, getErrorMessage } from "../../shared/api";
-import { formatAgo, formatBytes } from "../../shared/format";
-import { useLoad } from "../../shared/use-load";
+import { api } from "../../shared/api";
+import { getErrorMessage } from "../../shared/api-error";
 import { PrinterAlerts } from "./alerts";
-import { type PrinterRow, alertsFor, loadPrinters, networkError, printerStatus } from "./shared";
+import {
+  type PrinterRow,
+  type Printers,
+  alertsFor,
+  asResponse,
+  formatAgo,
+  formatBytes,
+  loadPrinters,
+  networkError,
+  printerKey,
+  printerLabel,
+  printerStatus,
+  useLoad,
+} from "./shared";
 
 const MAX_BYTES = 50 * 1024 * 1024;
 const ACCEPT = ".pdf,.txt,.jpg,.jpeg,.png,application/pdf,text/plain,image/jpeg,image/png";
 
 async function loadJobs() {
   const res = await api.print.jobs.$get();
-  if (!res.ok) throw new Error(await getErrorMessage(res));
+  if (!res.ok) throw new Error(await getErrorMessage(asResponse(res)));
   return (await res.json()).jobs;
 }
 
@@ -35,6 +49,9 @@ export function PrintPage() {
 
   return (
     <Page title="Print">
+      {printers.data?.unavailable.map((u) => (
+        <ErrorBanner key={u.box} message={`${u.boxName}: ${u.error}`} />
+      ))}
       {printers.error ? (
         <ErrorBanner message={printers.error} />
       ) : !printers.data ? (
@@ -53,7 +70,12 @@ export function PrintPage() {
         {jobs.error && <ErrorBanner message={jobs.error} />}
         {!jobs.data && !jobs.error && <Loading />}
         {jobs.data && (
-          <JobList jobs={jobs.data} printers={printers.data ?? []} onChanged={jobs.reload} />
+          <JobList
+            jobs={jobs.data}
+            printers={printers.data?.printers ?? []}
+            boxes={printers.data?.boxes.length ?? 0}
+            onChanged={jobs.reload}
+          />
         )}
       </Card>
     </Page>
@@ -61,15 +83,14 @@ export function PrintPage() {
 }
 
 function PrintForm({
-  printers,
+  printers: listing,
   onPrinted,
-}: {
-  printers: Awaited<ReturnType<typeof loadPrinters>>;
-  onPrinted: () => void;
-}) {
+}: { printers: Printers; onPrinted: () => void }) {
+  const printers = listing.printers;
+  const boxes = listing.boxes.length;
   const defaultPrinter = printers.find((p) => p.isDefault) ?? printers[0];
   const [file, setFile] = useState<File | null>(null);
-  const [printer, setPrinter] = useState(defaultPrinter?.name ?? "");
+  const [printer, setPrinter] = useState(defaultPrinter ? printerKey(defaultPrinter) : "");
   const [copies, setCopies] = useState("1");
   const [sides, setSides] = useState("one-sided");
   const [color, setColor] = useState("monochrome");
@@ -85,9 +106,9 @@ function PrintForm({
     return (
       <Card>
         <p className="text-sm text-secondary-500">
-          No printers are set up on the edge box yet.{" "}
-          <Link to="/print/printers" className="text-primary-500 hover:text-primary-700">
-            Add one on the Printers page
+          No printers are set up yet. An admin adds them on{" "}
+          <Link to="/admin/printers" className="text-primary-700 underline">
+            the Printers page
           </Link>
           .
         </p>
@@ -103,7 +124,16 @@ function PrintForm({
     }
     setBusy(true);
     setMessage(null);
-    const query = new URLSearchParams({ title: file.name, printer, copies, sides, color, media });
+    const chosen = printers.find((p) => printerKey(p) === printer);
+    const query = new URLSearchParams({
+      title: file.name,
+      printer: chosen?.name ?? "",
+      box: chosen?.box ?? "",
+      copies,
+      sides,
+      color,
+      media,
+    });
     if (pageRanges.trim()) query.set("pageRanges", pageRanges.trim());
     try {
       const res = await fetch(`${import.meta.env.VITE_API_BASE_URL ?? ""}/print/jobs?${query}`, {
@@ -130,7 +160,10 @@ function PrintForm({
                 tone: "warning",
                 text: `Sent "${file.name}" (job ${data.jobId}), but the printer needs attention: ${problems.join(", ")}. It'll print once that's fixed.`,
               }
-            : { tone: "ok", text: `Sent "${file.name}" to ${printer} (job ${data.jobId}).` },
+            : {
+                tone: "ok",
+                text: `Sent "${file.name}" to ${chosen ? printerLabel(chosen, boxes) : "the printer"} (job ${data.jobId}).`,
+              },
         );
         onPrinted();
       }
@@ -141,7 +174,7 @@ function PrintForm({
     }
   }
 
-  const selected = printers.find((p) => p.name === printer);
+  const selected = printers.find((p) => printerKey(p) === printer);
   const status = selected ? printerStatus(selected) : null;
   const field =
     "flex flex-col gap-1 text-xs font-bold uppercase tracking-widest text-secondary-400";
@@ -170,8 +203,8 @@ function PrintForm({
               onChange={(e) => setPrinter(e.target.value)}
             >
               {printers.map((p) => (
-                <option key={p.name} value={p.name}>
-                  {p.description ?? p.name}
+                <option key={printerKey(p)} value={printerKey(p)}>
+                  {printerLabel(p, boxes)}
                   {p.isDefault ? " (default)" : ""}
                 </option>
               ))}
@@ -236,7 +269,7 @@ function PrintForm({
             <span
               className={`text-sm ${
                 message.tone === "error"
-                  ? "text-primary-600"
+                  ? "text-red-700"
                   : message.tone === "warning"
                     ? "text-amber-800"
                     : "text-emerald-700"
@@ -274,16 +307,18 @@ const JOB_STATE_LABELS: Record<string, string> = {
 function JobList({
   jobs,
   printers,
+  boxes,
   onChanged,
 }: {
   jobs: Awaited<ReturnType<typeof loadJobs>>;
   printers: PrinterRow[];
+  boxes: number;
   onChanged: () => void;
 }) {
   // A job that's waiting or "printing" on a printer with a problem is stuck on it.
   const problems = new Map(
     printers.map((p) => [
-      p.name,
+      printerKey(p),
       alertsFor(p)
         .filter((a) => a.severity === "error")
         .map((a) => a.message),
@@ -299,22 +334,28 @@ function JobList({
         {jobs.map((j) => {
           const open = ["pending", "held", "processing", "stopped"].includes(j.state);
           return (
-            <li key={j.id} className="py-2 flex flex-wrap items-center gap-x-3 gap-y-1">
+            <li
+              key={`${j.box}-${j.id}`}
+              className="py-2 flex flex-wrap items-center gap-x-3 gap-y-1"
+            >
               <span className="font-medium text-secondary-900 truncate max-w-xs">
                 {j.title ?? `Job ${j.id}`}
               </span>
               <span
-                className={`text-sm ${j.state === "aborted" ? "text-primary-600" : "text-secondary-600"}`}
+                className={`text-sm ${j.state === "aborted" ? "text-red-700" : "text-secondary-600"}`}
               >
                 {JOB_STATE_LABELS[j.state] ?? j.state}
               </span>
-              {open && (problems.get(j.printer)?.length ?? 0) > 0 && (
-                <span className="text-sm font-medium text-amber-800">
-                  Waiting on: {problems.get(j.printer)?.join(", ")}
-                </span>
-              )}
+              {open &&
+                (problems.get(printerKey({ box: j.box, name: j.printer }))?.length ?? 0) > 0 && (
+                  <span className="text-sm font-medium text-amber-800">
+                    Waiting on:{" "}
+                    {problems.get(printerKey({ box: j.box, name: j.printer }))?.join(", ")}
+                  </span>
+                )}
               <span className="text-xs text-secondary-400 flex-1 truncate">
                 {j.printer}
+                {boxes > 1 ? ` (${j.boxName})` : ""}
                 {j.userName ? ` · ${j.userName}` : ""}
                 {j.createdAt ? ` · ${formatAgo(j.createdAt, now)}` : ""}
                 {j.pages ? ` · ${j.pages} page${j.pages === 1 ? "" : "s"}` : ""}
@@ -327,8 +368,9 @@ function JobList({
                     try {
                       const res = await api.print.jobs[":id"].$delete({
                         param: { id: String(j.id) },
+                        query: { box: j.box },
                       });
-                      setError(res.ok ? null : await getErrorMessage(res));
+                      setError(res.ok ? null : await getErrorMessage(asResponse(res)));
                     } catch (err) {
                       setError(networkError(err));
                     }

@@ -2,7 +2,7 @@
 /**
  * Wire types between the edge worker and the agent's print module. Plain
  * types only (no runtime imports), so the agent can import them too
- * (package export "@g3/worker-edge/print-types").
+ * (package export "@g3/worker-shop/print-types").
  */
 
 export interface Printer {
