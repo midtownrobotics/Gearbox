@@ -6,7 +6,7 @@ import { edgePairingCodes } from "../db/schema";
 import { normalizeCode, sha256 } from "./box-key";
 
 export const INVALID_CODE =
-  "That pairing code isn't right, or it has expired. Make a new one in Edge.";
+  "That pairing code isn't right, or it has expired. Make a new one under Add a box on the Boxes page.";
 
 /**
  * The team's pairing code as typed (any case, with or without its dash), if it's still usable:
