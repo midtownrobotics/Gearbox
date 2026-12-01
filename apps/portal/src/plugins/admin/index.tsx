@@ -6,6 +6,7 @@ import { AdminOnly } from "./admin-only";
 import { AppearancePage } from "./appearance-page";
 import { AppsPage } from "./apps-page";
 import { AddBoxPage } from "./boxes/add-box-page";
+import { BoxPage } from "./boxes/box-page";
 import { BoxesPage } from "./boxes/boxes-page";
 import { IntegrationsPage } from "./integrations-page";
 import { KiosksPage } from "./kiosks-page";
@@ -60,6 +61,7 @@ export const adminPlugin: Plugin = {
     // The team's edge boxes (Edge has no pages of its own; it's switched on on Integrations).
     { path: "/admin/boxes", element: admin(<BoxesPage />) },
     { path: "/admin/boxes/add", element: admin(<AddBoxPage />) },
+    { path: "/admin/boxes/:id", element: admin(<BoxPage />) },
     { path: "/admin/notifications", element: admin(<NotificationsPage />) },
     { path: "/admin/operator-access", element: admin(<OperatorAccessPage />) },
     { path: "/admin/member-access", element: <Navigate to="/admin/operator-access" replace /> },

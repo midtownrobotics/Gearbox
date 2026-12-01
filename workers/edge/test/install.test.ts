@@ -211,6 +211,58 @@ describe("a box's services", () => {
     expect((await put(other, "orders:lookup", { boxIds: [a.boxId] })).status).toBe(404);
   });
 
+  it("can be switched on and off from one box's page, leaving other boxes alone", async () => {
+    const team = teamUsers(newTeamId());
+    const a = await pairBox(team.admin, "A");
+    const b = await pairBox(team.admin, "B");
+    const setOn = (service: string, boxId: string, body: unknown) =>
+      callAs(team.admin, `/services/${service}/boxes/${boxId}`, { method: "PUT", body });
+    const assigned = async (id: string) => {
+      const { services } = await jsonAs<{
+        services: { id: string; assigned: { boxId: string; options: Record<string, string> }[] }[];
+      }>(team.admin, "/services");
+      return services.find((s) => s.id === id)?.assigned ?? [];
+    };
+    // Many boxes: each added or removed on its own, with its options.
+    expect((await setOn("orders:lookup", a.boxId, { run: true })).status).toBe(200);
+    expect((await setOn("orders:lookup", b.boxId, { run: true })).status).toBe(200);
+    expect((await assigned("orders:lookup")).map((x) => x.boxId)).toEqual([a.boxId, b.boxId]);
+    expect((await setOn("orders:lookup", a.boxId, { run: false })).status).toBe(200);
+    expect((await assigned("orders:lookup")).map((x) => x.boxId)).toEqual([b.boxId]);
+    // One box: switching it on here moves it; switching it off on another box changes nothing.
+    await setOn("network:router", a.boxId, { run: true, options: { lanInterface: "eth1" } });
+    expect(await assigned("network:router")).toEqual([
+      { boxId: a.boxId, options: { lanInterface: "eth1" } },
+    ]);
+    await setOn("network:router", b.boxId, { run: true });
+    expect((await assigned("network:router")).map((x) => x.boxId)).toEqual([b.boxId]);
+    await setOn("network:router", a.boxId, { run: false });
+    expect((await assigned("network:router")).map((x) => x.boxId)).toEqual([b.boxId]);
+    // Bad requests, other teams and non-admins.
+    expect((await setOn("network:router", a.boxId, {})).status).toBe(400);
+    expect(
+      (await setOn("network:router", a.boxId, { run: true, options: { nope: "x" } })).status,
+    ).toBe(400);
+    expect((await setOn("edge:nothing", a.boxId, { run: true })).status).toBe(404);
+    const other = teamUsers(newTeamId());
+    expect(
+      (
+        await callAs(other.admin, `/services/orders:lookup/boxes/${b.boxId}`, {
+          method: "PUT",
+          body: { run: true },
+        })
+      ).status,
+    ).toBe(404);
+    expect(
+      (
+        await callAs(team.mentor, `/services/orders:lookup/boxes/${b.boxId}`, {
+          method: "PUT",
+          body: { run: false },
+        })
+      ).status,
+    ).toBe(403);
+  });
+
   it("are listed with what each box seems to lack", async () => {
     const team = teamUsers(newTeamId());
     const box = await pairBox(team.admin);

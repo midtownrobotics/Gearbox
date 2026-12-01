@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import { type ServiceNeed, inTeam, logTeamChange, requireAdmin, withTeam } from "@g3/auth";
 import { eq } from "drizzle-orm";
-import { Hono } from "hono";
+import { type Context, Hono } from "hono";
 import { validator } from "hono/validator";
 import { createEdgeDb } from "../db";
 import { edgeServiceBoxes } from "../db/schema";
@@ -64,6 +64,53 @@ function readChoice(service: CatalogService, v: unknown): Choice | string {
   return { boxIds, options };
 }
 
+/** Saves which boxes run a service, with its options on each, and tells the boxes. */
+async function saveChoice(c: Context<AppEnv>, service: CatalogService, choice: Choice) {
+  const db = createEdgeDb(c.env.EDGE_DB);
+  const teamId = c.get("teamId");
+  const boxes = await teamBoxes(db, teamId);
+  const names = new Map(boxes.map((b) => [b.id, b.name]));
+  if (choice.boxIds.some((id) => !names.has(id))) {
+    return c.json({ error: "Box not found." }, 404);
+  }
+  const before = await serviceBoxes(db, teamId, service.id);
+  const user = { id: c.get("userId"), displayName: c.get("userDisplayName") };
+  const at = Math.floor(Date.now() / 1000);
+  await db.batch([
+    db
+      .delete(edgeServiceBoxes)
+      .where(inTeam(edgeServiceBoxes, teamId, eq(edgeServiceBoxes.service, service.id))),
+    ...choice.boxIds.map((boxId) =>
+      db.insert(edgeServiceBoxes).values(
+        withTeam(teamId, {
+          service: service.id,
+          boxId,
+          options: JSON.stringify(choice.options[boxId] ?? {}),
+          assignedBy: user.id,
+          assignedByName: user.displayName,
+          assignedAt: at,
+        }),
+      ),
+    ),
+    writeAudit(db, teamId, user, "service.boxes", {
+      service: service.id,
+      boxes: choice.boxIds.map((id) => names.get(id)),
+    }),
+  ]);
+  const where = choice.boxIds.map((id) => names.get(id)).join(", ");
+  await logTeamChange(c.env, teamId, {
+    userId: user.id,
+    app: service.app,
+    what: where
+      ? `${service.label} runs on ${where}`
+      : `${service.label} doesn't run on any edge box`,
+    changed: [`${service.label} boxes`],
+  });
+  // The boxes that gained, lost or changed it pick it up now, not at their next check.
+  c.executionCtx.waitUntil(pokeBoxes(c.env, [...before.map((b) => b.boxId), ...choice.boxIds]));
+  return c.json({ ok: true });
+}
+
 export const servicesRouter = new Hono<AppEnv>()
   // An app's services (`?app=shop`; every app's without), the boxes running each with their
   // options, and the team's boxes to choose from with what each seems to lack.
@@ -113,52 +160,38 @@ export const servicesRouter = new Hono<AppEnv>()
     requireAdmin,
     validator("json", (v) => v as Choice),
     async (c) => {
-      const db = createEdgeDb(c.env.EDGE_DB);
-      const teamId = c.get("teamId");
       const service = SERVICES.get(c.req.param("id"));
       if (!service) return c.json({ error: "Service not found." }, 404);
       const choice = readChoice(service, c.req.valid("json"));
       if (typeof choice === "string") return c.json({ error: choice }, 400);
-      const boxes = await teamBoxes(db, teamId);
-      const names = new Map(boxes.map((b) => [b.id, b.name]));
-      if (choice.boxIds.some((id) => !names.has(id))) {
-        return c.json({ error: "Box not found." }, 404);
-      }
-      const before = await serviceBoxes(db, teamId, service.id);
-      const user = { id: c.get("userId"), displayName: c.get("userDisplayName") };
-      const at = Math.floor(Date.now() / 1000);
-      await db.batch([
-        db
-          .delete(edgeServiceBoxes)
-          .where(inTeam(edgeServiceBoxes, teamId, eq(edgeServiceBoxes.service, service.id))),
-        ...choice.boxIds.map((boxId) =>
-          db.insert(edgeServiceBoxes).values(
-            withTeam(teamId, {
-              service: service.id,
-              boxId,
-              options: JSON.stringify(choice.options[boxId] ?? {}),
-              assignedBy: user.id,
-              assignedByName: user.displayName,
-              assignedAt: at,
-            }),
-          ),
-        ),
-        writeAudit(db, teamId, user, "service.boxes", {
-          service: service.id,
-          boxes: choice.boxIds.map((id) => names.get(id)),
-        }),
-      ]);
-      const where = choice.boxIds.map((id) => names.get(id)).join(", ");
-      await logTeamChange(c.env, teamId, {
-        userId: user.id,
-        app: service.app,
-        what: where
-          ? `${service.label} runs on ${where}`
-          : `${service.label} doesn't run on any edge box`,
-        changed: [`${service.label} boxes`],
+      return saveChoice(c, service, choice);
+    },
+  )
+  // One box's part in a service, from the box's own page: `run` adds or removes it, with its
+  // options; other boxes keep theirs. A service on one box moves here from the box it was on.
+  .put(
+    "/:id/boxes/:boxId",
+    requireAdmin,
+    validator("json", (v) => v as { run?: unknown; options?: unknown }),
+    async (c) => {
+      const service = SERVICES.get(c.req.param("id"));
+      if (!service) return c.json({ error: "Service not found." }, 404);
+      const { run, options } = c.req.valid("json") ?? {};
+      if (typeof run !== "boolean")
+        return c.json({ error: "Say whether it runs on the box." }, 400);
+      const boxId = c.req.param("boxId");
+      const db = createEdgeDb(c.env.EDGE_DB);
+      const current = await serviceBoxes(db, c.get("teamId"), service.id);
+      // Turning a one-box service on here takes it off the box it was on; off leaves others alone.
+      const others = run && service.boxes === "one" ? [] : current.filter((a) => a.boxId !== boxId);
+      const choice = readChoice(service, {
+        boxIds: [...others.map((a) => a.boxId), ...(run ? [boxId] : [])],
+        options: {
+          ...Object.fromEntries(others.map((a) => [a.boxId, a.options])),
+          ...(run ? { [boxId]: options ?? {} } : {}),
+        },
       });
-      // The boxes that gained, lost or changed it pick it up now, not at their next check.
-      c.executionCtx.waitUntil(pokeBoxes(c.env, [...before.map((b) => b.boxId), ...choice.boxIds]));
-      return c.json({ ok: true });
+      if (typeof choice === "string") return c.json({ error: choice }, 400);
+      return saveChoice(c, service, choice);
     },
   );
