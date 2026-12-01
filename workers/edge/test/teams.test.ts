@@ -1,61 +1,142 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import { env } from "cloudflare:test";
-import { newTeamId, teamUsers } from "@g3/testing/users";
+import { type TestUser, newTeamId, teamUsers } from "@g3/testing/users";
 import { callAs, jsonAs } from "@g3/testing/worker";
 import { afterEach, describe, expect, it } from "vitest";
 import { networkScheduled } from "../src/modules/network";
-import { boxCall } from "./box";
+import { boxCall, pairBox, trade } from "./box";
 
-// Each team has its own box (roadmap Phase 3, E.1 and E.2): its own key, its own link, its own
-// data and settings, and its days counted in the box's own time zone.
+// Each team has its own boxes (roadmap Phase 3, E.1 and E.2; docs/roadmap/edge.md, E.3): each box
+// is paired with a code and has its own key and link; the team's main box runs Edge's features, and
+// the team's data, settings and days (in the main box's time zone) are its own.
 
 const database = (env as unknown as { EDGE_DB: D1Database }).EDGE_DB;
 const DAY = 86400;
 
 async function teamWithBox() {
   const team = teamUsers(newTeamId());
-  const { key } = await jsonAs<{ key: string }>(team.admin, "/box/key", { method: "POST" }, 201);
-  return { team, key };
+  const box = await pairBox(team.admin);
+  return { team, key: box.key, boxId: box.boxId };
 }
+
+async function makeCode(admin: TestUser, body: Record<string, unknown> = { name: "Laser" }) {
+  return jsonAs<{ code: string; expiresAt: number }>(
+    admin,
+    "/boxes/pairing-codes",
+    { method: "POST", body: body },
+    201,
+  );
+}
+
+const state = (teamId: string, key: string) =>
+  boxCall(teamId, key, "/agent/network/state").then((r) => r.status);
 
 const open: WebSocket[] = [];
 afterEach(() => {
   for (const ws of open.splice(0)) ws.close(1000);
 });
 
-describe("box keys", () => {
-  it("open only their own team's address", async () => {
+describe("pairing", () => {
+  it("gives each box its own key, which opens only its own team's address", async () => {
     const a = await teamWithBox();
     const b = await teamWithBox();
-    expect((await boxCall(a.team.teamId, a.key, "/agent/network/state")).status).toBe(200);
-    expect((await boxCall(b.team.teamId, a.key, "/agent/network/state")).status).toBe(401);
+    expect(await state(a.team.teamId, a.key)).toBe(200);
+    expect(await state(b.team.teamId, a.key)).toBe(401);
     // A team with no box at all.
-    expect((await boxCall(newTeamId(), a.key, "/agent/network/state")).status).toBe(401);
+    expect(await state(newTeamId(), a.key)).toBe(401);
   });
 
-  it("stop working once the team makes a new one", async () => {
-    const { team, key } = await teamWithBox();
-    const { key: next } = await jsonAs<{ key: string }>(
-      team.admin,
-      "/box/key",
-      { method: "POST" },
-      201,
+  it("makes the first box the main one; another box runs none of Edge's features", async () => {
+    const a = await teamWithBox();
+    const laser = await pairBox(a.team.admin, "Laser");
+    expect(laser.main).toBe(false);
+    expect(await state(a.team.teamId, laser.key)).toBe(409);
+    const { boxes } = await jsonAs<{ boxes: { id: string; name: string; main: boolean }[] }>(
+      a.team.admin,
+      "/boxes",
     );
-    expect((await boxCall(team.teamId, key, "/agent/network/state")).status).toBe(401);
-    expect((await boxCall(team.teamId, next, "/agent/network/state")).status).toBe(200);
-    expect(await jsonAs(team.admin, "/box")).toMatchObject({ box: { keyHint: next.slice(-4) } });
+    expect(boxes.map((b) => [b.name, b.main])).toEqual([
+      ["Edge box", true],
+      ["Laser", false],
+    ]);
   });
 
-  it("are made only by admins, never from a kiosk", async () => {
+  it("takes a code once, only on the team that made it, and only before it expires", async () => {
+    const a = teamUsers(newTeamId());
+    const b = teamUsers(newTeamId());
+    const { code } = await makeCode(a.admin);
+    await expect(trade(b.admin.teamId, code)).rejects.toThrow("400");
+    // Typed in lower case without its dash still works.
+    const box = await trade(a.admin.teamId, code.toLowerCase().replace("-", ""));
+    expect(box).toMatchObject({ name: "Laser", main: true });
+    await expect(trade(a.admin.teamId, code)).rejects.toThrow("400");
+
+    const late = await makeCode(a.admin);
+    await database
+      .prepare("UPDATE edge_pairing_codes SET expires_at = 1 WHERE team_id = ?")
+      .bind(a.admin.teamId)
+      .run();
+    await expect(trade(a.admin.teamId, late.code)).rejects.toThrow("400");
+  });
+
+  it("re-pairs a box: same box, new key, and the old key stops working", async () => {
+    const a = await teamWithBox();
+    const { code } = await makeCode(a.team.admin, { boxId: a.boxId });
+    const again = await trade(a.team.teamId, code);
+    expect(again).toMatchObject({ boxId: a.boxId, name: "Edge box", main: true });
+    expect(await state(a.team.teamId, a.key)).toBe(401);
+    expect(await state(a.team.teamId, again.key)).toBe(200);
+  });
+
+  it("lets admins choose the main box, rename and remove boxes", async () => {
+    const a = await teamWithBox();
+    const laser = await pairBox(a.team.admin, "Laser");
+    await jsonAs(a.team.admin, `/boxes/${laser.boxId}`, {
+      method: "PATCH",
+      body: { main: true, name: "Shop box" },
+    });
+    expect(await state(a.team.teamId, laser.key)).toBe(200);
+    expect(await state(a.team.teamId, a.key)).toBe(409);
+    const { boxes } = await jsonAs<{ boxes: { name: string; main: boolean }[] }>(
+      a.team.admin,
+      "/boxes",
+    );
+    expect(boxes.filter((b) => b.main).map((b) => b.name)).toEqual(["Shop box"]);
+
+    await jsonAs(a.team.admin, `/boxes/${a.boxId}`, { method: "DELETE" });
+    expect(await state(a.team.teamId, a.key)).toBe(401);
+    expect(await state(a.team.teamId, laser.key)).toBe(200);
+  });
+
+  it("is for admins only, never from a kiosk", async () => {
     const team = teamUsers(newTeamId());
-    expect((await callAs(team.student, "/box/key", { method: "POST" })).status).toBe(403);
-    expect((await callAs(team.mentor, "/box/key", { method: "POST" })).status).toBe(403);
-    expect((await callAs(team.kioskAdmin, "/box/key", { method: "POST" })).status).toBe(403);
+    for (const user of [team.student, team.mentor, team.kioskAdmin]) {
+      const made = await callAs(user, "/boxes/pairing-codes", {
+        method: "POST",
+        body: { name: "Laser" },
+      });
+      expect(made.status).toBe(403);
+      expect((await callAs(user, "/boxes")).status).toBe(403);
+    }
+  });
+
+  it("never reaches another team's box", async () => {
+    const a = await teamWithBox();
+    const b = teamUsers(newTeamId());
+    for (const [method, path, body] of [
+      ["PATCH", `/boxes/${a.boxId}`, { name: "Mine" }],
+      ["DELETE", `/boxes/${a.boxId}`, undefined],
+      ["GET", `/boxes/${a.boxId}/connection`, undefined],
+      ["POST", "/boxes/pairing-codes", { boxId: a.boxId }],
+    ] as const) {
+      expect((await callAs(b.admin, path, { method, body })).status).toBe(404);
+    }
+    expect(await state(a.team.teamId, a.key)).toBe(200);
   });
 });
 
-describe("the box's link", () => {
-  it("is the team's own: another team never sees it connected", async () => {
+describe("a box's link", () => {
+  it("is the box's own: another team never sees it connected", async () => {
     const a = await teamWithBox();
     const b = await teamWithBox();
     const res = await boxCall(a.team.teamId, a.key, "/agent/connect", {
@@ -64,13 +145,13 @@ describe("the box's link", () => {
     expect(res.status).toBe(101);
     res.webSocket?.accept();
     if (res.webSocket) open.push(res.webSocket);
-    const state = async (user: typeof a.team.student) =>
-      (await jsonAs<{ state: string; connectedAt: number | null }>(user, "/status/connection"))
-        .connectedAt;
-    expect(await state(a.team.student)).not.toBeNull();
-    expect(await state(b.team.student)).toBeNull();
-    // The check waits for the box to answer, which this one never does.
-  }, 30_000);
+    const connected = async (admin: TestUser) =>
+      (await jsonAs<{ boxes: { connected: boolean }[] }>(admin, "/boxes")).boxes.map(
+        (box) => box.connected,
+      );
+    expect(await connected(a.team.admin)).toEqual([true]);
+    expect(await connected(b.team.admin)).toEqual([false]);
+  });
 });
 
 describe("a team's network data", () => {
@@ -154,7 +235,7 @@ describe("the nightly rollup", () => {
     }
     await database
       .prepare(
-        "INSERT INTO edge_status (team_id, agent_version, agent_started_at, last_seen_at, time_zone) VALUES (?, 't', 1, 1, 'Pacific/Auckland')",
+        "INSERT INTO net_settings (team_id, cap_bytes, cycle_start_day, updated_at, time_zone) VALUES (?, 0, 1, 1, 'Pacific/Auckland') ON CONFLICT (team_id) DO UPDATE SET time_zone = excluded.time_zone",
       )
       .bind(b.team.teamId)
       .run();

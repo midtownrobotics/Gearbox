@@ -17,7 +17,7 @@ With a box connected, your team gets:
 
 ## Who does what
 
-Anyone signed in can print. Network and site data, blocking, printers and the box itself are for admins: site data is members' browsing, so only admins see it.
+Anyone signed in can print. Network and site data, blocking, printers and the boxes are for admins: site data is members' browsing, so only admins see it.
 
 ## Pages
 
@@ -29,4 +29,4 @@ Anyone signed in can print. Network and site data, blocking, printers and the bo
 | Drive | A link to the shop drive |
 | Door Sounds | Admins: the sounds the door plays |
 | Suggest a sound | Members: send a sound for the door, for an admin to approve |
-| Edge Box | Admins: the box's connection, key and addresses |
+| Boxes | Admins: pair boxes, choose the main box, and check each box's connection and addresses |

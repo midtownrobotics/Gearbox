@@ -13,9 +13,10 @@ import { networkAgentRouter, networkRouter, networkScheduled } from "./modules/n
 import { teamTimeZone } from "./modules/network/common";
 import { printRouter } from "./modules/print/routes";
 import { switchRouter } from "./modules/switch/routes";
-import { boxRouter } from "./routes/box";
+import { boxesRouter } from "./routes/boxes";
+import { installRouter, releaseRouter } from "./routes/install";
 import { internalRouter } from "./routes/internal";
-import { statusRouter } from "./routes/status";
+import { pairRouter } from "./routes/pair";
 import { teamSettingsRouter } from "./routes/team-settings";
 import type { AppEnv } from "./types";
 
@@ -44,29 +45,34 @@ const app = base
       displayName: c.get("userDisplayName"),
       isAdmin: c.get("userIsAdmin"),
       isMentor: c.get("userIsMentor"),
-      /** The team's box's time zone (UTC until it has said): pages show its days and times. */
+      /** The main box's time zone (UTC until it has said): pages show its days and times. */
       timeZone: await teamTimeZone(createEdgeDb(c.env.EDGE_DB), c.get("teamId")),
     }),
   )
-  .route("/status", statusRouter)
-  .route("/box", boxRouter)
+  .route("/boxes", boxesRouter)
   .route("/network", networkRouter)
   .route("/print", printRouter)
   .route("/lookup", lookupRouter)
   .route("/switch", switchRouter)
   .route("/team-settings", teamSettingsRouter)
-  // Agent-facing routes (the team's box key, on its team's address), one prefix per module.
+  // Agent-facing routes (a box's key, on its team's address), one prefix per module.
   // The agent calls this right after applying new state; requireAgent records the
   // applied version (X-G3-Agent-State-Version) so the UI can clear "pending".
   .post("/agent/ack", requireAgent, (c) => c.json({ ok: true }))
-  // The team's box link: it opens this WebSocket and keeps it open; the worker sends
-  // its requests to the agent over it (lib/agent-link.ts, one per team).
+  // A box's link: it opens this WebSocket and keeps it open; the worker sends its requests
+  // to the agent over it (lib/agent-link.ts, one per box).
   .get("/agent/connect", requireAgentKey, (c) => {
-    recordAgentContact(c);
-    return agentLink(c.env, c.get("teamId")).fetch(
+    recordAgentContact(c, c.get("boxIsMain"));
+    return agentLink(c.env, c.get("boxId")).fetch(
       new Request(`http://agent${CONNECT_PATH}`, c.req.raw),
     );
   })
+  // A new box trades its pairing code for its key (no key yet).
+  .route("/agent/pair", pairRouter)
+  // A blank box's install script and the agent's download, with the same code.
+  .route("/agent", installRouter)
+  // A paired box's update: the latest build for it (its key).
+  .route("/agent/release", releaseRouter)
   .route("/agent/network", networkAgentRouter)
   .route("/internal", internalRouter);
 

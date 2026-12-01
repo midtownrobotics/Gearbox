@@ -138,7 +138,7 @@ const APPS: App[] = [
     dir: "workers/edge",
     teamTables: {
       edgeBoxes: "edge_boxes",
-      edgeStatus: "edge_status",
+      edgePairingCodes: "edge_pairing_codes",
       edgeAudit: "edge_audit",
       netClients: "net_clients",
       netUsage: "net_usage",

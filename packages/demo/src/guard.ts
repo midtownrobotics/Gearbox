@@ -51,7 +51,8 @@ export const DEMO_BLOCKED: readonly Blocked[] = [
   // Reports become public GitHub issues.
   { app: "platform", method: "POST", path: /^\/team\/reports/ },
   // Integrations: keys, webhooks and boxes stay unconnected.
-  { app: "edge", method: "POST", path: /^\/box\/key/ },
+  { app: "edge", method: "POST", path: /^\/(boxes\/pairing-codes|agent\/pair)/ },
+  { app: "edge", method: "POST", path: /^\/boxes\/[^/]+\/update/ },
   { app: "pit", method: "POST", path: /^\/downloaders\/(codes|pair)/ },
   { app: "edge", method: "*", path: /^\/switch\// },
   { app: "edge", method: "*", path: /^\/print\// },

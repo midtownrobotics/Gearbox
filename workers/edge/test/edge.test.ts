@@ -2,13 +2,14 @@
 import { admin, kioskAdmin, student } from "@g3/testing/users";
 import { call, callAs, jsonAs } from "@g3/testing/worker";
 import { beforeAll, describe, expect, it, vi } from "vitest";
+import { pairBox } from "./box";
 
 // Edge: the dashboard uses G3ID (admins change things); the team's edge box uses its own key,
-// made by an admin on the Edge Box page (POST /box/key).
+// from pairing (a code made on the Boxes page, traded at /agent/pair).
 
 let AGENT_KEY = "";
 beforeAll(async () => {
-  AGENT_KEY = (await jsonAs<{ key: string }>(admin, "/box/key", { method: "POST" }, 201)).key;
+  AGENT_KEY = (await pairBox(admin)).key;
 });
 const agent = (path: string, init: RequestInit = {}) =>
   call(path, {
@@ -46,12 +47,12 @@ describe("agent key", () => {
           "CF-Connecting-IP": ip,
         },
       });
-    type Status = { agent: { publicIp: string | null; publicIpSince: number | null } | null };
+    type Boxes = { boxes: { publicIp: string | null; publicIpSince: number | null }[] };
     const publicIp = async (ip: string) =>
       vi.waitFor(async () => {
-        const { agent } = await jsonAs<Status>(student, "/status");
-        expect(agent?.publicIp).toBe(ip);
-        return agent?.publicIpSince;
+        const [box] = (await jsonAs<Boxes>(admin, "/boxes")).boxes;
+        expect(box?.publicIp).toBe(ip);
+        return box?.publicIpSince;
       });
 
     await checkIn("198.51.100.7");

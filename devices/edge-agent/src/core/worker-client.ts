@@ -9,7 +9,7 @@ const TIME_ZONE = Intl.DateTimeFormat().resolvedOptions().timeZone;
 
 /**
  * Sent on every request to the worker (and when opening the link): the team's
- * box key, and what the worker shows on the Edge Box page.
+ * box's key, and what the worker shows on the Boxes page.
  */
 export function agentHeaders(config: AgentConfig, startedAt: number, sync: SyncState) {
   return {

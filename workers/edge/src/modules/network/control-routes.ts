@@ -6,7 +6,6 @@ import { Hono } from "hono";
 import { validator } from "hono/validator";
 import { type EdgeDb, createEdgeDb } from "../../db";
 import {
-  edgeStatus,
   netBlocklistDomains,
   netBlocklists,
   netClients,
@@ -14,6 +13,7 @@ import {
   netSettings,
 } from "../../db/schema";
 import { writeAudit } from "../../lib/audit";
+import { mainBox } from "../../lib/box-key";
 import { chunk, rowsPerInsert } from "../../lib/d1";
 import { manifest } from "../../manifest";
 import type { AppEnv } from "../../types";
@@ -83,7 +83,7 @@ export const controlRouter = new Hono<AppEnv>()
     const t = now();
     const [settings, status, blocklists, grants, clients] = await Promise.all([
       getSettings(db, teamId),
-      db.select().from(edgeStatus).where(inTeam(edgeStatus, teamId)).get(),
+      mainBox(db, teamId),
       listBlocklists(db, teamId),
       activeGrants(db, teamId, t),
       db.select().from(netClients).where(inTeam(netClients, teamId)).all(),

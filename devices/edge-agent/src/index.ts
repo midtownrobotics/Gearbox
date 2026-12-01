@@ -3,7 +3,9 @@ import { loadConfig } from "./core/config";
 import { getMeta, openDb } from "./core/db";
 import { WorkerLink } from "./core/link";
 import type { EdgeModule, ModuleContext } from "./core/module";
+import { pair } from "./core/pair";
 import { createAgentApp, startServer } from "./core/server";
+import { runUpdate } from "./core/update";
 import { AGENT_VERSION } from "./core/version";
 import { type SyncState, agentHeaders, createWorkerClient } from "./core/worker-client";
 import { createDriveModule } from "./modules/drive";
@@ -11,6 +13,11 @@ import { createLookupModule } from "./modules/lookup";
 import { createNetworkModule } from "./modules/network";
 import { createPrintModule } from "./modules/print";
 import { createSwitchModule } from "./modules/switch";
+
+// `g3-edge-agent pair <api-url> <code>` pairs the box and exits (core/pair.ts).
+if (process.argv[2] === "pair") process.exit(await pair(process.argv.slice(3)));
+// `g3-edge-agent update`, as root from g3-edge-update.service (core/update.ts).
+if (process.argv[2] === "update") process.exit(await runUpdate());
 
 const config = loadConfig();
 const startedAt = Math.floor(Date.now() / 1000);

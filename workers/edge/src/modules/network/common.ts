@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import { inTeam, withTeam } from "@g3/auth";
 import type { EdgeDb } from "../../db";
-import { edgeStatus, netSettings } from "../../db/schema";
+import { netSettings } from "../../db/schema";
 import { DEFAULT_TIME_ZONE, isTimeZone } from "../../lib/time";
 
 /** The team's network settings, made with the defaults (no cap, cycles from the 1st) if new. */
@@ -18,12 +18,12 @@ export async function getSettings(db: EdgeDb, teamId: string) {
   return made;
 }
 
-/** The time zone the team's box is set to (UTC until it has said). */
+/** The time zone the team's main box is set to (UTC until one has said). */
 export async function teamTimeZone(db: EdgeDb, teamId: string) {
   const row = await db
-    .select({ timeZone: edgeStatus.timeZone })
-    .from(edgeStatus)
-    .where(inTeam(edgeStatus, teamId))
+    .select({ timeZone: netSettings.timeZone })
+    .from(netSettings)
+    .where(inTeam(netSettings, teamId))
     .get();
   return row?.timeZone && isTimeZone(row.timeZone) ? row.timeZone : DEFAULT_TIME_ZONE;
 }

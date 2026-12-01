@@ -18,7 +18,7 @@ database_name = "g3-edge-local"
 database_id = "00000000-0000-0000-0000-000000000003"
 migrations_dir = "src/db/migrations"
 
-# Holds each team's edge box WebSocket (src/lib/agent-link.ts, one instance per team): a box
+# Holds each box's WebSocket (src/lib/agent-link.ts, one instance per box): a box
 # connects to /api/agent/connect on its team's address, and the worker's requests to it go over it.
 [[durable_objects.bindings]]
 name = "AGENT_LINK"
@@ -28,7 +28,17 @@ class_name = "AgentLink"
 tag = "v1"
 new_sqlite_classes = ["AgentLink"]
 
-# No secrets: each team's box has its own key, made on the Edge Box page and stored hashed in D1.
+# The agent's builds (devices/edge-agent/scripts/publish.ts, at each deploy): a box downloads one
+# through /api/agent/download with a pairing code (src/routes/install.ts). Private: no public URL.
+[[r2_buckets]]
+binding = "RELEASES"
+bucket_name = "g3-edge-releases"
+
+# The local dev gateway, for the team addresses the install script is given.
+[vars]
+LOCAL_GATEWAY_URL = "http://localhost:8796"
+
+# No secrets: each box has its own key, from pairing, stored hashed in D1.
 # Local dev: `pnpm --filter @g3/worker-edge box-key:set -- --local --key local-dev-agent-key`
 # lets the mock agent (mock.env) connect as the site team's box.
 
@@ -53,6 +63,10 @@ migrations_dir = "src/db/migrations"
 [[env.production.durable_objects.bindings]]
 name = "AGENT_LINK"
 class_name = "AgentLink"
+
+[[env.production.r2_buckets]]
+binding = "RELEASES"
+bucket_name = "g3-edge-releases"
 
 # The app's page, served by this worker in production; only /api/* runs the worker code, and
 # other paths fall back to index.html for the app's router. Wrangler builds the page before
@@ -90,6 +104,10 @@ migrations_dir = "src/db/migrations"
 [[env.staging.durable_objects.bindings]]
 name = "AGENT_LINK"
 class_name = "AgentLink"
+
+[[env.staging.r2_buckets]]
+binding = "RELEASES"
+bucket_name = "g3-edge-releases-staging"
 
 [env.staging.build]
 command = "GEARBOX_STAGING=1 pnpm --filter @g3/edge build"

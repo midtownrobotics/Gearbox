@@ -11,7 +11,7 @@ import type { TeamUsers } from "@g3/testing/users";
 import { call, jsonAs } from "@g3/testing/worker";
 import { expect, it } from "vitest";
 import { app } from "../src/index";
-import { boxCall } from "./box";
+import { boxCall, pairBox } from "./box";
 
 // Two teams, each with its own box (and key), the usage and sites its box uploaded, a named
 // client, a blocklist with an exception for that client, and its own settings. Every route, called
@@ -23,7 +23,7 @@ const SHARED_SITE = "shared.example.com";
 const database = (env as unknown as { EDGE_DB: D1Database }).EDGE_DB;
 const TABLES = [
   "edge_boxes",
-  "edge_status",
+  "edge_pairing_codes",
   "edge_audit",
   "net_clients",
   "net_usage",
@@ -40,7 +40,7 @@ async function seed(team: TeamUsers): Promise<Seeded> {
   const tag = `t${crypto.randomUUID().slice(0, 8)}`;
   const mac = `02:${crypto.randomUUID().slice(0, 2)}:00:00:00:01`;
   const { admin } = team;
-  const { key } = await jsonAs<{ key: string }>(admin, "/box/key", { method: "POST" }, 201);
+  const { key } = await pairBox(admin);
   const box = (path: string, body: unknown) =>
     boxCall(team.teamId, key, path, { method: "POST", body: JSON.stringify(body) });
 

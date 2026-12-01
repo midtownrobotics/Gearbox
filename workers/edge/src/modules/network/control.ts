@@ -3,7 +3,7 @@ import { inTeam } from "@g3/auth";
 import { gt, isNull, sql } from "drizzle-orm";
 import type { EdgeDb } from "../../db";
 import { netBlocklistDomains, netBlocklists, netGrants, netSettings } from "../../db/schema";
-import { agentFetch, linkStatus } from "../../lib/agent";
+import { agentFetch } from "../../lib/agent";
 import { localMidnight, localParts } from "../../lib/time";
 import type { AppEnv } from "../../types";
 import { getSettings } from "./common";
@@ -137,37 +137,6 @@ export async function desiredState(db: EdgeDb, teamId: string) {
 }
 
 export type DesiredState = Awaited<ReturnType<typeof desiredState>>;
-
-export type LinkState = "connected" | "not_answering" | "offline";
-
-/**
- * Checks the worker → agent link: whether the box's WebSocket is open, and
- * that the agent answers on it (GET /health), with the round trip time.
- */
-export async function probeLink(
-  env: AppEnv["Bindings"],
-  teamId: string,
-): Promise<{
-  state: LinkState;
-  detail: string | null;
-  latencyMs: number | null;
-  connectedAt: number | null;
-  lastHeartbeatAt: number | null;
-}> {
-  const link = await linkStatus(env, teamId);
-  const base = { connectedAt: link.connectedAt, lastHeartbeatAt: link.lastHeartbeatAt };
-  if (!link.connected) return { state: "offline", detail: null, latencyMs: null, ...base };
-  const started = Date.now();
-  try {
-    const res = await agentFetch(env, teamId, "/health", { timeoutMs: 8_000 });
-    const latencyMs = Date.now() - started;
-    if (res.ok) return { state: "connected", detail: null, latencyMs, ...base };
-    return { state: "not_answering", detail: `HTTP ${res.status}`, latencyMs, ...base };
-  } catch (err) {
-    const detail = err instanceof Error ? err.message : String(err);
-    return { state: "not_answering", detail, latencyMs: null, ...base };
-  }
-}
 
 /**
  * Tells the agent to fetch and apply the desired state now. Best-effort: if

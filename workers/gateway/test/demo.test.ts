@@ -84,7 +84,7 @@ describe("the public demo", () => {
     expect((await send(`${demo("")}/api/~platform/team/library/orders`, "PUT", {})).status).toBe(
       403,
     );
-    expect((await send(`${demo("edge")}/api/box/key`, "POST", {})).status).toBe(403);
+    expect((await send(`${demo("edge")}/api/boxes/pairing-codes`, "POST", {})).status).toBe(403);
     const scan = `${demo("scouting")}/api/scouting/manual-schedule/extract`;
     expect((await send(scan, "POST", {})).status).toBe(403);
   });

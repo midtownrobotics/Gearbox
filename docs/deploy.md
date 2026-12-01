@@ -259,7 +259,15 @@ Right after the release:
 
 - **Agent:** upgrade G3's box to the agent in this release (`infra/edge/README.md`); it reports the box's time zone. Before that, G3's days stay New York's (the migration stored it). Check the box's own zone first: `timedatectl` should say the shop's (`sudo timedatectl set-timezone America/New_York`).
 - **Secret:** delete the edge worker's `EDGE_AGENT_KEY` secret (`wrangler secret delete EDGE_AGENT_KEY --env production` in `workers/edge`); nothing reads it.
-- **Another team's box:** an admin makes its key on the Edge app's Edge Box page and puts it in the box's `agent.env` with `EDGE_WORKER_URL=https://<number>-edge.frcgearbox.com/api`.
+- **Another team's box:** an admin pairs it on the Edge app's Boxes page (since Edge step E.3; `infra/edge/README.md`).
+
+## Many boxes per team (once, Edge step E.3)
+
+Edge's migration `0006_boxes.sql` gives each box its own row, id and link, and moves each box's status off the team. Release deploys run it before the worker, like any migration. A team's one box becomes its main box and keeps its key, and it reconnects on its own once the new worker is out (its link is now named by the box). Later boxes are added on the Boxes page.
+
+Before merging the release PR that brings it, **make Edge's releases bucket** (the worker binds to it, so its deploy fails without it): `wrangler r2 bucket create g3-edge-releases` (staging's, `g3-edge-releases-staging`, is made by `pnpm staging:create`). Every deploy then publishes the edge agent to it (`scripts/publish-edge-agent.ts`, only when its version isn't there yet), and a box downloads it from the edge worker with a pairing code, or with its key when it updates. The bucket stays private.
+
+G3's box gets the updater once by hand: upgrade it with `install-agent.sh` and this release's agent (`infra/edge/README.md`). After that, **Update** on the Boxes page upgrades it.
 
 ## Deleting teams and Share-A-Cart secrets (once, roadmap Phase 3)
 

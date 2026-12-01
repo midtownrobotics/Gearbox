@@ -58,17 +58,19 @@ ln -sfn "versions/$VERSION" "$BASE/current.tmp"
 mv -T "$BASE/current.tmp" "$BASE/current"
 echo "Installed $VERSION -> $BASE/current"
 
-# 3. Config. Stop here on first install so the key can be filled in.
+# 3. Config. Stop here on first install so the box can be paired.
 install -d -m 755 /etc/g3-edge
 if [[ ! -f /etc/g3-edge/agent.env ]]; then
   install -m 600 -o root -g root "$HERE/etc/g3-edge/agent.env.example" /etc/g3-edge/agent.env
   echo
   echo "Created /etc/g3-edge/agent.env from the example."
-  echo "Set EDGE_AGENT_KEY (and EDGE_WORKER_URL if needed), then re-run this script."
+  echo "Pair the box: on the Edge app's Boxes page choose Pair a box, run the command it"
+  echo "shows (sudo $BASE/current/g3-edge-agent pair <api-url> <code>), then re-run this script."
   exit 0
 fi
 if grep -q '^EDGE_AGENT_KEY=replace-me' /etc/g3-edge/agent.env; then
-  echo "EDGE_AGENT_KEY in /etc/g3-edge/agent.env is still the placeholder." >&2
+  echo "The box isn't paired yet: run the command from the Boxes page (Pair a box)," >&2
+  echo "sudo $BASE/current/g3-edge-agent pair <api-url> <code>, then re-run this script." >&2
   exit 1
 fi
 chmod 600 /etc/g3-edge/agent.env
@@ -83,7 +85,8 @@ fi
 #    the agent changes its generated config (so the agent needs no privileges).
 install -d -m 755 /usr/local/lib/g3-edge
 install -m 755 "$HERE/prepare-switch-gpio.sh" /usr/local/lib/g3-edge/prepare-switch-gpio.sh
-for unit in g3-edge-agent.service g3-edge-dnsmasq.path g3-edge-dnsmasq.service g3-door-gpio.service; do
+for unit in g3-edge-agent.service g3-edge-dnsmasq.path g3-edge-dnsmasq.service g3-door-gpio.service \
+  g3-edge-update.path g3-edge-update.service; do
   install -m 644 "$HERE/etc/systemd/system/$unit" "/etc/systemd/system/$unit"
 done
 install -m 644 "$HERE/etc/tmpfiles.d/g3-edge.conf" /etc/tmpfiles.d/g3-edge.conf
@@ -98,6 +101,9 @@ install -m 644 "$HERE/etc/systemd/system/dnsmasq.service.d/g3-edge.conf" \
 sync
 systemctl daemon-reload
 systemctl enable --now g3-edge-dnsmasq.path
+# Updates from the Edge app's Boxes page: the agent asks in this folder, the root updater does it.
+install -d -m 755 -o g3-edge -g g3-edge /var/lib/g3-edge /var/lib/g3-edge/update
+systemctl enable --now g3-edge-update.path
 
 # 6. Retire the old collector (script and its database are left in place).
 if systemctl list-unit-files g3-usage.timer &>/dev/null && systemctl is-enabled g3-usage.timer &>/dev/null; then

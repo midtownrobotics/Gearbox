@@ -222,10 +222,6 @@ const FILES: [path: string, rules: Rule[]][] = [
   ...Object.entries(WORKERS).map(
     ([dir, app]) => [`workers/${dir}/wrangler.toml`, wranglerRules(app)] as [string, Rule[]],
   ),
-  [
-    "infra/edge/etc/g3-edge/agent.env.example",
-    [[/^(EDGE_WORKER_URL=)https:\/\/\S*/gm, (m) => `${m[1]}${apiUrl("edge")}`]],
-  ],
 ];
 
 const resources = JSON.parse(

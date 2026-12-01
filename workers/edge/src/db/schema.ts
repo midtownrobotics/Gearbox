@@ -2,35 +2,53 @@
 import { integer, primaryKey, sqliteTable, text } from "drizzle-orm/sqlite-core";
 
 // Every table is one team's data (roadmap Phase 3, migration 0005): it has `team_id`, and every
-// query on it goes through inTeam/withTeam from @g3/auth. Each team has one box.
+// query on it goes through inTeam/withTeam from @g3/auth. A team pairs any number of boxes
+// (migration 0006); its main box runs Edge's built-in features.
 
 /** The team a row belongs to ("frc<number>"). */
 const teamId = () => text("team_id").notNull();
 
-/** A team's box: the hash of its key (lib/box-key.ts). */
+/** A team's paired box: its key's hash (lib/box-key.ts) and what it last reported. */
 export const edgeBoxes = sqliteTable("edge_boxes", {
-  teamId: text("team_id").primaryKey(),
-  keyHash: text("key_hash").notNull(),
+  id: text("id").primaryKey(),
+  teamId: teamId(),
+  name: text("name").notNull(),
+  /** 1: runs Edge's built-in features (network, printing, part lookup, door sounds). */
+  main: integer("main").notNull().default(0),
+  keyHash: text("key_hash").notNull().unique(),
   /** The key's last four characters, to tell keys apart. */
   keyHint: text("key_hint").notNull(),
-  createdBy: text("created_by").notNull(),
-  createdByName: text("created_by_name").notNull(),
-  createdAt: integer("created_at").notNull(),
-});
-
-/** What the team's box last reported (one row per team). */
-export const edgeStatus = sqliteTable("edge_status", {
-  teamId: text("team_id").primaryKey(),
-  agentVersion: text("agent_version").notNull(),
-  agentStartedAt: integer("agent_started_at").notNull(),
-  lastSeenAt: integer("last_seen_at").notNull(),
+  pairedBy: text("paired_by").notNull(),
+  pairedByName: text("paired_by_name").notNull(),
+  pairedAt: integer("paired_at").notNull(),
+  /** From the agent's X-G3-Agent-* headers; null until it has connected. */
+  agentVersion: text("agent_version"),
+  agentStartedAt: integer("agent_started_at"),
+  lastSeenAt: integer("last_seen_at"),
   appliedStateVersion: integer("applied_state_version").notNull().default(0),
-  /** The box's public address: where its uploads come from, per Cloudflare. */
+  /** The box's public address: where its connections come from, per Cloudflare. */
   publicIp: text("public_ip"),
   /** When publicIp last changed. */
   publicIpSince: integer("public_ip_since"),
-  /** The time zone the box is set to; the team's days and cycles are counted in it. */
+  /** The time zone the box is set to. */
   timeZone: text("time_zone"),
+});
+
+/**
+ * Codes an admin makes to pair a box (or re-pair one: `boxId`); used once, within 30 minutes. Once
+ * used, `boxId` is the box it paired.
+ */
+export const edgePairingCodes = sqliteTable("edge_pairing_codes", {
+  id: integer("id").primaryKey({ autoIncrement: true }),
+  teamId: teamId(),
+  codeHash: text("code_hash").notNull(),
+  boxId: text("box_id"),
+  name: text("name").notNull(),
+  createdBy: text("created_by").notNull(),
+  createdByName: text("created_by_name").notNull(),
+  createdAt: integer("created_at").notNull(),
+  expiresAt: integer("expires_at").notNull(),
+  usedAt: integer("used_at"),
 });
 
 export const edgeAudit = sqliteTable("edge_audit", {
@@ -84,6 +102,8 @@ export const netSettings = sqliteTable("net_settings", {
   enforce: integer("enforce").notNull().default(0),
   dnsHardening: integer("dns_hardening").notNull().default(0),
   stateVersion: integer("state_version").notNull().default(1),
+  /** The main box's time zone: the team's days and cycles are counted in it (UTC until known). */
+  timeZone: text("time_zone"),
 });
 
 export const netBlocklists = sqliteTable("net_blocklists", {

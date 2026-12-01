@@ -2,7 +2,7 @@
 export interface AgentConfig {
   /** Base URL of workers/edge's API, e.g. https://edge.<domain>/api */
   workerUrl: string;
-  /** The team's box key, made on the Edge app's Edge Box page. */
+  /** This box's key, written into agent.env by `g3-edge-agent pair`. */
   agentKey: string;
   dbPath: string;
   httpPort: number;

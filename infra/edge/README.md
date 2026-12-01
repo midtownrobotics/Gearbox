@@ -39,6 +39,8 @@ The build cross-compiles a Linux ARM64 binary (about 80 MB) on any of these, so 
 
 ## Install or upgrade the agent
 
+Once a box has the updater (`g3-edge-update.path`, installed by `install-agent.sh` and by the Boxes page's one-command install), upgrade it from the Edge app instead: **Update** on the Boxes page. The steps below are for the first install, and for changes to the files in this folder.
+
 Run from the repo root while on the shop LAN. Use the version in `devices/edge-agent/package.json` as `<version>`; reusing a label replaces that version's binary, so add a suffix such as `-<short-commit>` if you want to keep the old one for rollback.
 
 **Ubuntu / macOS:**
@@ -61,7 +63,9 @@ ssh -t g3@192.168.50.1 'cd ~/edge-infra && sudo ./install-agent.sh ./g3-edge-age
 
 SSH and `sudo` may each ask for the Pi's password. Copying the folder doesn't change the box's network config; only the steps under "Changing the network config" do.
 
-On the very first install, `install-agent.sh` creates `/etc/g3-edge/agent.env` and stops. Put the team's box key in `EDGE_AGENT_KEY` (`sudo nano /etc/g3-edge/agent.env`; an admin makes it on the Edge app's Edge Box page, where it's shown once) and `EDGE_WORKER_URL` on the team's own Edge address (`https://<number>-edge.frcgearbox.com/api`), and run the same install command again. Set the box's time zone to the shop's (`sudo timedatectl set-timezone America/New_York`, or wherever the shop is): the team's days, billing cycles and "until midnight" exceptions are counted in it.
+A box that only runs the agent (not the shop's router) needs none of this: **Add a box** on the Edge app's Boxes page gives one command that installs and pairs it. The rest of this guide is for the shop router box.
+
+On the very first install, `install-agent.sh` creates `/etc/g3-edge/agent.env` and stops. Pair the box: an admin chooses **Pair a box** on the Edge app's Boxes page, which shows a command with a one-time code (`sudo /opt/g3-edge/current/g3-edge-agent pair https://<number>-edge.frcgearbox.com/api ABCD-EFGH`). Run it on the box: it writes the box's own key and the team's Edge address into `agent.env`. Then run the same install command again. The team's first box is its main box, which runs network, printing, part lookup and door sounds; another box connects but runs none of them until it's made the main box. Set the box's time zone to the shop's (`sudo timedatectl set-timezone America/New_York`, or wherever the shop is): the team's days, billing cycles and "until midnight" exceptions are counted in it.
 
 **Check it** (same command on every OS):
 
@@ -69,7 +73,7 @@ On the very first install, `install-agent.sh` creates `/etc/g3-edge/agent.env` a
 ssh g3@192.168.50.1 'systemctl is-active g3-edge-agent && curl -fsS http://127.0.0.1:8700/health && echo && readlink -f /opt/g3-edge/current'
 ```
 
-The health output should show `"link": {"connected": true, ...}`: the box's own connection to the edge worker, which is how printing, part lookups and the live pages reach it. The agent opens it itself (to `EDGE_WORKER_URL`, with `EDGE_AGENT_KEY`) and reconnects whenever it drops, so there's no tunnel or port to set up. After 5 minutes, `network` should show `lastCollectError: null`, `lastSitesError: null` and `presence.lastError: null`. The Edge Box page's **Connection** card shows the same from the app.
+The health output should show `"link": {"connected": true, ...}`: the box's own connection to the edge worker, which is how printing, part lookups and the live pages reach it. The agent opens it itself (to `EDGE_WORKER_URL`, with `EDGE_AGENT_KEY`) and reconnects whenever it drops, so there's no tunnel or port to set up. After 5 minutes, `network` should show `lastCollectError: null`, `lastSitesError: null` and `presence.lastError: null`. The box's **Connection and addresses** on the Boxes page shows the same from the app.
 
 ## Moving an existing box off the tunnel (once)
 
@@ -146,9 +150,10 @@ curl -s http://127.0.0.1:8700/health
 ```
 
 - **"The edge box isn't connected"** in the app: check `systemctl status g3-edge-agent`, then `"link"` in the health output. `lastError` says why it's down; the agent keeps retrying (up to once a minute).
-- **`link.lastError` mentions 401, or the agent never connects:** `EDGE_AGENT_KEY` in `/etc/g3-edge/agent.env` isn't the team's current box key (a new key on the Edge Box page replaces the old one), or `EDGE_WORKER_URL` is another team's address. A 410 means `EDGE_WORKER_URL` is a retired address.
+- **`link.lastError` mentions 401, or the agent never connects:** the box was removed or re-paired on the Boxes page (pair it again), or `EDGE_WORKER_URL` is another team's address. A 410 means `EDGE_WORKER_URL` is a retired address.
+- **The box connects, but network data doesn't arrive** (`lastCollectError` mentions HTTP 409): it isn't the team's main box. Make it the main box on the Boxes page.
 - **Blocking misbehaves:** turn off **Enforce blocklists** and **DNS hardening** in the app. Without the app, `sudo nft delete table inet g3` removes blocking until the agent's next cycle; `sudo systemctl stop g3-edge-agent` keeps it off.
 - **Printer "Stopped":** click **Resume** on the Printers page once it's back; `lpstat -p -d` and `sudo journalctl -u cups -n 50` on the box.
-- **No LAN IP on the Edge Box page, no DHCP:** the box has no `lan0`. It names only its own USB adapter `lan0`, by its MAC (`local/etc/netplan/10-router.yaml`); another adapter, even the same model, shows up as `enx…` and isn't used. Plug USB devices in with the box off: plugging one in while it runs can reset the board.
+- **No LAN IP on the Boxes page, no DHCP:** the box has no `lan0`. It names only its own USB adapter `lan0`, by its MAC (`local/etc/netplan/10-router.yaml`); another adapter, even the same model, shows up as `enx…` and isn't used. Plug USB devices in with the box off: plugging one in while it runs can reset the board.
 - **Stuck in a busybox shell saying `/dev/mmcblk0p1` does not exist:** see "Make the boot script's fallback the root drive" under First-time box setup. To recover, plug the drive into a Linux computer, let it mount, eject it and put it back.
 - If the hotspot is down, usage is buffered in `/var/lib/g3-edge/agent.db` and uploaded later. Don't delete `/var/lib/g3-edge`.

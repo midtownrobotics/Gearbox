@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-import { call } from "@g3/testing/worker";
+import type { TestUser } from "@g3/testing/users";
+import { call, jsonAs } from "@g3/testing/worker";
 
 /** A request from a team's box: its key, on its team's address (the gateway's X-Team-Id). */
 export function boxCall(teamId: string, key: string, path: string, init: RequestInit = {}) {
@@ -12,4 +13,29 @@ export function boxCall(teamId: string, key: string, path: string, init: Request
     headers.set("X-G3-Agent-Started", "1000");
   }
   return call(path, { ...init, headers });
+}
+
+/**
+ * Pairs a new box for the admin's team, as the Boxes page and `g3-edge-agent pair` do: a pairing
+ * code, traded on the team's address for the box's key.
+ */
+export async function pairBox(admin: TestUser, name = "Edge box") {
+  const { code } = await jsonAs<{ code: string }>(
+    admin,
+    "/boxes/pairing-codes",
+    { method: "POST", body: { name } },
+    201,
+  );
+  return trade(admin.teamId, code);
+}
+
+/** Trades a pairing code for a box's key, like `g3-edge-agent pair`. */
+export async function trade(teamId: string, code: string) {
+  const res = await call("/agent/pair", {
+    method: "POST",
+    headers: { "Content-Type": "application/json", "X-Team-Id": teamId },
+    body: JSON.stringify({ code }),
+  });
+  if (res.status !== 201) throw new Error(`pairing failed: ${res.status} ${await res.text()}`);
+  return (await res.json()) as { boxId: string; name: string; main: boolean; key: string };
 }

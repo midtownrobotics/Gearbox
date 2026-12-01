@@ -10,12 +10,12 @@ export const switchPlugin: Plugin = {
     { path: "/sound-requests", element: <SoundSubmissionsPage /> },
   ],
   navItems: [
-    { label: "Suggest a sound", to: "/sound-requests", order: 71, group: "Edge Box" },
+    { label: "Suggest a sound", to: "/sound-requests", order: 71, group: "Door Sounds" },
     {
       label: "Door Sounds",
       to: "/door-sounds",
       order: 70,
-      group: "Edge Box",
+      group: "Door Sounds",
       mentorOnly: true,
     },
   ],

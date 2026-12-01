@@ -1,8 +1,8 @@
 ---
 title: Set up Edge
-summary: Connect your team's box with its key. Building a box is still a hands-on job.
+summary: Add your team's boxes with one command on each. Setting one up as the shop's router is still a hands-on job.
 order: 0
-pages: /box
+pages: /boxes, /boxes/add
 ---
 
 > A setup kit any team can follow isn't ready yet. Today, building a box means following the hand-applied setup in [infra/edge](https://github.com/midtownrobotics/Gearbox/tree/main/infra/edge) and the [design notes](https://github.com/midtownrobotics/Gearbox/blob/main/docs/edge.md). If you'd like to try, ask on [GitHub](https://github.com/midtownrobotics/Gearbox/issues).
@@ -12,14 +12,24 @@ pages: /box
 - A small Linux computer with two network ports: one to the internet (a router, or a cellular hotspot), one to the shop's network.
 - For printing, a printer it can reach. For door sounds, a door switch and a speaker.
 
-## Connect it
+## Add a box
 
 1. Switch Edge on, on [Manage Apps](/portal/apps).
-2. On Edge's **Edge Box** page, choose **Make a new key**. It's shown once: copy it.
-3. Put the key on the box as `EDGE_AGENT_KEY`, with your team's number, and start the agent.
-4. **Connection** on the Edge Box page shows the box once it's connected, with when it was last heard from.
+2. On Edge's **Boxes** page, choose **Add a box** and give it a name.
+3. Copy the command it shows and run it on the box. It installs the agent, pairs the box and starts it. Its code works once, for 30 minutes.
+4. The page says when the box has connected.
 
-Making a new key replaces the old one and disconnects the box until it has the new key.
+The box needs Linux on a 64-bit ARM or x86 computer (a Raspberry Pi 4 or 5, an Orange Pi 5, a small PC), with internet access. If the agent is already installed, open **The agent is already installed?** under the command for one that only pairs it.
+
+Your team can pair more than one box. The **main box** runs Edge's network, printing, part lookup and door sounds. The first box you pair is the main box; choose another with **Make main box**.
+
+**Re-pair** gives a box a new key, and its old key stops working once it's paired again. **Remove** stops a box's key right away.
+
+## Keep boxes up to date
+
+When a newer agent is out, a box on the Boxes page shows **Update available**. Choose **Update** on it, or **Update all**. The box downloads the new version, restarts on it and shows its new version in a minute or two. If the new version doesn't start, the box goes back to the one it had.
+
+A box has to be connected to update. A box set up before updates existed says so: run its install command once more (**Re-pair**, then the command it shows), and it updates from the Boxes page after that.
 
 ## Then
 

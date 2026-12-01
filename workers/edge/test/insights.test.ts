@@ -2,7 +2,7 @@
 import { admin, student } from "@g3/testing/users";
 import { jsonAs } from "@g3/testing/worker";
 import { beforeAll, describe, expect, it } from "vitest";
-import { boxCall } from "./box";
+import { boxCall, pairBox } from "./box";
 
 // The Network pages' date ranges and what they say about them (src/modules/network/range.ts):
 // a range's days, total, average day, busiest and quietest days, and its weekdays and hours.
@@ -13,7 +13,7 @@ const at = (iso: string) => Date.parse(iso) / 1000;
 const mac = "aa:bb:cc:00:00:42";
 
 beforeAll(async () => {
-  key = (await jsonAs<{ key: string }>(admin, "/box/key", { method: "POST" }, 201)).key;
+  key = (await pairBox(admin)).key;
   const res = await boxCall(admin.teamId, key, "/agent/network/usage", {
     method: "POST",
     body: JSON.stringify({

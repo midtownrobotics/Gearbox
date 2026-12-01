@@ -91,7 +91,7 @@ const INTEGRATIONS: Integration[] = [
       { app: "shop", text: "Shop prints to the shop's printers." },
     ],
     owner: "edge",
-    page: "/box",
+    page: "/boxes",
   },
   {
     key: "onshape",

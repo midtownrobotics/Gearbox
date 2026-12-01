@@ -11,14 +11,18 @@ import {
   encodeFrame,
   sendMessage,
 } from "../src/lib/link-protocol";
+import { pairBox } from "./box";
 
 // The box's link: the agent opens a WebSocket to /agent/connect, and the worker's requests to the
 // box go over it. Here the test plays the agent.
 
-// The site team's box key, made by an admin like on the Edge Box page.
+// The site team's main box's key, paired like on the Boxes page.
 let AGENT_KEY = "";
+let BOX = "";
 beforeAll(async () => {
-  AGENT_KEY = (await jsonAs<{ key: string }>(admin, "/box/key", { method: "POST" }, 201)).key;
+  const box = await pairBox(admin);
+  AGENT_KEY = box.key;
+  BOX = box.boxId;
 });
 
 type Handler = (req: {
@@ -97,9 +101,9 @@ describe("the box's link", () => {
   });
 
   it("says the box is offline when nothing is connected", async () => {
-    const connection = await jsonAs<Connection>(student, "/status/connection");
+    const connection = await jsonAs<Connection>(admin, `/boxes/${BOX}/connection`);
     expect(connection.state).toBe("offline");
-    const res = await callAs(student, "/status/interfaces");
+    const res = await callAs(admin, `/boxes/${BOX}/interfaces`);
     expect(res.status).toBe(503);
     expect(((await res.json()) as { error: string }).error).toMatch(/isn't connected/);
   });
@@ -126,13 +130,13 @@ describe("the box's link", () => {
       return new Response("404 Not Found", { status: 404 });
     });
 
-    const connection = await jsonAs<Connection>(student, "/status/connection");
+    const connection = await jsonAs<Connection>(admin, `/boxes/${BOX}/connection`);
     expect(connection.state).toBe("connected");
     expect(connection.connectedAt).toBeTypeOf("number");
 
     const addresses = await jsonAs<{ interfaces: { addresses: { address: string }[] }[] }>(
-      student,
-      "/status/interfaces",
+      admin,
+      `/boxes/${BOX}/interfaces`,
     );
     expect(addresses.interfaces[0].addresses[0].address).toBe("192.168.50.1");
     // The agent adds its own key; the worker doesn't send it over the link.
@@ -296,7 +300,7 @@ describe("the box's link", () => {
       setTimeout(() => ws?.close(1000), 10);
       return null;
     });
-    const res = await callAs(student, "/status/interfaces");
+    const res = await callAs(admin, `/boxes/${BOX}/interfaces`);
     expect(res.status).toBe(503);
   });
 });
