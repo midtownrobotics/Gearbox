@@ -151,22 +151,78 @@ describe("updating a box", () => {
 });
 
 describe("a box's services", () => {
-  it("are every published service on the main box, and none on another", async () => {
+  it("are the ones admins chose for it, with their options", async () => {
     const team = teamUsers(newTeamId());
-    const main = await pairBox(team.admin);
+    const shop = await pairBox(team.admin, "Shop box", ["edge:network"]);
     const other = await pairBox(team.admin, "Laser");
     const list = async (key: string) =>
       (await (await boxCall(team.teamId, key, "/agent/services")).json()) as {
-        services: { name: string; version: string; api: number }[];
+        services: { name: string; service: string; env: Record<string, string> }[];
       };
-    expect((await list(main.key)).services).toEqual([
-      { name: "network", version: "9.9.9", sha256: SHA, size: BUNDLE.length, api: 1 },
+    expect((await list(shop.key)).services).toEqual([
+      {
+        name: "network",
+        service: "edge:network",
+        version: "9.9.9",
+        sha256: SHA,
+        size: BUNDLE.length,
+        api: 1,
+        env: {},
+      },
     ]);
     expect((await list(other.key)).services).toEqual([]);
-    // Making the other box the main one moves them.
-    await jsonAs(team.admin, `/boxes/${other.boxId}`, { method: "PATCH", body: { main: true } });
-    expect((await list(other.key)).services.map((s) => s.name)).toEqual(["network"]);
-    expect((await list(main.key)).services).toEqual([]);
+    // Moved to the other box, with an option: the one box it runs on.
+    await jsonAs(team.admin, "/services/edge:network", {
+      method: "PUT",
+      body: { boxIds: [other.boxId], options: { [other.boxId]: { lanInterface: "eth1" } } },
+    });
+    expect((await list(other.key)).services[0].env).toEqual({ EDGE_LAN_IF: "eth1" });
+    expect((await list(shop.key)).services).toEqual([]);
+  });
+
+  it("only run where chosen, as the service allows, by the team's admins", async () => {
+    const team = teamUsers(newTeamId());
+    const a = await pairBox(team.admin, "A");
+    const b = await pairBox(team.admin, "B");
+    const put = (user: typeof team.admin, service: string, body: unknown) =>
+      callAs(user, `/services/${service}`, { method: "PUT", body });
+    // Network runs on one box; part lookup on many.
+    expect((await put(team.admin, "edge:network", { boxIds: [a.boxId, b.boxId] })).status).toBe(
+      400,
+    );
+    expect((await put(team.admin, "edge:lookup", { boxIds: [a.boxId, b.boxId] })).status).toBe(200);
+    expect(
+      (
+        await put(team.admin, "edge:network", {
+          boxIds: [a.boxId],
+          options: { [a.boxId]: { nope: "x" } },
+        })
+      ).status,
+    ).toBe(400);
+    expect((await put(team.admin, "edge:nothing", { boxIds: [] })).status).toBe(404);
+    for (const user of [team.student, team.mentor, team.kioskAdmin]) {
+      expect((await put(user, "edge:lookup", { boxIds: [] })).status).toBe(403);
+      expect((await callAs(user, "/services")).status).toBe(403);
+    }
+    // Another team's box.
+    const other = teamUsers(newTeamId()).admin;
+    expect((await put(other, "edge:lookup", { boxIds: [a.boxId] })).status).toBe(404);
+  });
+
+  it("are listed with what each box seems to lack", async () => {
+    const team = teamUsers(newTeamId());
+    const box = await pairBox(team.admin);
+    await boxCall(team.teamId, box.key, "/agent/hardware", {
+      method: "POST",
+      body: JSON.stringify({ cups: false, gpioChips: 1, audio: ["Speaker"], network: [] }),
+    });
+    const { services } = await jsonAs<{
+      services: { id: string; missing: Record<string, string[] | null> }[];
+    }>(team.admin, "/services?app=edge");
+    const missing = (id: string) => services.find((s) => s.id === id)?.missing[box.boxId];
+    expect(missing("edge:print")).toEqual(["cups"]);
+    expect(missing("edge:switch")).toEqual([]);
+    expect(missing("edge:network")).toEqual(["two network ports"]);
   });
 
   it("download with the box's key", async () => {

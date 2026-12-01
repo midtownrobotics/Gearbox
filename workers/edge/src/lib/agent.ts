@@ -1,5 +1,4 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-import { createEdgeDb } from "../db";
 import type { AppEnv } from "../types";
 import {
   DISCONNECT_PATH,
@@ -9,7 +8,6 @@ import {
   agentLink,
 } from "./agent-link";
 import type { LinkStatus } from "./agent-link";
-import { mainBox } from "./box-key";
 
 /** The agent couldn't be used: 503 when the box isn't connected or didn't answer in time. */
 export class AgentError extends Error {
@@ -22,8 +20,6 @@ export class AgentError extends Error {
 }
 
 const OFFLINE = "The edge box isn't connected right now. Try again once it's back online.";
-export const NO_MAIN_BOX =
-  "Your team has no main edge box. An admin chooses one on the Boxes page.";
 
 type AgentInit = RequestInit & { timeoutMs?: number };
 
@@ -47,21 +43,6 @@ export async function boxFetch(
   if (failure === "timeout") throw new AgentError("The edge box didn't respond in time.", 503);
   if (failure) throw new AgentError(OFFLINE, 503);
   return res;
-}
-
-/**
- * Calls the team's main box: the one that runs Edge's built-in features (network, printing, part
- * lookup, door sounds) until apps run their own services on boxes (docs/roadmap/edge.md, E.5).
- */
-export async function agentFetch(
-  env: AppEnv["Bindings"],
-  teamId: string,
-  path: string,
-  init: AgentInit = {},
-) {
-  const box = await mainBox(createEdgeDb(env.EDGE_DB), teamId);
-  if (!box) throw new AgentError(NO_MAIN_BOX, 503);
-  return boxFetch(env, box.id, path, init);
 }
 
 /** Whether a box is connected right now, and since when. */

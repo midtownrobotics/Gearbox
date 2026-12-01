@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Stores the hash of an existing key as one of a team's boxes ("<team>-box", named "Edge box"; the
-// team's main box if it has none), so that box keeps connecting with the key it has. New boxes are
-// paired on the Boxes page instead. Mostly for local dev, the mock agent's key (mock.env) for the
-// site team:
+// Stores the hash of an existing key as one of a team's boxes ("<team>-box", named "Edge box"), so
+// that box keeps connecting with the key it has. New boxes are paired on the Boxes page instead.
+// Mostly for local dev, the mock agent's key (mock.env) for the site team (then choose its services
+// on Edge's Services page):
 //   pnpm --filter @g3/worker-edge box-key:set -- --local --key local-dev-agent-key
 //
 // Options: --team frc<number> (default: the site team), --key <key> (default: $EDGE_AGENT_KEY),
@@ -32,12 +32,9 @@ const hash = createHash("sha256").update(key).digest("hex");
 const now = Math.floor(Date.now() / 1000);
 const id = `${team}-box`;
 const hint = key.slice(-4).replace(/'/g, "");
-const command = `INSERT INTO edge_boxes (id, team_id, name, main, key_hash, key_hint, paired_by,
+const command = `INSERT INTO edge_boxes (id, team_id, name, key_hash, key_hint, paired_by,
   paired_by_name, paired_at)
-SELECT '${id}', '${team}', 'Edge box',
-  NOT EXISTS (SELECT 1 FROM edge_boxes WHERE team_id = '${team}' AND main = 1),
-  '${hash}', '${hint}', 'set-box-key', 'Set-key script', ${now}
-WHERE true
+VALUES ('${id}', '${team}', 'Edge box', '${hash}', '${hint}', 'set-box-key', 'Set-key script', ${now})
 ON CONFLICT (id) DO UPDATE SET key_hash = excluded.key_hash, key_hint = excluded.key_hint,
   paired_by = excluded.paired_by, paired_by_name = excluded.paired_by_name,
   paired_at = excluded.paired_at;`;

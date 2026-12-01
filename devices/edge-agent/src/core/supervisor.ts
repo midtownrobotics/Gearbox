@@ -10,8 +10,8 @@ import { EXIT_WRONG_API } from "./service";
 import { SERVICE_API } from "./service-api";
 
 // The supervisor (docs/roadmap/edge.md, E.4): the agent runs no features itself. It asks the
-// worker which services this box runs (GET /agent/services: until apps choose boxes for their
-// services, the team's main box runs them all and other boxes none), downloads each one's bundle
+// worker which services this box runs (GET /agent/services: the ones the team's admins chose it
+// for, with their options as environment variables), downloads each one's bundle
 // through the worker with the box's key, checks its SHA-256, and runs it as its own process
 // (core/service.ts), restarting it if it stops. A new bundle that keeps failing is marked bad and
 // the previous one runs again. The list is kept, so the box runs its services after a reboot
@@ -25,6 +25,8 @@ export interface WantedService {
   size: number;
   /** The service API its bundle speaks (core/service.ts' SERVICE_API). */
   api: number;
+  /** Its options on this box, as environment variables (EDGE_SWITCH_AUDIO_DEVICE, …). */
+  env?: Record<string, string>;
 }
 
 /** Kept per service in meta: the version running, the one before, and versions that failed. */
@@ -58,6 +60,31 @@ const VERSION = /^[0-9A-Za-z.+-]{1,40}$/;
 
 const now = () => Math.floor(Date.now() / 1000);
 
+/** What options may never set: the box's key and address, and where its files are. */
+const PROTECTED_ENV = new Set([
+  "EDGE_AGENT_KEY",
+  "EDGE_WORKER_URL",
+  "EDGE_DB_PATH",
+  "EDGE_STATE_DIR",
+  "EDGE_SERVICES_FROM_SOURCE",
+]);
+
+/** Only EDGE_* variables of one line: options can't reach anything else in a service's environment. */
+function safeEnv(env: Record<string, string> | undefined) {
+  return Object.fromEntries(
+    Object.entries(env ?? {}).filter(
+      ([k, v]) =>
+        /^EDGE_[A-Z0-9_]+$/.test(k) &&
+        !PROTECTED_ENV.has(k) &&
+        typeof v === "string" &&
+        !/[\0\r\n]/.test(v),
+    ),
+  );
+}
+
+const sameEnv = (a: Record<string, string>, b: Record<string, string>) =>
+  JSON.stringify(Object.entries(a).sort()) === JSON.stringify(Object.entries(b).sort());
+
 /** One service's process. */
 class ServiceProcess {
   proc: Subprocess | null = null;
@@ -71,6 +98,8 @@ class ServiceProcess {
   constructor(
     readonly name: string,
     public version: string,
+    /** Its options' environment, as started (a change restarts it). */
+    readonly env: Record<string, string>,
     private command: () => string[],
     readonly socket: string,
     /** Called when it stops by itself: the supervisor decides what happens next. */
@@ -85,6 +114,7 @@ class ServiceProcess {
     this.proc = Bun.spawn(this.command(), {
       env: {
         ...process.env,
+        ...this.env,
         BUN_BE_BUN: "1",
         EDGE_SERVICE_NAME: this.name,
         EDGE_SERVICE_SOCKET: this.socket,
@@ -246,29 +276,36 @@ export class Supervisor {
     }
   }
 
-  private async ensure(want: WantedService) {
+  private async ensure(want: WantedService): Promise<void> {
     const running = this.services.get(want.name);
+    const env = safeEnv(want.env);
+    // New options: start it again with them.
+    if (running && !sameEnv(running.env, env)) {
+      await running.stop();
+      this.services.delete(want.name);
+      return this.ensure(want);
+    }
     if (this.config.servicesFromSource) {
-      if (!running) this.launch(want.name, "source");
+      if (!running) this.launch(want.name, "source", env);
       return;
     }
     const installed = this.installed(want.name);
     // Not one this agent can run, or one that failed here: keep what runs.
     if (want.api !== SERVICE_API) {
-      if (!running && installed.current) this.launch(want.name, installed.current);
+      if (!running && installed.current) this.launch(want.name, installed.current, env);
       throw new Error(
         `${want.name} ${want.version} needs a newer agent (service API ${want.api}). Update the box.`,
       );
     }
     if (installed.bad.includes(want.version)) {
-      if (!running && installed.current) this.launch(want.name, installed.current);
+      if (!running && installed.current) this.launch(want.name, installed.current, env);
       return;
     }
     if (
       installed.current === want.version &&
       existsSync(this.bundlePath(want.name, want.version))
     ) {
-      if (!running) this.launch(want.name, want.version);
+      if (!running) this.launch(want.name, want.version, env);
       this.problems.delete(want.name);
       return;
     }
@@ -282,7 +319,7 @@ export class Supervisor {
     this.problems.delete(want.name);
     if (running) await running.stop();
     this.services.delete(want.name);
-    this.launch(want.name, want.version);
+    this.launch(want.name, want.version, env);
     console.log(
       `[supervisor] ${want.name} ${installed.current ? `${installed.current} → ` : ""}${want.version}`,
     );
@@ -312,10 +349,11 @@ export class Supervisor {
     }
   }
 
-  private launch(name: string, version: string) {
+  private launch(name: string, version: string, env: Record<string, string> = {}) {
     const svc = new ServiceProcess(
       name,
       version,
+      env,
       this.command(name, version),
       this.socketPath(name),
       (s, code, quick) => this.exited(s, code, quick),
@@ -348,7 +386,7 @@ export class Supervisor {
       });
       console.error(`[supervisor] ${svc.name} ${bad} keeps failing: back to ${installed.previous}`);
       this.services.delete(svc.name);
-      this.launch(svc.name, installed.previous);
+      this.launch(svc.name, installed.previous, svc.env);
       const back = this.services.get(svc.name);
       if (back) back.error = `${bad} kept failing, so it went back to ${installed.previous}.`;
       return;

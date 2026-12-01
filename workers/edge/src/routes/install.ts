@@ -9,6 +9,7 @@ import { normalizeCode } from "../lib/box-key";
 import { installScript, refusalScript } from "../lib/install-script";
 import { INVALID_CODE, usableCode } from "../lib/pairing";
 import { ARCHES, type Arch, latestRelease } from "../lib/releases";
+import { SERVICES, boxServices, optionsEnv } from "../lib/services";
 import { requireAgentKey } from "../middleware/auth";
 import type { AppEnv } from "../types";
 
@@ -91,20 +92,34 @@ export const releaseRouter = new Hono<AppEnv>()
   });
 
 /**
- * The services a box runs (docs/roadmap/edge.md, E.4), for its supervisor
- * (devices/edge-agent/src/core/supervisor.ts), with the box's key. Until apps choose boxes for
- * their services (E.5), the team's main box runs every published service and other boxes none.
+ * The services a box runs (docs/roadmap/edge.md, E.4 and E.5), for its supervisor
+ * (devices/edge-agent/src/core/supervisor.ts), with the box's key: the ones its team's admins chose
+ * it for, each as its bundle in the latest release, with its options as the environment the
+ * service gets. A service whose bundle isn't published is left out.
  */
-export const servicesRouter = new Hono<AppEnv>()
+export const agentServicesRouter = new Hono<AppEnv>()
   .get("/", requireAgentKey, async (c) => {
-    const release = c.get("boxIsMain") ? await latestRelease(c.env.RELEASES) : null;
-    const services = Object.entries(release?.services ?? {}).map(([name, bundle]) => ({
-      name,
-      version: release?.version ?? "",
-      sha256: bundle.sha256,
-      size: bundle.size,
-      api: bundle.api,
-    }));
+    const db = createEdgeDb(c.env.EDGE_DB);
+    const [assigned, release] = await Promise.all([
+      boxServices(db, c.get("teamId"), c.get("boxId")),
+      latestRelease(c.env.RELEASES),
+    ]);
+    const services = assigned.flatMap(({ service: id, options }) => {
+      const service = SERVICES.get(id);
+      const bundle = service && release?.services[service.bundle];
+      if (!service || !release || !bundle) return [];
+      return [
+        {
+          name: service.bundle,
+          service: id,
+          version: release.version,
+          sha256: bundle.sha256,
+          size: bundle.size,
+          api: bundle.api,
+          env: optionsEnv(service, options),
+        },
+      ];
+    });
     return c.json({ services });
   })
   .get("/:name/download", requireAgentKey, async (c) => {

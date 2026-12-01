@@ -12,7 +12,7 @@ import type { AppEnv } from "../types";
 
 // The team's Edge settings for the team's dashboard (roadmap 4.5), by manifest key: the data cap
 // and billing day (the Network page's), and blocking and DNS hardening (Controls'). A change to
-// either of the last two goes to the main box like one made on Controls. Boxes are paired on the
+// either of the last two goes to the Network box like one made on Controls. Boxes are paired on the
 // Boxes page; this only reports which are connected.
 export const teamSettingsRouter = teamSettingsRoutes<AppEnv>(manifest, "Edge settings", {
   async read(c) {
@@ -27,8 +27,8 @@ export const teamSettingsRouter = teamSettingsRoutes<AppEnv>(manifest, "Edge set
         ),
       ),
     );
-    const main = boxes.find((b) => b.main === 1);
-    const mainConnected = main ? connected[boxes.indexOf(main)] : false;
+    const lastSeen = Math.max(0, ...boxes.map((b) => b.lastSeenAt ?? 0));
+    const anyConnected = connected.some(Boolean);
     return {
       values: {
         capBytes: settings.capBytes,
@@ -38,27 +38,21 @@ export const teamSettingsRouter = teamSettingsRoutes<AppEnv>(manifest, "Edge set
       },
       secretsSet: { boxKey: boxes.length > 0 },
       integrations: {
-        "edge box": main
+        "edge box": boxes.length
           ? {
-              connected: mainConnected,
-              detail: mainConnected ? undefined : "The main box is paired but isn't connected.",
+              connected: anyConnected,
+              detail: anyConnected
+                ? undefined
+                : "The team's boxes are paired but none is connected.",
               facts: [
-                { label: "Main box", value: main.name },
                 {
                   label: "Boxes connected",
                   value: `${connected.filter(Boolean).length} of ${boxes.length}`,
                 },
-                ...(main.lastSeenAt ? [{ label: "Last heard from", at: main.lastSeenAt }] : []),
-                ...(main.agentVersion
-                  ? [{ label: "Agent version", value: main.agentVersion }]
-                  : []),
-                ...(main.timeZone ? [{ label: "Time zone", value: main.timeZone }] : []),
+                ...(lastSeen ? [{ label: "Last heard from", at: lastSeen }] : []),
               ],
             }
-          : {
-              connected: false,
-              ...(boxes.length ? { detail: "None of the team's boxes is the main box." } : {}),
-            },
+          : { connected: false },
       },
     };
   },

@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import {
-  Badge,
   Button,
   Card,
   ConfirmButton,
@@ -12,7 +11,6 @@ import {
   Stat,
   TextField,
   buttonClass,
-  tones,
 } from "@g3/ui";
 import { type FormEvent, useState } from "react";
 import { Link } from "react-router-dom";
@@ -48,7 +46,7 @@ export function BoxesPage() {
   return (
     <Page
       title="Boxes"
-      description="Pair your team's edge boxes. The main box runs Edge's network, printing, part lookup and door sounds."
+      description="Your team's edge boxes. Choose which run each service on the Services page."
       actions={
         <div className="flex flex-wrap gap-2">
           {data.boxes.filter((b) => b.connected && isNewer(data.latestVersion, b.agentVersion))
@@ -69,9 +67,6 @@ export function BoxesPage() {
             No boxes yet. Add one: it takes a single command on the box.
           </p>
         </Card>
-      )}
-      {data.boxes.length > 0 && !data.boxes.some((b) => b.main) && (
-        <ErrorBanner message="None of your boxes is the main box, so Edge's features are off. Make one the main box." />
       )}
       {data.boxes.map((box) => (
         <BoxCard
@@ -144,7 +139,6 @@ function BoxCard({
               aria-hidden
             />
             <span className="min-w-0">{box.name}</span>
-            {box.main && <Badge colors={tones.info}>Main box</Badge>}
             <span className="text-sm font-normal text-secondary-500">
               {box.connected ? "Connected" : "Not connected"}
             </span>
@@ -152,6 +146,11 @@ function BoxCard({
           {hardwareSummary(box.hardware) && (
             <p className="text-sm text-secondary-600 mt-1">{hardwareSummary(box.hardware)}</p>
           )}
+          <p className="text-sm text-secondary-600 mt-1">
+            {box.services.length
+              ? `Runs ${box.services.map((s) => s.label).join(", ")}`
+              : "Runs no services yet."}
+          </p>
           <p className="text-xs text-secondary-400 mt-1">
             Paired by {box.pairedByName} on {formatDateTime(box.pairedAt)} · key ends in{" "}
             {box.keyHint}
@@ -161,17 +160,6 @@ function BoxCard({
           <Button size="sm" variant="secondary" onClick={() => setRenaming(true)} disabled={busy}>
             Rename
           </Button>
-          {!box.main && (
-            <ConfirmButton
-              size="sm"
-              label="Make main box"
-              question={`Make ${box.name} the main box? Edge's features move to it from the current main box.`}
-              disabled={busy}
-              onConfirm={() =>
-                void change(() => api.boxes[":id"].$patch({ param, json: { main: true } }))
-              }
-            />
-          )}
           <ConfirmButton
             size="sm"
             label="Re-pair"
@@ -182,7 +170,7 @@ function BoxCard({
           <ConfirmButton
             size="sm"
             label="Remove"
-            question={`Remove ${box.name}? Its key stops working right away.${box.main ? " Edge's features stay off until you choose another main box." : ""}`}
+            question={`Remove ${box.name}? Its key stops working right away.${box.services.length ? ` ${box.services.map((s) => s.label).join(", ")} stop until you choose another box for them.` : ""}`}
             confirmLabel="Remove"
             disabled={busy}
             onConfirm={() => void change(() => api.boxes[":id"].$delete({ param }))}
@@ -205,7 +193,7 @@ function BoxCard({
               hint={`since ${formatDateTime(box.agentStartedAt)}`}
             />
           )}
-          {box.main && (
+          {box.services.some((s) => s.id === "edge:network") && (
             <Stat
               label="Settings"
               value={applied ? "Applied" : "Pending"}

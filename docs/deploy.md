@@ -267,6 +267,8 @@ Edge's migration `0006_boxes.sql` gives each box its own row, id and link, and m
 
 Before merging the release PR that brings it, **make Edge's releases bucket** (the worker binds to it, so its deploy fails without it): `wrangler r2 bucket create g3-edge-releases` (staging's, `g3-edge-releases-staging`, is made by `pnpm staging:create`). Every deploy then publishes the edge agent to it (`scripts/publish-edge-agent.ts`, only when its version isn't there yet), and a box downloads it from the edge worker with a pairing code, or with its key when it updates. The bucket stays private.
 
+Edge's migration `0008_service_boxes.sql` (E.5) gives each team's main box every service and drops the main box; nothing to do by hand. After it, a newly paired box runs nothing until it's chosen on Edge's Services page.
+
 G3's box gets the updater once by hand: upgrade it with `install-agent.sh` and this release's agent (`infra/edge/README.md`). After that, **Update** on the Boxes page upgrades it.
 
 ## Deleting teams and Share-A-Cart secrets (once, roadmap Phase 3)

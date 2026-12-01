@@ -29,4 +29,5 @@ Anyone signed in can print. Network and site data, blocking, printers and the bo
 | Drive | A link to the shop drive |
 | Door Sounds | Admins: the sounds the door plays |
 | Suggest a sound | Members: send a sound for the door, for an admin to approve |
-| Boxes | Admins: pair boxes, choose the main box, and check each box's connection and addresses |
+| Services | Admins: choose which boxes run each service, and their options |
+| Boxes | Admins: add boxes, update them, and check each one's connection, services and hardware |

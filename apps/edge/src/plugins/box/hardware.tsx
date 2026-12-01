@@ -90,7 +90,9 @@ export function ServiceList({ boxId, connected }: { boxId: string; connected: bo
   }
   if (data.services.length === 0) {
     return (
-      <p className="text-sm text-secondary-500">None. Only the main box runs services for now.</p>
+      <p className="text-sm text-secondary-500">
+        None. Choose boxes for services on the Services page.
+      </p>
     );
   }
   return (

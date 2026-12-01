@@ -108,7 +108,10 @@ export {
   type AppManifest,
   type AppPlugin,
   type AppRole,
+  type AppService,
+  type AppServiceOption,
   type AppSetting,
+  type ServiceNeed,
   defineManifest,
 } from "./manifest";
 

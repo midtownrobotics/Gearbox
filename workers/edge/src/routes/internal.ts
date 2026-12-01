@@ -7,6 +7,7 @@ import {
   edgeAudit,
   edgeBoxes,
   edgePairingCodes,
+  edgeServiceBoxes,
   netBlocklistDomains,
   netBlocklists,
   netClients,
@@ -27,6 +28,8 @@ import type { AppEnv } from "../types";
 const TEAM_TABLES = [
   edgeBoxes,
   edgePairingCodes,
+  edgeServiceBoxes,
+  edgeServiceBoxes,
   netBlocklistDomains,
   netGrants,
   netBlocklists,
@@ -66,6 +69,7 @@ export const internalRouter = new Hono<AppEnv>()
       teamId,
       [
         edgeBoxes,
+        edgeServiceBoxes,
         netSettings,
         netClients,
         netBlocklists,

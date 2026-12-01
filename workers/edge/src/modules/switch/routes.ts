@@ -2,7 +2,8 @@
 import { requireAdmin, requireAuth, requireMentor, requireOAuthSession } from "@g3/auth";
 import { type Context, Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
-import { AgentError, agentFetch } from "../../lib/agent";
+import { AgentError } from "../../lib/agent";
+import { serviceFetch } from "../../lib/services";
 import type { AppEnv } from "../../types";
 import {
   MAX_SWITCH_SOUND_BYTES,
@@ -15,9 +16,9 @@ import {
 
 type Ctx = Context<AppEnv>;
 
-async function relay<T>(c: Ctx, path: string, init?: Parameters<typeof agentFetch>[3]) {
+async function relay<T>(c: Ctx, path: string, init?: Parameters<typeof serviceFetch>[4]) {
   try {
-    const res = await agentFetch(c.env, c.get("teamId"), `/switch${path}`, init);
+    const res = await serviceFetch(c.env, c.get("teamId"), "edge:switch", `/switch${path}`, init);
     const body = (await res.json().catch(() => ({}))) as T & { error?: string };
     if (!res.ok) {
       return {

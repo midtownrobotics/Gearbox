@@ -81,7 +81,6 @@ export async function pair(args: string[]): Promise<number> {
     error?: string;
     key?: string;
     name?: string;
-    main?: boolean;
   };
   if (res.status !== 201 || !body.key) {
     console.error(body.error ?? `Pairing failed (HTTP ${res.status}).`);
@@ -92,9 +91,7 @@ export async function pair(args: string[]): Promise<number> {
     envPath,
     setEnvValues(current, { EDGE_WORKER_URL: workerUrl, EDGE_AGENT_KEY: body.key }),
   );
-  console.log(
-    `Paired as ${body.name}${body.main ? " (your team's main box)" : ""}. Its key is in ${envPath}.`,
-  );
+  console.log(`Paired as ${body.name}. Its key is in ${envPath}.`);
   console.log("Now restart the agent: sudo systemctl restart g3-edge-agent");
   return 0;
 }

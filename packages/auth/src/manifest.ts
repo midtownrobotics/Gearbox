@@ -73,6 +73,40 @@ export type AppPlugin = {
   requires?: string[];
 };
 
+/** What a box must have for a service; boxes without it are flagged when an admin chooses. */
+export type ServiceNeed = "two network ports" | "cups" | "gpio" | "audio";
+
+/** A setting of a service on one box, passed to it as an environment variable. */
+export type AppServiceOption = {
+  key: string;
+  label: string;
+  help?: string;
+  /** The variable the service reads it from (devices/edge-agent/src/core/config.ts). */
+  env: string;
+  /** Empty: the service's own default. */
+  default: string;
+};
+
+/**
+ * Something an app runs on the team's edge boxes (docs/roadmap/edge.md, E.5). Admins choose which
+ * boxes run it, on `page`; the box downloads its bundle and runs it, and the edge worker sends the
+ * app's calls to it. Its id is `<app>:<name>`.
+ */
+export type AppService = {
+  name: string;
+  label: string;
+  /** One sentence: what it does for the team. */
+  summary: string;
+  /** The agent bundle that runs it (devices/edge-agent/src/services/<bundle>.ts). */
+  bundle: string;
+  /** "one": one box at a time; "many": any number, and a call goes to any one that's connected. */
+  boxes: "one" | "many";
+  needs: ServiceNeed[];
+  options: AppServiceOption[];
+  /** The page where admins choose its boxes: a path in the app, or `<app>:<path>`. */
+  page: string;
+};
+
 export type AppManifest = {
   /** The app's name in site.ts: its address (<number>-<app>) and its key everywhere. */
   slug: AppName;
@@ -126,6 +160,8 @@ export type AppManifest = {
   settings: AppSetting[];
   /** Its optional parts, each switched on and off inside the app. */
   plugins: AppPlugin[];
+  /** What it runs on the team's edge boxes, if anything. */
+  services?: AppService[];
 };
 
 export function defineManifest(manifest: AppManifest): AppManifest {

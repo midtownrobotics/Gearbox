@@ -2,14 +2,14 @@
 import { admin, kioskAdmin, student } from "@g3/testing/users";
 import { call, callAs, jsonAs } from "@g3/testing/worker";
 import { beforeAll, describe, expect, it, vi } from "vitest";
-import { pairBox } from "./box";
+import { ALL_SERVICES, pairBox } from "./box";
 
 // Edge: the dashboard uses G3ID (admins change things); the team's edge box uses its own key,
 // from pairing (a code made on the Boxes page, traded at /agent/pair).
 
 let AGENT_KEY = "";
 beforeAll(async () => {
-  AGENT_KEY = (await pairBox(admin)).key;
+  AGENT_KEY = (await pairBox(admin, "Edge box", ALL_SERVICES)).key;
 });
 const agent = (path: string, init: RequestInit = {}) =>
   call(path, {

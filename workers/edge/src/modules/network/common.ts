@@ -18,7 +18,7 @@ export async function getSettings(db: EdgeDb, teamId: string) {
   return made;
 }
 
-/** The time zone the team's main box is set to (UTC until one has said). */
+/** The time zone of the box running Network (UTC until one has said). */
 export async function teamTimeZone(db: EdgeDb, teamId: string) {
   const row = await db
     .select({ timeZone: netSettings.timeZone })

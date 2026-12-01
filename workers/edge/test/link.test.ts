@@ -11,16 +11,16 @@ import {
   encodeFrame,
   sendMessage,
 } from "../src/lib/link-protocol";
-import { pairBox } from "./box";
+import { ALL_SERVICES, pairBox } from "./box";
 
 // The box's link: the agent opens a WebSocket to /agent/connect, and the worker's requests to the
 // box go over it. Here the test plays the agent.
 
-// The site team's main box's key, paired like on the Boxes page.
+// The site team's box, running every service, paired like on the Boxes page.
 let AGENT_KEY = "";
 let BOX = "";
 beforeAll(async () => {
-  const box = await pairBox(admin);
+  const box = await pairBox(admin, "Edge box", ALL_SERVICES);
   AGENT_KEY = box.key;
   BOX = box.boxId;
 });

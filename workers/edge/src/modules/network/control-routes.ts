@@ -13,8 +13,9 @@ import {
   netSettings,
 } from "../../db/schema";
 import { writeAudit } from "../../lib/audit";
-import { mainBox } from "../../lib/box-key";
+import { teamBox } from "../../lib/box-key";
 import { chunk, rowsPerInsert } from "../../lib/d1";
+import { serviceBoxes } from "../../lib/services";
 import { manifest } from "../../manifest";
 import type { AppEnv } from "../../types";
 import { getSettings, teamTimeZone } from "./common";
@@ -83,7 +84,9 @@ export const controlRouter = new Hono<AppEnv>()
     const t = now();
     const [settings, status, blocklists, grants, clients] = await Promise.all([
       getSettings(db, teamId),
-      mainBox(db, teamId),
+      serviceBoxes(db, teamId, "edge:network").then(([b]) =>
+        b ? teamBox(db, teamId, b.boxId) : undefined,
+      ),
       listBlocklists(db, teamId),
       activeGrants(db, teamId, t),
       db.select().from(netClients).where(inTeam(netClients, teamId)).all(),

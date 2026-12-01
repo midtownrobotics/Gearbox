@@ -14,9 +14,8 @@ export type AppEnv = {
     LOCAL_GATEWAY_URL?: string;
   };
   Variables: G3AuthVariables & {
-    /** On a box's own requests (middleware/auth.ts): which box, and whether it's the main one. */
+    /** On a box's own requests (middleware/auth.ts): which box. */
     boxId: string;
-    boxIsMain: boolean;
   };
 };
 

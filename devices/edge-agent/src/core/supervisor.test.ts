@@ -152,3 +152,24 @@ describe("the supervisor", () => {
     expect(await s.status()).toEqual([]);
   });
 });
+
+describe("a service's options", () => {
+  it("reach its process as environment variables, and a change restarts it", async () => {
+    const echo = `
+const server = Bun.serve({
+  unix: process.env.EDGE_SERVICE_SOCKET,
+  fetch: () => new Response(\`\${process.env.EDGE_LAN_IF}|\${process.env.EDGE_AGENT_KEY ?? ""}\`),
+});
+process.on("SIGTERM", () => { server.stop(); process.exit(0); });
+`;
+    const want = publish("eta", "1.0.0", echo);
+    wanted = [{ ...want, env: { EDGE_LAN_IF: "eth1", EDGE_AGENT_KEY: "stolen", PATH: "/x" } }];
+    const s = supervisor();
+    await s.start();
+    // Its option, never the box's key (or anything that isn't EDGE_*).
+    await until(async () => (await answer(s, "eta")) === "eth1|");
+    wanted = [{ ...want, env: { EDGE_LAN_IF: "eth2" } }];
+    await s.refresh();
+    await until(async () => (await answer(s, "eta")) === "eth2|");
+  });
+});

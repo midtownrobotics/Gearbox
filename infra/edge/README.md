@@ -65,7 +65,7 @@ SSH and `sudo` may each ask for the Pi's password. Copying the folder doesn't ch
 
 A box that only runs the agent (not the shop's router) needs none of this: **Add a box** on the Edge app's Boxes page gives one command that installs and pairs it. The rest of this guide is for the shop router box.
 
-On the very first install, `install-agent.sh` creates `/etc/g3-edge/agent.env` and stops. Pair the box: an admin chooses **Pair a box** on the Edge app's Boxes page, which shows a command with a one-time code (`sudo /opt/g3-edge/current/g3-edge-agent pair https://<number>-edge.frcgearbox.com/api ABCD-EFGH`). Run it on the box: it writes the box's own key and the team's Edge address into `agent.env`. Then run the same install command again. The team's first box is its main box, which runs network, printing, part lookup and door sounds; another box connects but runs none of them until it's made the main box. Set the box's time zone to the shop's (`sudo timedatectl set-timezone America/New_York`, or wherever the shop is): the team's days, billing cycles and "until midnight" exceptions are counted in it.
+On the very first install, `install-agent.sh` creates `/etc/g3-edge/agent.env` and stops. Pair the box: an admin chooses **Pair a box** on the Edge app's Boxes page, which shows a command with a one-time code (`sudo /opt/g3-edge/current/g3-edge-agent pair https://<number>-edge.frcgearbox.com/api ABCD-EFGH`). Run it on the box: it writes the box's own key and the team's Edge address into `agent.env`. Then run the same install command again. A new box runs nothing until it's chosen for services on Edge's Services page (for the shop router box: Network, and whichever others it runs). Set the box's time zone to the shop's (`sudo timedatectl set-timezone America/New_York`, or wherever the shop is): the team's days, billing cycles and "until midnight" exceptions are counted in it.
 
 **Check it** (same command on every OS):
 
@@ -73,7 +73,7 @@ On the very first install, `install-agent.sh` creates `/etc/g3-edge/agent.env` a
 ssh g3@192.168.50.1 'systemctl is-active g3-edge-agent && curl -fsS http://127.0.0.1:8700/health && echo && readlink -f /opt/g3-edge/current'
 ```
 
-The health output should show `"link": {"connected": true, ...}`: the box's own connection to the edge worker, which is how printing, part lookups and the live pages reach it. The agent opens it itself (to `EDGE_WORKER_URL`, with `EDGE_AGENT_KEY`) and reconnects whenever it drops, so there's no tunnel or port to set up. `services` lists what the box runs (on the main box: network, print, lookup, drive, switch), each with `running: true`; after 5 minutes, the network service's `details` should show `lastCollectError: null`, `lastSitesError: null` and `presence.lastError: null`. **Details** on the Boxes page shows the same from the app. Each service logs to the agent's journal (`journalctl -u g3-edge-agent`), with its name in brackets.
+The health output should show `"link": {"connected": true, ...}`: the box's own connection to the edge worker, which is how printing, part lookups and the live pages reach it. The agent opens it itself (to `EDGE_WORKER_URL`, with `EDGE_AGENT_KEY`) and reconnects whenever it drops, so there's no tunnel or port to set up. `services` lists what the box runs (the ones chosen for it on Edge's Services page), each with `running: true`; after 5 minutes, the network service's `details` should show `lastCollectError: null`, `lastSitesError: null` and `presence.lastError: null`. **Details** on the Boxes page shows the same from the app. Each service logs to the agent's journal (`journalctl -u g3-edge-agent`), with its name in brackets.
 
 ## Moving an existing box off the tunnel (once)
 
@@ -151,7 +151,7 @@ curl -s http://127.0.0.1:8700/health
 
 - **"The edge box isn't connected"** in the app: check `systemctl status g3-edge-agent`, then `"link"` in the health output. `lastError` says why it's down; the agent keeps retrying (up to once a minute).
 - **`link.lastError` mentions 401, or the agent never connects:** the box was removed or re-paired on the Boxes page (pair it again), or `EDGE_WORKER_URL` is another team's address. A 410 means `EDGE_WORKER_URL` is a retired address.
-- **The box connects, but network data doesn't arrive** (`lastCollectError` mentions HTTP 409): it isn't the team's main box. Make it the main box on the Boxes page.
+- **The box connects, but network data doesn't arrive** (`lastCollectError` mentions HTTP 409): another box runs the team's Network service. Choose this one on Edge's Services page.
 - **Blocking misbehaves:** turn off **Enforce blocklists** and **DNS hardening** in the app. Without the app, `sudo nft delete table inet g3` removes blocking until the agent's next cycle; `sudo systemctl stop g3-edge-agent` keeps it off.
 - **Printer "Stopped":** click **Resume** on the Printers page once it's back; `lpstat -p -d` and `sudo journalctl -u cups -n 50` on the box.
 - **No LAN IP on the Boxes page, no DHCP:** the box has no `lan0`. It names only its own USB adapter `lan0`, by its MAC (`local/etc/netplan/10-router.yaml`); another adapter, even the same model, shows up as `enx…` and isn't used. Plug USB devices in with the box off: plugging one in while it runs can reset the board.

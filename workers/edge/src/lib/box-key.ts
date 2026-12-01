@@ -50,18 +50,9 @@ export const newBoxId = () => toHex(crypto.getRandomValues(new Uint8Array(16)));
 export async function boxForKey(db: EdgeDb, teamId: string, key: string) {
   if (!key) return undefined;
   return db
-    .select({ id: edgeBoxes.id, main: edgeBoxes.main })
+    .select({ id: edgeBoxes.id })
     .from(edgeBoxes)
     .where(inTeam(edgeBoxes, teamId, eq(edgeBoxes.keyHash, await hashKey(key))))
-    .get();
-}
-
-/** The team's main box (runs Edge's built-in features), if it has one. */
-export function mainBox(db: EdgeDb, teamId: string) {
-  return db
-    .select()
-    .from(edgeBoxes)
-    .where(inTeam(edgeBoxes, teamId, eq(edgeBoxes.main, 1)))
     .get();
 }
 

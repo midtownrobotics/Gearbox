@@ -7,6 +7,7 @@ import { cors } from "hono/cors";
 import packageJson from "../package.json";
 import { createEdgeDb } from "./db";
 import { CONNECT_PATH, agentLink } from "./lib/agent-link";
+import { boxRuns } from "./lib/services";
 import { recordAgentContact, requireAgent, requireAgentKey } from "./middleware/auth";
 import { lookupRouter } from "./modules/lookup/routes";
 import { networkAgentRouter, networkRouter, networkScheduled } from "./modules/network";
@@ -14,9 +15,15 @@ import { teamTimeZone } from "./modules/network/common";
 import { printRouter } from "./modules/print/routes";
 import { switchRouter } from "./modules/switch/routes";
 import { boxesRouter } from "./routes/boxes";
-import { hardwareRouter, installRouter, releaseRouter, servicesRouter } from "./routes/install";
+import {
+  agentServicesRouter,
+  hardwareRouter,
+  installRouter,
+  releaseRouter,
+} from "./routes/install";
 import { internalRouter } from "./routes/internal";
 import { pairRouter } from "./routes/pair";
+import { servicesRouter } from "./routes/services";
 import { teamSettingsRouter } from "./routes/team-settings";
 import type { AppEnv } from "./types";
 
@@ -45,11 +52,12 @@ const app = base
       displayName: c.get("userDisplayName"),
       isAdmin: c.get("userIsAdmin"),
       isMentor: c.get("userIsMentor"),
-      /** The main box's time zone (UTC until it has said): pages show its days and times. */
+      /** The Network box's time zone (UTC until it has said): pages show its days and times. */
       timeZone: await teamTimeZone(createEdgeDb(c.env.EDGE_DB), c.get("teamId")),
     }),
   )
   .route("/boxes", boxesRouter)
+  .route("/services", servicesRouter)
   .route("/network", networkRouter)
   .route("/print", printRouter)
   .route("/lookup", lookupRouter)
@@ -61,8 +69,9 @@ const app = base
   .post("/agent/ack", requireAgent, (c) => c.json({ ok: true }))
   // A box's link: it opens this WebSocket and keeps it open; the worker sends its requests
   // to the agent over it (lib/agent-link.ts, one per box).
-  .get("/agent/connect", requireAgentKey, (c) => {
-    recordAgentContact(c, c.get("boxIsMain"));
+  .get("/agent/connect", requireAgentKey, async (c) => {
+    const db = createEdgeDb(c.env.EDGE_DB);
+    recordAgentContact(c, await boxRuns(db, c.get("teamId"), c.get("boxId"), "edge:network"));
     return agentLink(c.env, c.get("boxId")).fetch(
       new Request(`http://agent${CONNECT_PATH}`, c.req.raw),
     );
@@ -74,7 +83,7 @@ const app = base
   // A paired box's update: the latest build for it (its key).
   .route("/agent/release", releaseRouter)
   // A box's supervisor: which services it runs and their bundles, and what hardware it has.
-  .route("/agent/services", servicesRouter)
+  .route("/agent/services", agentServicesRouter)
   .route("/agent/hardware", hardwareRouter)
   .route("/agent/network", networkAgentRouter)
   .route("/internal", internalRouter);

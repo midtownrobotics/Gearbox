@@ -11,7 +11,7 @@ import type { TeamUsers } from "@g3/testing/users";
 import { call, jsonAs } from "@g3/testing/worker";
 import { expect, it } from "vitest";
 import { app } from "../src/index";
-import { boxCall, pairBox } from "./box";
+import { ALL_SERVICES, boxCall, pairBox } from "./box";
 
 // Two teams, each with its own box (and key), the usage and sites its box uploaded, a named
 // client, a blocklist with an exception for that client, and its own settings. Every route, called
@@ -40,7 +40,7 @@ async function seed(team: TeamUsers): Promise<Seeded> {
   const tag = `t${crypto.randomUUID().slice(0, 8)}`;
   const mac = `02:${crypto.randomUUID().slice(0, 2)}:00:00:00:01`;
   const { admin } = team;
-  const { key } = await pairBox(admin);
+  const { key } = await pairBox(admin, "Edge box", ALL_SERVICES);
   const box = (path: string, body: unknown) =>
     boxCall(team.teamId, key, path, { method: "POST", body: JSON.stringify(body) });
 

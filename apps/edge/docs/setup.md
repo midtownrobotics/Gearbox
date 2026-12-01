@@ -2,7 +2,7 @@
 title: Set up Edge
 summary: Add your team's boxes with one command on each. Setting one up as the shop's router is still a hands-on job.
 order: 0
-pages: /boxes, /boxes/add
+pages: /boxes, /boxes/add, /services
 ---
 
 > A setup kit any team can follow isn't ready yet. Today, building a box means following the hand-applied setup in [infra/edge](https://github.com/midtownrobotics/Gearbox/tree/main/infra/edge) and the [design notes](https://github.com/midtownrobotics/Gearbox/blob/main/docs/edge.md). If you'd like to try, ask on [GitHub](https://github.com/midtownrobotics/Gearbox/issues).
@@ -21,7 +21,13 @@ pages: /boxes, /boxes/add
 
 The box needs Linux on a 64-bit ARM or x86 computer (a Raspberry Pi 4 or 5, an Orange Pi 5, a small PC), with internet access. If the agent is already installed, open **The agent is already installed?** under the command for one that only pairs it.
 
-Your team can pair more than one box. The **main box** runs Edge's network, printing, part lookup and door sounds. The first box you pair is the main box; choose another with **Make main box**.
+## Choose what each box runs
+
+A new box runs nothing. On Edge's **Services** page, choose the box for each service: Network, Printing, Part lookup, Shop drive and Door sounds. Most run on one box at a time; part lookup can run on several. Save, and the box starts it within a minute.
+
+- A box that seems to lack what a service needs (a second network port, a printer, a door switch or a speaker) is marked. You can still choose it.
+- Some services have options for each box, such as which network ports Network uses or which speaker plays door sounds. Leave one blank to use the box's own setting.
+- Network runs on the box that's your shop's router.
 
 **Re-pair** gives a box a new key, and its old key stops working once it's paired again. **Remove** stops a box's key right away.
 

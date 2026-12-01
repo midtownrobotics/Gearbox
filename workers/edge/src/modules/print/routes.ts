@@ -2,7 +2,8 @@
 import { requireAdmin, requireAuth } from "@g3/auth";
 import { type Context, Hono } from "hono";
 import { validator } from "hono/validator";
-import { AgentError, agentFetch } from "../../lib/agent";
+import { AgentError } from "../../lib/agent";
+import { serviceFetch } from "../../lib/services";
 import type { AppEnv } from "../../types";
 import {
   type DiscoveredPrinter,
@@ -23,9 +24,9 @@ type Ctx = Context<AppEnv>;
  * is stored here: CUPS on the box holds the printers and the queue, and if the
  * box is unreachable the request fails right away.
  */
-async function relay<T>(c: Ctx, path: string, init?: Parameters<typeof agentFetch>[3]) {
+async function relay<T>(c: Ctx, path: string, init?: Parameters<typeof serviceFetch>[4]) {
   try {
-    const res = await agentFetch(c.env, c.get("teamId"), `/print${path}`, init);
+    const res = await serviceFetch(c.env, c.get("teamId"), "edge:print", `/print${path}`, init);
     const body = (await res.json().catch(() => ({}))) as T & { error?: string };
     if (!res.ok) {
       return {

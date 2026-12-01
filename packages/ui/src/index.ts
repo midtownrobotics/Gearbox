@@ -4,6 +4,7 @@ export { useIsOnline };
 
 export { TeamIcon } from "./components/team-icon";
 export { ChannelPicker, type ChannelOption } from "./components/channel-picker";
+export { EdgeServices } from "./components/edge-services";
 export {
   activePath,
   AppNavBar,

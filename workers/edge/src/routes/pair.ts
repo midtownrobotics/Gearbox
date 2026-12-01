@@ -6,14 +6,14 @@ import { createEdgeDb } from "../db";
 import { edgeBoxes, edgePairingCodes } from "../db/schema";
 import { disconnectBox } from "../lib/agent";
 import { writeAudit } from "../lib/audit";
-import { hashKey, mainBox, newBoxId, newKey, teamBox } from "../lib/box-key";
+import { hashKey, newBoxId, newKey, teamBox } from "../lib/box-key";
 import { INVALID_CODE, usableCode } from "../lib/pairing";
 import type { AppEnv } from "../types";
 
 /**
  * `g3-edge-agent pair` on the box (no key yet): trades an admin's pairing code for the box's key,
  * on the team's own address, so a code only pairs a box with the team that made it. A code works
- * once, within 30 minutes. The team's first box becomes its main box.
+ * once, within 30 minutes. A new box runs nothing until admins choose it for a service.
  */
 export const pairRouter = new Hono<AppEnv>().post("/", async (c) => {
   const teamId = requestTeamId(c);
@@ -43,7 +43,6 @@ export const pairRouter = new Hono<AppEnv>().post("/", async (c) => {
   const key = newKey();
   const keyValues = { keyHash: await hashKey(key), keyHint: key.slice(-4) };
   const by = { pairedBy: code.createdBy, pairedByName: code.createdByName, pairedAt: at };
-  const main = existing ? existing.main : (await mainBox(db, teamId)) ? 0 : 1;
   await db.batch([
     existing
       ? db
@@ -52,7 +51,7 @@ export const pairRouter = new Hono<AppEnv>().post("/", async (c) => {
           .where(inTeam(edgeBoxes, teamId, eq(edgeBoxes.id, existing.id)))
       : db
           .insert(edgeBoxes)
-          .values(withTeam(teamId, { id: boxId, name: code.name, main, ...keyValues, ...by })),
+          .values(withTeam(teamId, { id: boxId, name: code.name, ...keyValues, ...by })),
     writeAudit(
       db,
       teamId,
@@ -71,5 +70,5 @@ export const pairRouter = new Hono<AppEnv>().post("/", async (c) => {
   });
   // A box still on the old key is cut off now, not at its next reconnect.
   if (existing) c.executionCtx.waitUntil(disconnectBox(c.env, boxId).catch(() => undefined));
-  return c.json({ boxId, name: code.name, main: main === 1, key }, 201);
+  return c.json({ boxId, name: code.name, key }, 201);
 });

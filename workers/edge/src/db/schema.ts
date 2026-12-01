@@ -3,7 +3,7 @@ import { integer, primaryKey, sqliteTable, text } from "drizzle-orm/sqlite-core"
 
 // Every table is one team's data (roadmap Phase 3, migration 0005): it has `team_id`, and every
 // query on it goes through inTeam/withTeam from @g3/auth. A team pairs any number of boxes
-// (migration 0006); its main box runs Edge's built-in features.
+// (migration 0006), and chooses which run each service (migration 0008).
 
 /** The team a row belongs to ("frc<number>"). */
 const teamId = () => text("team_id").notNull();
@@ -13,8 +13,6 @@ export const edgeBoxes = sqliteTable("edge_boxes", {
   id: text("id").primaryKey(),
   teamId: teamId(),
   name: text("name").notNull(),
-  /** 1: runs Edge's built-in features (network, printing, part lookup, door sounds). */
-  main: integer("main").notNull().default(0),
   keyHash: text("key_hash").notNull().unique(),
   /** The key's last four characters, to tell keys apart. */
   keyHint: text("key_hint").notNull(),
@@ -36,6 +34,21 @@ export const edgeBoxes = sqliteTable("edge_boxes", {
   hardware: text("hardware"),
   hardwareAt: integer("hardware_at"),
 });
+
+/** Which boxes run which service (`<app>:<name>`), with its options there (JSON). */
+export const edgeServiceBoxes = sqliteTable(
+  "edge_service_boxes",
+  {
+    teamId: teamId(),
+    service: text("service").notNull(),
+    boxId: text("box_id").notNull(),
+    options: text("options").notNull().default("{}"),
+    assignedBy: text("assigned_by").notNull(),
+    assignedByName: text("assigned_by_name").notNull(),
+    assignedAt: integer("assigned_at").notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.teamId, t.service, t.boxId] })],
+);
 
 /**
  * Codes an admin makes to pair a box (or re-pair one: `boxId`); used once, within 30 minutes. Once
@@ -105,7 +118,7 @@ export const netSettings = sqliteTable("net_settings", {
   enforce: integer("enforce").notNull().default(0),
   dnsHardening: integer("dns_hardening").notNull().default(0),
   stateVersion: integer("state_version").notNull().default(1),
-  /** The main box's time zone: the team's days and cycles are counted in it (UTC until known). */
+  /** The Network box's time zone: the team's days and cycles are counted in it (UTC until known). */
   timeZone: text("time_zone"),
 });
 

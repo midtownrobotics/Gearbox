@@ -2,9 +2,8 @@
 import { requireAuth } from "@g3/auth";
 import { Hono } from "hono";
 import { validator } from "hono/validator";
-import { createEdgeDb } from "../../db";
-import { AgentError, agentFetch } from "../../lib/agent";
-import { mainBox } from "../../lib/box-key";
+import { AgentError } from "../../lib/agent";
+import { NoServiceBox, serviceFetch } from "../../lib/services";
 import type { AppEnv } from "../../types";
 import type { ClientHeaders, LookupRequest, PartLookup } from "./types";
 
@@ -25,7 +24,7 @@ const lookupValidator = validator("json", (value, c): LookupRequest => {
 /**
  * Part lookup from the edge box (called by the orders worker). The box fetches
  * the vendor page, so vendors see the shop's connection, not a Workers IP.
- * Nothing is cached here; the orders worker caches results. A team with no main box
+ * Nothing is cached here; the orders worker caches results. A team with no box running part lookup
  * gets `code: "no_box"`, so Orders can say the site needs one rather than that it's offline.
  */
 export const lookupRouter = new Hono<AppEnv>().post(
@@ -33,11 +32,8 @@ export const lookupRouter = new Hono<AppEnv>().post(
   requireAuth,
   lookupValidator,
   async (c) => {
-    if (!(await mainBox(createEdgeDb(c.env.EDGE_DB), c.get("teamId")))) {
-      return c.json({ error: "This team has no edge box.", code: "no_box" }, 503);
-    }
     try {
-      const res = await agentFetch(c.env, c.get("teamId"), "/lookup", {
+      const res = await serviceFetch(c.env, c.get("teamId"), "edge:lookup", "/lookup", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(c.req.valid("json")),
@@ -52,6 +48,10 @@ export const lookupRouter = new Hono<AppEnv>().post(
       }
       return c.json(body as PartLookup);
     } catch (err) {
+      // No box runs part lookup: Orders says the team needs one, not that it's offline.
+      if (err instanceof NoServiceBox) {
+        return c.json({ error: err.message, code: "no_box" as const }, 503);
+      }
       if (err instanceof AgentError) return c.json({ error: err.message }, err.status);
       throw err;
     }

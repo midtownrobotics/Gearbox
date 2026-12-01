@@ -4,18 +4,18 @@ import { type TestUser, newTeamId, teamUsers } from "@g3/testing/users";
 import { callAs, jsonAs } from "@g3/testing/worker";
 import { afterEach, describe, expect, it } from "vitest";
 import { networkScheduled } from "../src/modules/network";
-import { boxCall, pairBox, trade } from "./box";
+import { ALL_SERVICES, boxCall, pairBox, runOn, trade } from "./box";
 
 // Each team has its own boxes (roadmap Phase 3, E.1 and E.2; docs/roadmap/edge.md, E.3): each box
-// is paired with a code and has its own key and link; the team's main box runs Edge's features, and
-// the team's data, settings and days (in the main box's time zone) are its own.
+// is paired with a code and has its own key and link; admins choose which boxes run each service
+// (E.5), and the team's data, settings and days (in its Network box's time zone) are its own.
 
 const database = (env as unknown as { EDGE_DB: D1Database }).EDGE_DB;
 const DAY = 86400;
 
 async function teamWithBox() {
   const team = teamUsers(newTeamId());
-  const box = await pairBox(team.admin);
+  const box = await pairBox(team.admin, "Edge box", ALL_SERVICES);
   return { team, key: box.key, boxId: box.boxId };
 }
 
@@ -46,18 +46,17 @@ describe("pairing", () => {
     expect(await state(newTeamId(), a.key)).toBe(401);
   });
 
-  it("makes the first box the main one; another box runs none of Edge's features", async () => {
+  it("starts a new box with no services; only the Network box sends network data", async () => {
     const a = await teamWithBox();
     const laser = await pairBox(a.team.admin, "Laser");
-    expect(laser.main).toBe(false);
     expect(await state(a.team.teamId, laser.key)).toBe(409);
-    const { boxes } = await jsonAs<{ boxes: { id: string; name: string; main: boolean }[] }>(
+    const { boxes } = await jsonAs<{ boxes: { name: string; services: { id: string }[] }[] }>(
       a.team.admin,
       "/boxes",
     );
-    expect(boxes.map((b) => [b.name, b.main])).toEqual([
-      ["Edge box", true],
-      ["Laser", false],
+    expect(boxes.map((b) => [b.name, b.services.length])).toEqual([
+      ["Edge box", ALL_SERVICES.length],
+      ["Laser", 0],
     ]);
   });
 
@@ -68,7 +67,7 @@ describe("pairing", () => {
     await expect(trade(b.admin.teamId, code)).rejects.toThrow("400");
     // Typed in lower case without its dash still works.
     const box = await trade(a.admin.teamId, code.toLowerCase().replace("-", ""));
-    expect(box).toMatchObject({ name: "Laser", main: true });
+    expect(box).toMatchObject({ name: "Laser" });
     await expect(trade(a.admin.teamId, code)).rejects.toThrow("400");
 
     const late = await makeCode(a.admin);
@@ -83,29 +82,37 @@ describe("pairing", () => {
     const a = await teamWithBox();
     const { code } = await makeCode(a.team.admin, { boxId: a.boxId });
     const again = await trade(a.team.teamId, code);
-    expect(again).toMatchObject({ boxId: a.boxId, name: "Edge box", main: true });
+    expect(again).toMatchObject({ boxId: a.boxId, name: "Edge box" });
     expect(await state(a.team.teamId, a.key)).toBe(401);
     expect(await state(a.team.teamId, again.key)).toBe(200);
   });
 
-  it("lets admins choose the main box, rename and remove boxes", async () => {
+  it("lets admins move a service to another box, rename and remove boxes", async () => {
     const a = await teamWithBox();
     const laser = await pairBox(a.team.admin, "Laser");
-    await jsonAs(a.team.admin, `/boxes/${laser.boxId}`, {
-      method: "PATCH",
-      body: { main: true, name: "Shop box" },
-    });
+    await runOn(a.team.admin, "edge:network", [laser.boxId]);
     expect(await state(a.team.teamId, laser.key)).toBe(200);
     expect(await state(a.team.teamId, a.key)).toBe(409);
-    const { boxes } = await jsonAs<{ boxes: { name: string; main: boolean }[] }>(
+    await jsonAs(a.team.admin, `/boxes/${laser.boxId}`, {
+      method: "PATCH",
+      body: { name: "Shop box" },
+    });
+    const { boxes } = await jsonAs<{ boxes: { name: string; services: { id: string }[] }[] }>(
       a.team.admin,
       "/boxes",
     );
-    expect(boxes.filter((b) => b.main).map((b) => b.name)).toEqual(["Shop box"]);
+    const runsNetwork = (b: { services: { id: string }[] }) =>
+      b.services.some((s) => s.id === "edge:network");
+    expect(boxes.filter(runsNetwork).map((b) => b.name)).toEqual(["Shop box"]);
 
-    await jsonAs(a.team.admin, `/boxes/${a.boxId}`, { method: "DELETE" });
-    expect(await state(a.team.teamId, a.key)).toBe(401);
-    expect(await state(a.team.teamId, laser.key)).toBe(200);
+    // Removing a box stops its key and its services.
+    await jsonAs(a.team.admin, `/boxes/${laser.boxId}`, { method: "DELETE" });
+    expect(await state(a.team.teamId, laser.key)).toBe(401);
+    const left = await jsonAs<{ services: { id: string; assigned: unknown[] }[] }>(
+      a.team.admin,
+      "/services?app=edge",
+    );
+    expect(left.services.find((s) => s.id === "edge:network")?.assigned).toEqual([]);
   });
 
   it("is for admins only, never from a kiosk", async () => {

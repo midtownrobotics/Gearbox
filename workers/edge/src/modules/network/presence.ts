@@ -3,8 +3,9 @@ import { withTeam } from "@g3/auth";
 import { sql } from "drizzle-orm";
 import type { EdgeDb } from "../../db";
 import { netClients } from "../../db/schema";
-import { AGENT_TOO_OLD, AgentError, agentFetch } from "../../lib/agent";
+import { AGENT_TOO_OLD, AgentError } from "../../lib/agent";
 import { chunk, rowsPerInsert } from "../../lib/d1";
+import { serviceFetch } from "../../lib/services";
 import type { AppEnv } from "../../types";
 import type { PresenceResponse } from "./presence-types";
 
@@ -28,7 +29,7 @@ export async function livePresence(
 ): Promise<LivePresence> {
   let body: PresenceResponse;
   try {
-    const res = await agentFetch(env, teamId, "/network/presence", {
+    const res = await serviceFetch(env, teamId, "edge:network", "/network/presence", {
       timeoutMs: PRESENCE_TIMEOUT_MS,
     });
     if (res.status === 404) {

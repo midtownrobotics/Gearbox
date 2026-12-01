@@ -19,14 +19,30 @@ export function boxCall(teamId: string, key: string, path: string, init: Request
  * Pairs a new box for the admin's team, as the Boxes page and `g3-edge-agent pair` do: a pairing
  * code, traded on the team's address for the box's key.
  */
-export async function pairBox(admin: TestUser, name = "Edge box") {
+export async function pairBox(admin: TestUser, name = "Edge box", services: string[] = []) {
   const { code } = await jsonAs<{ code: string }>(
     admin,
     "/boxes/pairing-codes",
     { method: "POST", body: { name } },
     201,
   );
-  return trade(admin.teamId, code);
+  const box = await trade(admin.teamId, code);
+  for (const service of services) await runOn(admin, service, [box.boxId]);
+  return box;
+}
+
+/** Every service Edge has: a box like a team's one box before services. */
+export const ALL_SERVICES = [
+  "edge:network",
+  "edge:print",
+  "edge:lookup",
+  "edge:drive",
+  "edge:switch",
+];
+
+/** Chooses the boxes that run a service, like the Services page. */
+export function runOn(admin: TestUser, service: string, boxIds: string[]) {
+  return jsonAs(admin, `/services/${service}`, { method: "PUT", body: { boxIds, options: {} } });
 }
 
 /** Trades a pairing code for a box's key, like `g3-edge-agent pair`. */

@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import { inTeam } from "@g3/auth";
 import { gt, isNull, sql } from "drizzle-orm";
-import type { EdgeDb } from "../../db";
+import { type EdgeDb, createEdgeDb } from "../../db";
 import { netBlocklistDomains, netBlocklists, netGrants, netSettings } from "../../db/schema";
-import { agentFetch } from "../../lib/agent";
+import { pokeBoxes, serviceBoxes } from "../../lib/services";
 import { localMidnight, localParts } from "../../lib/time";
 import type { AppEnv } from "../../types";
 import { getSettings } from "./common";
@@ -139,15 +139,14 @@ export async function desiredState(db: EdgeDb, teamId: string) {
 export type DesiredState = Awaited<ReturnType<typeof desiredState>>;
 
 /**
- * Tells the agent to fetch and apply the desired state now. Best-effort: if
- * the box isn't connected, it catches up on its next usage push (within 5
- * minutes of reconnecting), since every agent response carries the version.
+ * Tells the box running Network to fetch and apply the desired state now. Best-effort: if the box
+ * isn't connected, it catches up on its next usage push (within 5 minutes of reconnecting), since
+ * every answer to it carries the version.
  */
 export async function pokeAgent(env: AppEnv["Bindings"], teamId: string) {
-  try {
-    const res = await agentFetch(env, teamId, "/sync", { method: "POST", timeoutMs: 5000 });
-    if (!res.ok) console.warn("[Agent] sync poke returned", res.status);
-  } catch (err) {
-    console.warn("[Agent] sync poke failed", err instanceof Error ? err.message : err);
-  }
+  const boxes = await serviceBoxes(createEdgeDb(env.EDGE_DB), teamId, "edge:network");
+  await pokeBoxes(
+    env,
+    boxes.map((b) => b.boxId),
+  );
 }

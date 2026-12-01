@@ -4,7 +4,7 @@ import { eq } from "drizzle-orm";
 import { Hono } from "hono";
 import { validator } from "hono/validator";
 import { createEdgeDb } from "../db";
-import { edgeBoxes, edgePairingCodes } from "../db/schema";
+import { edgeBoxes, edgePairingCodes, edgeServiceBoxes } from "../db/schema";
 import {
   AGENT_TOO_OLD,
   AgentError,
@@ -14,10 +14,10 @@ import {
   probeLink,
 } from "../lib/agent";
 import { writeAudit } from "../lib/audit";
-import { mainBox, newPairingCode, normalizeCode, sha256, teamBox, teamBoxes } from "../lib/box-key";
+import { newPairingCode, normalizeCode, sha256, teamBox, teamBoxes } from "../lib/box-key";
 import { latestRelease } from "../lib/releases";
+import { SERVICES } from "../lib/services";
 import { getSettings } from "../modules/network/common";
-import { pokeAgent } from "../modules/network/control";
 import type { InterfacesResponse } from "../modules/network/interface-types";
 import type { AppEnv } from "../types";
 
@@ -91,48 +91,47 @@ const pairingValidator = validator("json", (v, c) => {
   return { name } as PairingInput;
 });
 
-/** A new name, or `main: true` to make it the team's main box. */
-type ChangeInput = { name?: string; main?: true };
+/** A box's new name. */
+type ChangeInput = { name: string };
 const changeValidator = validator("json", (v, c) => {
-  const out: ChangeInput = {};
-  if (v?.name !== undefined) {
-    const name = boxName(v.name);
-    if (!name) return c.json({ error: `A name is 1 to ${MAX_NAME} characters.` }, 400);
-    out.name = name;
-  }
-  if (v?.main !== undefined) {
-    if (v.main !== true) return c.json({ error: "A box can only be made the main box." }, 400);
-    out.main = true;
-  }
-  if (!out.name && !out.main) return c.json({ error: "Nothing to change." }, 400);
-  return out;
+  const name = boxName(v?.name);
+  if (!name) return c.json({ error: `A name is 1 to ${MAX_NAME} characters.` }, 400);
+  return { name } as ChangeInput;
 });
 
 /**
- * The team's boxes (admins only, never from a kiosk): list them, make pairing codes, rename,
- * choose the main box, remove one, and check one live over its link. The main box runs Edge's
- * built-in features until apps run their own services (docs/roadmap/edge.md, E.5).
+ * The team's boxes (admins only, never from a kiosk): list them with the services each runs, make
+ * pairing codes, rename, remove one, and check one live over its link. Which boxes run a service is
+ * chosen on the service's own page (routes/services.ts).
  */
 export const boxesRouter = new Hono<AppEnv>()
   .get("/", requireAdmin, async (c) => {
     const db = createEdgeDb(c.env.EDGE_DB);
     const teamId = c.get("teamId");
-    const [boxes, settings, release] = await Promise.all([
+    const [boxes, settings, release, assigned] = await Promise.all([
       teamBoxes(db, teamId),
       getSettings(db, teamId),
       latestRelease(c.env.RELEASES),
+      db
+        .select({ service: edgeServiceBoxes.service, boxId: edgeServiceBoxes.boxId })
+        .from(edgeServiceBoxes)
+        .where(inTeam(edgeServiceBoxes, teamId))
+        .all(),
     ]);
     const links = await Promise.all(boxes.map((b) => linkStatus(c.env, b.id).catch(() => null)));
     return c.json({
       now: now(),
-      /** Latest network settings version; the main box is up to date when it has applied it. */
+      /** Latest network settings version; the Network box is up to date when it has applied it. */
       stateVersion: settings.stateVersion,
       /** The newest agent a box can update to (null until one is published). */
       latestVersion: release?.version ?? null,
       boxes: boxes.map((b, i) => ({
         id: b.id,
         name: b.name,
-        main: b.main === 1,
+        /** The services it runs, by id (`edge:network`), with their labels. */
+        services: assigned
+          .filter((a) => a.boxId === b.id)
+          .map((a) => ({ id: a.service, label: SERVICES.get(a.service)?.label ?? a.service })),
         keyHint: b.keyHint,
         pairedByName: b.pairedByName,
         pairedAt: b.pairedAt,
@@ -212,47 +211,15 @@ export const boxesRouter = new Hono<AppEnv>()
     const teamId = c.get("teamId");
     const box = await teamBox(db, teamId, c.req.param("id"));
     if (!box) return c.json({ error: "Box not found." }, 404);
-    const { name, main } = c.req.valid("json");
+    const { name } = c.req.valid("json");
     const user = { id: c.get("userId"), displayName: c.get("userDisplayName") };
-    const becomesMain = main && box.main !== 1;
-    if (!name && !becomesMain) return c.json({ ok: true });
-    const change = db
-      .update(edgeBoxes)
-      .set({ ...(name ? { name } : {}), ...(becomesMain ? { main: 1 } : {}) })
-      .where(inTeam(edgeBoxes, teamId, eq(edgeBoxes.id, box.id)));
-    const audit = writeAudit(db, teamId, user, becomesMain ? "box.main" : "box.rename", {
-      box: box.name,
-      ...(name ? { name } : {}),
-    });
-    const oldMain = becomesMain ? await mainBox(db, teamId) : undefined;
-    if (becomesMain) {
-      // One main box per team: the old one first (a unique index allows only one).
-      const unsetMain = db
+    await db.batch([
+      db
         .update(edgeBoxes)
-        .set({ main: 0 })
-        .where(inTeam(edgeBoxes, teamId, eq(edgeBoxes.main, 1)));
-      await db.batch([unsetMain, change, audit]);
-    } else {
-      await db.batch([change, audit]);
-    }
-    if (becomesMain) {
-      await logTeamChange(c.env, teamId, {
-        userId: user.id,
-        app: "edge",
-        what: `${name ?? box.name} is now the main edge box`,
-        changed: ["Main box"],
-      });
-      // The services move now, not at the boxes' next check: the old main box stops them, and the
-      // new one starts them and takes the network settings.
-      if (oldMain) {
-        c.executionCtx.waitUntil(
-          boxFetch(c.env, oldMain.id, "/sync", { method: "POST", timeoutMs: 5000 }).catch(
-            () => undefined,
-          ),
-        );
-      }
-      c.executionCtx.waitUntil(pokeAgent(c.env, teamId));
-    }
+        .set({ name })
+        .where(inTeam(edgeBoxes, teamId, eq(edgeBoxes.id, box.id))),
+      writeAudit(db, teamId, user, "box.rename", { box: box.name, name }),
+    ]);
     return c.json({ ok: true });
   })
   .delete("/:id", requireAdmin, async (c) => {
@@ -263,6 +230,10 @@ export const boxesRouter = new Hono<AppEnv>()
     const user = { id: c.get("userId"), displayName: c.get("userDisplayName") };
     await db.batch([
       db.delete(edgeBoxes).where(inTeam(edgeBoxes, teamId, eq(edgeBoxes.id, box.id))),
+      // The services it ran stop with it (a service on one box has none until another is chosen).
+      db
+        .delete(edgeServiceBoxes)
+        .where(inTeam(edgeServiceBoxes, teamId, eq(edgeServiceBoxes.boxId, box.id))),
       // Its unused re-pairing codes would otherwise bring it back.
       db
         .delete(edgePairingCodes)
