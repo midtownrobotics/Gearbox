@@ -43,7 +43,7 @@ The box needs Linux on a 64-bit ARM or x86 computer (a Raspberry Pi 4 or 5, an O
 A new box runs nothing. Choose what it runs in either place:
 
 - **On the box's page** (**Open** on Boxes): under **Services**, switch on each one it should run, with its options. Only the services of apps your team has on are listed.
-- **On each app's own page**, for all its boxes at once: Network (the network, the shop drive, door sounds) on Network's Admin page, printing on Shop's Printers page, part lookup on Orders' Admin page.
+- **On each app's own page**, for all its boxes at once: Network (the network, the shop drive, door sounds) on Network's Admin page, printing on Shop's Printers page, part lookup on Orders' Admin page. **Open in** (the app's name) beside a service on a box's page goes there.
 
 The box starts or stops it within a minute. A service that runs on one box at a time (Network) asks before moving it from the box it's on.
 

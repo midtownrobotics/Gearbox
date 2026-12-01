@@ -138,6 +138,10 @@ export const servicesRouter = new Hono<AppEnv>()
         id: s.id,
         label: s.label,
         summary: s.summary,
+        /** The app it belongs to, and its page there that sets it up (`<app>:<path>` for another's). */
+        app: s.app,
+        appName: s.appName,
+        page: s.page,
         boxes: s.boxes,
         needs: s.needs,
         options: s.options.map(({ key, label, help, default: fallback }) => ({

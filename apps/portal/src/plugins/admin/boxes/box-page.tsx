@@ -1,3 +1,4 @@
+import { type AppName, appUrl } from "@g3/site-config";
 // SPDX-License-Identifier: AGPL-3.0-only
 import {
   Badge,
@@ -14,6 +15,7 @@ import {
   Switch,
   TextField,
   appOn,
+  buttonClass,
   tones,
 } from "@g3/ui";
 import { type FormEvent, useState } from "react";
@@ -183,6 +185,14 @@ async function loadServices() {
 type Listing = Awaited<ReturnType<typeof loadServices>>;
 type Service = Listing["services"][number];
 
+/** The service's own setup page in its app (`page` is a path there, or `<app>:<path>`). */
+function servicePageUrl(service: Service) {
+  const [app, path] = service.page.includes(":")
+    ? (service.page.split(/:(.*)/s, 2) as [string, string])
+    : [service.app, service.page];
+  return `${appUrl(app as AppName)}${path}`;
+}
+
 /** Every service the team's apps have, with a switch to run it on this box and its options. */
 function BoxServices({ box, onChanged }: { box: Box; onChanged: () => void }) {
   const { data, error, reload } = useLoad(loadServices, [box.id]);
@@ -256,7 +266,7 @@ function ServiceRow({
   const label = `Run ${service.label} on ${box.name}`;
   return (
     <li className="py-4 first:pt-0 last:pb-0 space-y-3">
-      <div className="flex items-start gap-3">
+      <div className="flex flex-wrap items-start gap-3">
         <Switch
           checked={Boolean(mine)}
           disabled={busy}
@@ -266,7 +276,7 @@ function ServiceRow({
             else void save(on);
           }}
         />
-        <div className="min-w-0 flex-1">
+        <div className="min-w-0 flex-1 basis-56">
           <p className="flex flex-wrap items-center gap-2 font-medium text-secondary-900">
             {service.label}
             {missing && missing.length > 0 && (
@@ -284,6 +294,13 @@ function ServiceRow({
             </p>
           )}
         </div>
+        <a
+          href={servicePageUrl(service)}
+          className={`${buttonClass("secondary", "sm")} shrink-0`}
+          title={`Set up ${service.label} in ${service.appName}`}
+        >
+          Open in {service.appName}
+        </a>
       </div>
       {moving && movesFrom && (
         <div className="ml-14 flex flex-wrap items-center gap-2 text-sm text-secondary-700">
