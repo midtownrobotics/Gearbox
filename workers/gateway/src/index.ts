@@ -620,7 +620,11 @@ export default {
       }
     }
 
-    // Local dev: pages come from the app's Vite dev server (workers only serve them in production).
+    // Local dev: pages come from the app's Vite dev server (workers only serve them in production),
+    // which serves an app only under its path with a slash (/orders/): /orders goes there.
+    if (local && !isApi && target.prefix && routed.pathname === target.prefix) {
+      return Response.redirect(`${routed.origin}${target.prefix}/${routed.search}`, 302);
+    }
     if (local && !isApi) return devPage(request, routed, target.app);
 
     if (path === "/api/internal" || path.startsWith("/api/internal/")) {

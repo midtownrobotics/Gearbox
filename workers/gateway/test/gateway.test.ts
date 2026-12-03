@@ -421,6 +421,12 @@ describe("local dev (gearbox.localhost on the gateway's dev port)", () => {
     expect(await body(await dev("localhost", "/"))).toMatchObject({ port: "5185" });
   });
 
+  it("sends an app's path without its slash to the one with it, which Vite serves", async () => {
+    const res = await dev("4242.gearbox.localhost", "/orders?x=1", { redirect: "manual" });
+    expect(res.status).toBe(302);
+    expect(res.headers.get("Location")).toBe("http://4242.gearbox.localhost:8796/orders/?x=1");
+  });
+
   it("sends /<app>/api to the app's worker, for the team the address names", async () => {
     expect(await body(await dev("4242.gearbox.localhost", "/orders/api/requests"))).toMatchObject({
       app: "ORDERS",
