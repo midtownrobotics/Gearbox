@@ -6,6 +6,7 @@ import { manifest as attendance } from "@g3/worker-attendance/manifest";
 import { manifest as edge } from "@g3/worker-edge/manifest";
 import { manifest as id } from "@g3/worker-g3id/manifest";
 import { manifest as inventory } from "@g3/worker-inventory/manifest";
+import { manifest as network } from "@g3/worker-network/manifest";
 import { manifest as orders } from "@g3/worker-orders/manifest";
 import { manifest as pit } from "@g3/worker-pit/manifest";
 import { manifest as portal } from "@g3/worker-portal/manifest";
@@ -30,6 +31,7 @@ export const MANIFESTS: Record<AppName, AppManifest> = {
   attendance,
   inventory,
   schedule,
+  network,
 };
 
 /** Each app's service binding here, for its seed and delete hooks. */
@@ -37,6 +39,7 @@ export const BINDINGS: Partial<Record<AppName, keyof AppEnv["Bindings"]>> = {
   attendance: "ATTENDANCE",
   edge: "EDGE",
   inventory: "INVENTORY",
+  network: "NETWORK",
   orders: "ORDERS",
   pit: "PIT",
   schedule: "SCHEDULE",

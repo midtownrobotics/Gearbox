@@ -150,6 +150,8 @@ async function library(env: AppEnv["Bindings"], teamId: string) {
         keepsDataWhenOff: !app.hooks.delete,
         /** Its data can be downloaded (its export hook). */
         exportable: app.hooks.export,
+        /** Switched on the Integrations page, not Manage Apps (Edge). */
+        onIntegrations: app.switchedOn === "integrations",
       };
     });
 }
@@ -413,7 +415,7 @@ export const teamRouter = new Hono<AppEnv>()
       app: slug,
       details: enabled ? { restored, seeded } : { deleteAfter: values.deleteAfter },
     });
-    const apps = `${teamAppUrlVia(c.env.LOCAL_GATEWAY_URL, teamId, "portal")}/admin`;
+    const apps = `${teamAppUrlVia(c.env.LOCAL_GATEWAY_URL, teamId, "portal")}/admin/apps`;
     const who = c.get("userDisplayName");
     await tellAdmins(
       c.env,

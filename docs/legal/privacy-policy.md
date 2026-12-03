@@ -1,6 +1,6 @@
 # Gearbox Privacy Policy
 
-Last updated: 20 November 2026.
+Last updated: 1 December 2026.
 
 ## In short
 
@@ -36,7 +36,8 @@ We collect only what the apps need to work.
 | Skill Tree | Each member's progress on skills and who signed it off | Members and mentors |
 | Schedule | Each event's days and periods, which members are attending, each one's role for every 15 minutes, who may edit schedules, and which chat reminders (Slack or Discord) were sent; each member's own list of friends, which only that member can see | Mentors and the students they trust; each member, for their friends |
 | Scouting | Match and pit observations, notes on other teams, robot photos, schedules; when engagement is enabled, point balances and awards, match picks and their results | Members and optional scouting activities |
-| Edge (only for a team that runs its own Edge box) | The devices on the team's shop network: each one's hardware (MAC) address, the name it gives itself, a name an admin gives it, its last internet address on that network, and when it was first and last seen; how much data each device used; the sites each device used and how much data each took; the team's blocked sites and the exceptions admins grant a device, with who granted each and why; and a log of what admins changed | The team's Edge box and its admins |
+| Edge (only for a team that switches on edge boxes) | Each of the team's boxes: its name, the hardware it reports (its board, system, network ports and devices plugged in), its agent's version, when it was last heard from and the internet address it connects from; which services run on it; and a log of what admins changed | The team's boxes and its admins |
+| Network (only for a team whose shop network runs through its own edge box) | The devices on the team's shop network: each one's hardware (MAC) address, the name it gives itself, a name an admin gives it, its last internet address on that network, and when it was first and last seen; how much data each device used; only while the team's admins have **Record sites** switched on (it's off unless they do), the sites each device used and how much data each took; the team's blocked sites and the exceptions admins grant a device, with who granted each and why; and a log of what admins changed | The team's edge box and its admins |
 | Uploaded files | Whatever your team uploads | Members |
 | Technical logs | Internet address, browser type, the page requested and the time | Recorded automatically by our hosting provider |
 | Problem reports | What you write when you report a problem or an idea from an app's menu, the page's address (without anything after `?`), the app and Gearbox versions, your browser, your team, that you sent it, your reporter ID (a random ID given to you with your first report) and, if you choose to add it, your name | You, when you send one |
@@ -80,7 +81,7 @@ Some things are public by design: your team's name, number and branding on its s
 
 Problem reports are public too. Each one is posted as an issue on Gearbox's public GitHub repository, with the page's address, the app and Gearbox versions, your browser, your team's number and your reporter ID. Your name isn't posted unless you choose to put it on the report, but anything you write in the report is. Your reporter ID is the same on each of your reports, so they can be seen to come from one person, but it doesn't say who you are. The report form shows you your reporter ID. Your team's admins can see each member's reporter ID. Our operators can block a reporter ID used for spam or misuse without learning whose it is; a blocked reporter can't send reports, and your team's admins are told it's you and the operator's reason. Gearbox keeps who sent each report, to message you when it's fixed or closed.
 
-On a team that runs Edge, the sites each device used are shown only to the team's admins.
+On a team that uses Network and records sites, the sites each device used are shown only to the team's admins. Switching **Record sites** off deletes them.
 
 New drawings on Scouting's built-in field and autonomous routes are saved as coordinates, stroke colors and a field version, instead of a separate flattened image for each drawing. Uploaded photos, custom backgrounds and older images keep their image format. These coordinate files follow the same storage caps and retention as other uploaded files.
 
@@ -129,8 +130,8 @@ Where the law of your team's country requires a legal basis for that transfer, t
 | Data of an app your team switches off | 90 days, in case your team switches it back on, then deleted |
 | Records that name a removed member, such as past orders | Kept by the team, with the member's name replaced by a placeholder |
 | Operator access log | 12 months |
-| Edge: data used by each device | In 5-minute detail for 14 days, then as hourly totals kept as team data |
-| Edge: sites each device used | Hourly for 30 days, then daily totals for one year |
+| Network: data used by each device | In 5-minute detail for 14 days, then as hourly totals kept as team data |
+| Network: sites each device used | Only while the team records sites: hourly for 30 days, then daily totals for one year. All of them are deleted when the team stops recording sites |
 | Who sent a problem report, and your reporter ID | Kept as team data, and deleted with the team. The public GitHub issue stays: ask us to remove one |
 | Daily visit totals for our public page | Kept; they are totals and identify no one |
 | Incomplete match-log uploads | Expire after 30 minutes; cleaned up when another upload starts or by the storage provider's incomplete-upload cleanup |

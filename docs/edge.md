@@ -1,5 +1,7 @@
 # G3 Edge — Project Brief
 
+> **Being replaced.** This brief describes one box per team with every feature built into the agent. The plan now is blank boxes running services that belong to apps, with the network features moving to a Network app: see `docs/roadmap/edge.md`. This brief stays as the record of how today's box works until those steps land.
+
 Brief for building the software around the team's on-site Linux box ("the edge box"). The first feature is network usage tracking and control. The box will also host other shop-side services later (e.g. printing over WAN), so everything is named and structured as a general-purpose edge platform with feature modules, not as a "network router" project.
 
 Build incrementally. Phase 1 first; don't scaffold later phases until asked. Follow the monorepo's existing conventions (pnpm workspaces, TypeScript, Hono with RPC, Drizzle, Cloudflare Workers/Pages/D1/KV/R2, kebab-case files, PascalCase components/types, `@g3/*` package names). If anything here conflicts with an existing convention in the repo, follow the repo and flag it.

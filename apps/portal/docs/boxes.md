@@ -1,0 +1,69 @@
+---
+title: Edge boxes
+summary: Small computers in your shop that apps run on. Add them with one command each, and keep them up to date.
+order: 6.5
+pages: /admin/boxes /admin/boxes/add /admin/boxes/:id
+access: admin
+---
+
+Building a box as your shop's router still means following the hand-applied setup in [infra/edge](https://github.com/midtownrobotics/Gearbox/tree/main/infra/edge).
+
+An **edge box** is a small computer in your shop that apps run things on: Network (the shop network's data use and blocking, a shared drive, door sounds), Shop's printing and Orders' part lookup. Most teams don't have one, and every app works without it.
+
+Switch edge boxes on on **Integrations**; then **Boxes** is in Admin. Only admins see it.
+
+## What a box needs
+
+- A small Linux computer (a Raspberry Pi 4 or 5, an Orange Pi 5, a small PC) with internet access.
+- What the services you'll run on it need (below).
+
+## What each service needs
+
+| Service | App | What the box needs |
+| --- | --- | --- |
+| Network | Network | Two wired network ports: one to the internet (a router or a cellular hotspot), one to the shop's network. The box is the shop's router, set up by hand (`infra/edge`). One box per team |
+| Shop drive | Network | Space for the files (the shop's router box gives it 10 GB). Anyone on the shop network can reach it, so only use it for files that are fine for anyone there to see |
+| Door sounds | Network | A door switch wired to a GPIO pin, and a speaker on the box's audio output. The input and the speaker are options |
+| Printing | Shop | A printer it can reach, with CUPS installed (`sudo apt install cups`). It can run on several boxes: a box near each printer |
+| Part lookup | Orders | Only internet access. It can run on several boxes |
+
+A box's own page (**Open** on Boxes) shows what it has, and a service it seems to lack something for is marked.
+
+## Add a box
+
+1. On [Integrations](/portal/integrations), switch **Edge boxes** on.
+2. On **Boxes**, choose **Add a box** and give it a name.
+3. Copy the command it shows and run it on the box. It installs the agent, pairs the box and starts it. Its code works once, for 30 minutes.
+4. The page says when the box has connected.
+
+The box needs Linux on a 64-bit ARM or x86 computer (a Raspberry Pi 4 or 5, an Orange Pi 5, a small PC), with internet access. If the agent is already installed, open **The agent is already installed?** under the command for one that only pairs it.
+
+## Choose what each box runs
+
+A new box runs nothing. Choose what it runs in either place:
+
+- **On the box's page** (**Open** on Boxes): under **Services**, switch on each one it should run, with its options. Only the services of apps your team has on are listed.
+- **On each app's own page**, for all its boxes at once: Network (the network, the shop drive, door sounds) on Network's Admin page, printing on Shop's Printers page, part lookup on Orders' Admin page. **Open in** (the app's name) beside a service on a box's page goes there.
+
+The box starts or stops it within a minute. A service that runs on one box at a time (Network) asks before moving it from the box it's on.
+
+- A box that seems to lack what a service needs (a second network port, a printer, a door switch or a speaker) is marked. You can still choose it.
+- Some services have options for each box, such as which network ports Network uses or which speaker plays door sounds. Leave one blank to use the box's own setting.
+- Network runs on the box that's your shop's router.
+
+On a box's page, **Re-pair** gives it a new key, and its old key stops working once it's paired again. **Remove** stops a box's key right away.
+
+## Keep boxes up to date
+
+When a newer agent is out, a box on **Boxes** shows **Update available**. Choose **Update** on it, or **Update all**. The box downloads the new version, restarts on it and shows its new version in a minute or two. If the new version doesn't start, the box goes back to the one it had.
+
+The agent itself updates with these buttons. The features it runs (network, printing, part lookup, the drive, door sounds) update on their own when a new version is out, and go back to the one before if the new one keeps failing. A box's page shows what it's running and what hardware it has.
+
+A box has to be connected to update. A box set up before updates existed says so: run its install command once more (**Re-pair**, then the command it shows), and it updates from **Boxes** after that.
+
+## Then
+
+- [ ] In Shop, choose the boxes that print and add the shop's printer (Admin, then Printing)
+- [ ] In Orders, choose the boxes that look up parts (Admin)
+- [ ] If a box is your shop's router, switch Network on and choose it on Network's Admin page (Network, later in these docs)
+- [ ] Try a part lookup by pasting an Amazon, McMaster-Carr or DigiKey link into Orders' New Request

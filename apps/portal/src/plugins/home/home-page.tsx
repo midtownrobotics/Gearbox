@@ -27,8 +27,8 @@ import { useEffect, useState } from "react";
 import type { IconType } from "react-icons";
 import { FaDiscord, FaGithub, FaGlobe, FaInstagram, FaSlack } from "react-icons/fa";
 import attendanceIcon from "../../assets/app-icons/attendance.svg";
-import edgeIcon from "../../assets/app-icons/edge.svg";
 import inventoryIcon from "../../assets/app-icons/inventory.svg";
+import networkIcon from "../../assets/app-icons/network.svg";
 import ordersIcon from "../../assets/app-icons/orders.svg";
 import pitIcon from "../../assets/app-icons/pit.svg";
 import scheduleIcon from "../../assets/app-icons/schedule.svg";
@@ -103,10 +103,10 @@ const APPS: App[] = [
     tile: attendanceIcon,
   },
   {
-    key: "edge",
-    label: "Edge",
-    href: appUrl("edge"),
-    tile: edgeIcon,
+    key: "network",
+    label: "Network",
+    href: appUrl("network"),
+    tile: networkIcon,
   },
   {
     label: "Public Site",
@@ -292,7 +292,7 @@ export function HomePage() {
           {me?.isAdmin && teamApps !== "all" && (teamApps?.size ?? 0) <= 2 && (
             <p className="mt-4 rounded-lg border border-line bg-surface p-4 text-secondary-700">
               Your team has no apps switched on yet.{" "}
-              <a href="/admin" className="font-semibold text-primary-600 hover:underline">
+              <a href="/admin/apps" className="font-semibold text-primary-600 hover:underline">
                 Choose your apps
               </a>
             </p>

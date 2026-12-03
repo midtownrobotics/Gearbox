@@ -33,4 +33,4 @@ Admins see every report on Shop's Admin page.
 
 ## Printing drawings
 
-If your team has an Edge box with a printer, a part's drawing has a Print button. Without one, download the drawing and print it yourself.
+If your team has an Edge box with a printer, a part's drawing has a Print button (Printing, later in Shop's docs, sets it up). Without one, download the drawing and print it yourself.

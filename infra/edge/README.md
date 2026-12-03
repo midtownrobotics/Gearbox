@@ -39,6 +39,8 @@ The build cross-compiles a Linux ARM64 binary (about 80 MB) on any of these, so 
 
 ## Install or upgrade the agent
 
+Once a box has the updater (`g3-edge-update.path`, installed by `install-agent.sh` and by the Boxes page's one-command install), upgrade it from the browser instead: **Update** on the Boxes page (your team home's Admin). The steps below are for the first install, and for changes to the files in this folder.
+
 Run from the repo root while on the shop LAN. Use the version in `devices/edge-agent/package.json` as `<version>`; reusing a label replaces that version's binary, so add a suffix such as `-<short-commit>` if you want to keep the old one for rollback.
 
 **Ubuntu / macOS:**
@@ -61,7 +63,9 @@ ssh -t g3@192.168.50.1 'cd ~/edge-infra && sudo ./install-agent.sh ./g3-edge-age
 
 SSH and `sudo` may each ask for the Pi's password. Copying the folder doesn't change the box's network config; only the steps under "Changing the network config" do.
 
-On the very first install, `install-agent.sh` creates `/etc/g3-edge/agent.env` and stops. Put the team's box key in `EDGE_AGENT_KEY` (`sudo nano /etc/g3-edge/agent.env`; an admin makes it on the Edge app's Edge Box page, where it's shown once) and `EDGE_WORKER_URL` on the team's own Edge address (`https://<number>-edge.frcgearbox.com/api`), and run the same install command again. Set the box's time zone to the shop's (`sudo timedatectl set-timezone America/New_York`, or wherever the shop is): the team's days, billing cycles and "until midnight" exceptions are counted in it.
+A box that only runs the agent (not the shop's router) needs none of this: **Add a box** on the Boxes page (your team home's Admin, once Edge boxes are on in Integrations) gives one command that installs and pairs it. The rest of this guide is for the shop router box.
+
+On the very first install, `install-agent.sh` creates `/etc/g3-edge/agent.env` and stops. Pair the box: an admin chooses **Add a box** on the Boxes page (the team home's Admin), which shows a command with a one-time code (`sudo /opt/g3-edge/current/g3-edge-agent pair https://edge-<number>.frcgearbox.com/api ABCD-EFGH`). Run it on the box: it writes the box's own key and the team's Edge address into `agent.env`. Then run the same install command again. A new box runs nothing until it's chosen for services on Network's Admin page (for the shop router box: Network, and whichever others it runs). Set the box's time zone to the shop's (`sudo timedatectl set-timezone America/New_York`, or wherever the shop is): the team's days, billing cycles and "until midnight" exceptions are counted in it.
 
 **Check it** (same command on every OS):
 
@@ -69,7 +73,7 @@ On the very first install, `install-agent.sh` creates `/etc/g3-edge/agent.env` a
 ssh g3@192.168.50.1 'systemctl is-active g3-edge-agent && curl -fsS http://127.0.0.1:8700/health && echo && readlink -f /opt/g3-edge/current'
 ```
 
-The health output should show `"link": {"connected": true, ...}`: the box's own connection to the edge worker, which is how printing, part lookups and the live pages reach it. The agent opens it itself (to `EDGE_WORKER_URL`, with `EDGE_AGENT_KEY`) and reconnects whenever it drops, so there's no tunnel or port to set up. After 5 minutes, `network` should show `lastCollectError: null`, `lastSitesError: null` and `presence.lastError: null`. The Edge Box page's **Connection** card shows the same from the app.
+The health output should show `"link": {"connected": true, ...}`: the box's own connection to the edge worker, which is how printing, part lookups and the live pages reach it. The agent opens it itself (to `EDGE_WORKER_URL`, with `EDGE_AGENT_KEY`) and reconnects whenever it drops, so there's no tunnel or port to set up. `services` lists what the box runs (the ones chosen for it on Network's Admin page), each with `running: true`; after 5 minutes, the network service's `details` should show `lastCollectError: null`, `lastSitesError: null` and `presence.lastError: null`. **Details** on the Boxes page shows the same from the app. Each service logs to the agent's journal (`journalctl -u g3-edge-agent`), with its name in brackets.
 
 ## Moving an existing box off the tunnel (once)
 
@@ -77,7 +81,7 @@ Agents before 0.5.0 were reached through a Cloudflare Tunnel (`edge-agent.g3robo
 
 1. On the box, check the agent's worker address is the current one, then remove `cloudflared`:
    ```bash
-   ssh -t g3@192.168.50.1 'sudo grep EDGE_WORKER_URL /etc/g3-edge/agent.env'   # https://1648-edge.frcgearbox.com/api
+   ssh -t g3@192.168.50.1 'sudo grep EDGE_WORKER_URL /etc/g3-edge/agent.env'   # https://1648.frcgearbox.com/edge/api
    ssh -t g3@192.168.50.1 'sudo cloudflared service uninstall; sudo apt remove -y cloudflared'
    ```
 2. In the Cloudflare dashboard, **Zero Trust → Networks → Tunnels**: delete the box's tunnel (and with it the `edge-agent.g3robotics.com` public hostname). Then check **DNS** for `g3robotics.com` and delete the `edge-agent` CNAME if it's still there.
@@ -120,8 +124,8 @@ Only for a new box (or a fresh Armbian install). Do these on the box over SSH, f
    sudo cp local/etc/nftables.conf /etc/nftables.conf && sudo nft -f /etc/nftables.conf
    ```
 5. **Shop drive:** `sudo ./setup-drive.sh` (makes the 10 GB image at `/srv/g3-drive`, mounts it, starts the `drive.local` announcement). Optionally keep mDNS off the hotspot side: `sudo sed -i 's/^#\?allow-interfaces=.*/allow-interfaces=lan0/' /etc/avahi/avahi-daemon.conf && sudo systemctl restart avahi-daemon g3-drive-mdns`.
-6. **Door sounds:** wire the microswitch between physical pin 22 (GPIO2_D4, Linux GPIO 92) and GND (pin 20); never connect it to 5 V. Plug powered speakers into the 3.5 mm jack. If `aplay -l` shows a card other than `rockchipes8388`, set `EDGE_SWITCH_AUDIO_DEVICE` in `agent.env` and restart the agent. Upload sounds in the Edge app under **Edge Box → Door Sounds**. The test button starts playback immediately, and **Stop sound** stops it; one sound plays at a time, so a new test or door opening replaces the one playing. Use Refresh status to see any later playback error. The sound starts after the door opens, repeats while it stays open, and stops as soon as the switch reads closed; a stable close rearms the next opening.
-7. **Printer:** in the Edge app, **Print → Printers → Find printers**, then **Add** and **Print test page**.
+6. **Door sounds:** wire the microswitch between physical pin 22 (GPIO2_D4, Linux GPIO 92) and GND (pin 20); never connect it to 5 V. Plug powered speakers into the 3.5 mm jack. If `aplay -l` shows a card other than `rockchipes8388`, set `EDGE_SWITCH_AUDIO_DEVICE` in `agent.env` and restart the agent. Upload sounds in the Network app under **Door Sounds**. The test button starts playback immediately, and **Stop sound** stops it; one sound plays at a time, so a new test or door opening replaces the one playing. Use Refresh status to see any later playback error. The sound starts after the door opens, repeats while it stays open, and stops as soon as the switch reads closed; a stable close rearms the next opening.
+7. **Printer:** in Shop, **Admin → Printing → Printers → Find printers**, then **Add** and **Print test page**.
 
 Remove the `# TEMP` SSH-on-`wan0` rule in `nftables.conf` (both copies) before going live.
 
@@ -146,9 +150,10 @@ curl -s http://127.0.0.1:8700/health
 ```
 
 - **"The edge box isn't connected"** in the app: check `systemctl status g3-edge-agent`, then `"link"` in the health output. `lastError` says why it's down; the agent keeps retrying (up to once a minute).
-- **`link.lastError` mentions 401, or the agent never connects:** `EDGE_AGENT_KEY` in `/etc/g3-edge/agent.env` isn't the team's current box key (a new key on the Edge Box page replaces the old one), or `EDGE_WORKER_URL` is another team's address. A 410 means `EDGE_WORKER_URL` is a retired address.
+- **`link.lastError` mentions 401, or the agent never connects:** the box was removed or re-paired on the Boxes page (pair it again), or `EDGE_WORKER_URL` is another team's address. A 410 means `EDGE_WORKER_URL` is a retired address.
+- **The box connects, but network data doesn't arrive** (`lastCollectError` mentions HTTP 409): another box runs the team's Network service. Choose this one on Network's Admin page.
 - **Blocking misbehaves:** turn off **Enforce blocklists** and **DNS hardening** in the app. Without the app, `sudo nft delete table inet g3` removes blocking until the agent's next cycle; `sudo systemctl stop g3-edge-agent` keeps it off.
 - **Printer "Stopped":** click **Resume** on the Printers page once it's back; `lpstat -p -d` and `sudo journalctl -u cups -n 50` on the box.
-- **No LAN IP on the Edge Box page, no DHCP:** the box has no `lan0`. It names only its own USB adapter `lan0`, by its MAC (`local/etc/netplan/10-router.yaml`); another adapter, even the same model, shows up as `enx…` and isn't used. Plug USB devices in with the box off: plugging one in while it runs can reset the board.
+- **No LAN IP on the Boxes page, no DHCP:** the box has no `lan0`. It names only its own USB adapter `lan0`, by its MAC (`local/etc/netplan/10-router.yaml`); another adapter, even the same model, shows up as `enx…` and isn't used. Plug USB devices in with the box off: plugging one in while it runs can reset the board.
 - **Stuck in a busybox shell saying `/dev/mmcblk0p1` does not exist:** see "Make the boot script's fallback the root drive" under First-time box setup. To recover, plug the drive into a Linux computer, let it mount, eject it and put it back.
 - If the hotspot is down, usage is buffered in `/var/lib/g3-edge/agent.db` and uploaded later. Don't delete `/var/lib/g3-edge`.

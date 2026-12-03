@@ -5,17 +5,19 @@ import { withApiPrefix } from "@g3/site-config/worker";
 import { Hono } from "hono";
 import { cors } from "hono/cors";
 import packageJson from "../package.json";
-import { createEdgeDb } from "./db";
 import { CONNECT_PATH, agentLink } from "./lib/agent-link";
-import { recordAgentContact, requireAgent, requireAgentKey } from "./middleware/auth";
-import { lookupRouter } from "./modules/lookup/routes";
-import { networkAgentRouter, networkRouter, networkScheduled } from "./modules/network";
-import { teamTimeZone } from "./modules/network/common";
-import { printRouter } from "./modules/print/routes";
-import { switchRouter } from "./modules/switch/routes";
-import { boxRouter } from "./routes/box";
+import { recordAgentContact, requireAgentKey } from "./middleware/auth";
+import { boxesRouter } from "./routes/boxes";
+import {
+  agentServicesRouter,
+  hardwareRouter,
+  installRouter,
+  releaseRouter,
+} from "./routes/install";
 import { internalRouter } from "./routes/internal";
-import { statusRouter } from "./routes/status";
+import { pairRouter } from "./routes/pair";
+import { agentOutRouter, serviceCallsRouter } from "./routes/service-calls";
+import { servicesRouter } from "./routes/services";
 import { teamSettingsRouter } from "./routes/team-settings";
 import type { AppEnv } from "./types";
 
@@ -38,46 +40,43 @@ base.use(
 
 const app = base
   .get("/health", (c) => c.json({ status: "ok", service: "edge", version: packageJson.version }))
-  .get("/me", requireAuth, async (c) =>
+  .get("/me", requireAuth, (c) =>
     c.json({
       userId: c.get("userId"),
       displayName: c.get("userDisplayName"),
       isAdmin: c.get("userIsAdmin"),
       isMentor: c.get("userIsMentor"),
-      /** The team's box's time zone (UTC until it has said): pages show its days and times. */
-      timeZone: await teamTimeZone(createEdgeDb(c.env.EDGE_DB), c.get("teamId")),
     }),
   )
-  .route("/status", statusRouter)
-  .route("/box", boxRouter)
-  .route("/network", networkRouter)
-  .route("/print", printRouter)
-  .route("/lookup", lookupRouter)
-  .route("/switch", switchRouter)
+  .route("/boxes", boxesRouter)
+  .route("/services", servicesRouter)
   .route("/team-settings", teamSettingsRouter)
-  // Agent-facing routes (the team's box key, on its team's address), one prefix per module.
-  // The agent calls this right after applying new state; requireAgent records the
-  // applied version (X-G3-Agent-State-Version) so the UI can clear "pending".
-  .post("/agent/ack", requireAgent, (c) => c.json({ ok: true }))
-  // The team's box link: it opens this WebSocket and keeps it open; the worker sends
-  // its requests to the agent over it (lib/agent-link.ts, one per team).
-  .get("/agent/connect", requireAgentKey, (c) => {
+  // Agent-facing routes (a box's key, on its team's address).
+  // A box's link: it opens this WebSocket and keeps it open; the worker sends its requests
+  // to the agent over it (lib/agent-link.ts, one per box).
+  .get("/agent/connect", requireAgentKey, async (c) => {
     recordAgentContact(c);
-    return agentLink(c.env, c.get("teamId")).fetch(
+    return agentLink(c.env, c.get("boxId")).fetch(
       new Request(`http://agent${CONNECT_PATH}`, c.req.raw),
     );
   })
-  .route("/agent/network", networkAgentRouter)
-  .route("/internal", internalRouter);
+  // A new box trades its pairing code for its key (no key yet).
+  .route("/agent/pair", pairRouter)
+  // A blank box's install script and the agent's download, with the same code.
+  .route("/agent", installRouter)
+  // A paired box's update: the latest build for it (its key).
+  .route("/agent/release", releaseRouter)
+  // A box's supervisor: which services it runs and their bundles, and what hardware it has.
+  .route("/agent/services", agentServicesRouter)
+  .route("/agent/hardware", hardwareRouter)
+  // A box's service sending to the app that owns it (and Network's paths from before services).
+  .route("/agent", agentOutRouter)
+  .route("/internal", internalRouter)
+  .route("/internal", serviceCallsRouter);
 
 export type EdgeApp = typeof app;
 export { app };
 
 export { AgentLink } from "./lib/agent-link";
 
-export default {
-  fetch: withApiPrefix(app.fetch),
-  async scheduled(_controller: ScheduledController, env: AppEnv["Bindings"]) {
-    await networkScheduled(env);
-  },
-};
+export default { fetch: withApiPrefix(app.fetch) };

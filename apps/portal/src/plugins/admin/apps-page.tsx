@@ -95,75 +95,79 @@ export function AppsPage() {
       {message && <SuccessBanner message={message} />}
       {apps === null && !error && <Loading />}
       <ul className="space-y-3">
-        {apps?.map((app) => (
-          <li key={app.slug}>
-            <Card className="flex flex-wrap items-start justify-between gap-x-4 gap-y-3">
-              {app.preview && (
-                // Across the card's top edge (the card's padding is p-5).
-                <p className="-mx-5 -mt-5 basis-[calc(100%+2.5rem)] rounded-t-xl border-b border-red-300 bg-red-50 px-5 py-2 text-xs text-red-800">
-                  {app.preview}
-                </p>
-              )}
-              <div className="min-w-0 flex-1">
-                <h2 className="font-semibold text-secondary-900">{app.name}</h2>
-                <p className="text-sm text-secondary-600">{app.summary}</p>
-                {app.integrations.length > 0 && (
-                  <p className="mt-1 text-xs text-secondary-500">
-                    Works with: {app.integrations.join(", ")}
+        {apps
+          ?.filter((app) => !app.onIntegrations)
+          .map((app) => (
+            <li key={app.slug}>
+              <Card className="flex flex-wrap items-start justify-between gap-x-4 gap-y-3">
+                {app.preview && (
+                  // Across the card's top edge (the card's padding is p-5).
+                  <p className="-mx-5 -mt-5 basis-[calc(100%+2.5rem)] rounded-t-xl border-b border-red-300 bg-red-50 px-5 py-2 text-xs text-red-800">
+                    {app.preview}
                   </p>
                 )}
-                <p className="mt-2 text-xs text-secondary-500">{stateOf(app)}</p>
-                {app.exportable && leaving !== app.slug && (
-                  <button
-                    type="button"
-                    disabled={busy !== null}
-                    onClick={() => download(app)}
-                    className="mt-2 text-xs font-semibold text-primary-700 underline disabled:opacity-50"
-                  >
-                    {busy === `download:${app.slug}` ? "Downloading…" : "Download data"}
-                  </button>
-                )}
-              </div>
-              <Switch
-                checked={app.enabled}
-                label={`${app.name} ${app.enabled ? "on" : "off"}`}
-                disabled={busy !== null}
-                onChange={() =>
-                  app.enabled
-                    ? setLeaving(leaving === app.slug ? null : app.slug)
-                    : change(app, true)
-                }
-                className="mt-1"
-              />
-              {leaving === app.slug && (
-                <ConfirmQuestion
-                  size="sm"
-                  question={`Switch off ${app.name}? Nobody on the team can open it. ${
-                    app.keepsDataWhenOff
-                      ? "Its data is kept."
-                      : "Its data is kept for 90 days, then deleted. Switching it on again before then brings it all back."
-                  }`}
-                  confirmLabel="Switch off"
-                  keepLabel="Keep it on"
-                  disabled={busy !== null}
-                  onConfirm={() => change(app, false)}
-                  onKeep={() => setLeaving(null)}
-                >
-                  {app.exportable && (
-                    <Button
-                      variant="secondary"
-                      size="sm"
+                <div className="min-w-0 flex-1">
+                  <h2 className="font-semibold text-secondary-900">{app.name}</h2>
+                  <p className="text-sm text-secondary-600">{app.summary}</p>
+                  {app.integrations.length > 0 && (
+                    <p className="mt-1 text-xs text-secondary-500">
+                      Works with: {app.integrations.join(", ")}
+                    </p>
+                  )}
+                  <p className="mt-2 text-xs text-secondary-500">{stateOf(app)}</p>
+                  {app.exportable && leaving !== app.slug && (
+                    <button
+                      type="button"
                       disabled={busy !== null}
                       onClick={() => download(app)}
+                      className="mt-2 text-xs font-semibold text-primary-700 underline disabled:opacity-50"
                     >
-                      {busy === `download:${app.slug}` ? "Downloading…" : "Download its data first"}
-                    </Button>
+                      {busy === `download:${app.slug}` ? "Downloading…" : "Download data"}
+                    </button>
                   )}
-                </ConfirmQuestion>
-              )}
-            </Card>
-          </li>
-        ))}
+                </div>
+                <Switch
+                  checked={app.enabled}
+                  label={`${app.name} ${app.enabled ? "on" : "off"}`}
+                  disabled={busy !== null}
+                  onChange={() =>
+                    app.enabled
+                      ? setLeaving(leaving === app.slug ? null : app.slug)
+                      : change(app, true)
+                  }
+                  className="mt-1"
+                />
+                {leaving === app.slug && (
+                  <ConfirmQuestion
+                    size="sm"
+                    question={`Switch off ${app.name}? Nobody on the team can open it. ${
+                      app.keepsDataWhenOff
+                        ? "Its data is kept."
+                        : "Its data is kept for 90 days, then deleted. Switching it on again before then brings it all back."
+                    }`}
+                    confirmLabel="Switch off"
+                    keepLabel="Keep it on"
+                    disabled={busy !== null}
+                    onConfirm={() => change(app, false)}
+                    onKeep={() => setLeaving(null)}
+                  >
+                    {app.exportable && (
+                      <Button
+                        variant="secondary"
+                        size="sm"
+                        disabled={busy !== null}
+                        onClick={() => download(app)}
+                      >
+                        {busy === `download:${app.slug}`
+                          ? "Downloading…"
+                          : "Download its data first"}
+                      </Button>
+                    )}
+                  </ConfirmQuestion>
+                )}
+              </Card>
+            </li>
+          ))}
       </ul>
     </Page>
   );

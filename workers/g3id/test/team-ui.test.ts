@@ -266,10 +266,16 @@ describe("team UI settings", () => {
     expect((await put([...reordered.slice(1), "nope"])).status).toBe(400);
     // Saved before a tile existed: it's added in its default place, after the saved ones.
     const older = readTeamUiSettings(
+      JSON.stringify({ ...defaultTeamUiSettings, appOrder: ["orders", "shop"] }),
+    );
+    expect(older.appOrder.slice(0, 2)).toEqual(["orders", "shop"]);
+    expect(older.appOrder).toHaveLength(defaultAppOrder.length);
+    // A tile that's gone (Edge's, now in the home's Admin) is dropped from a saved order.
+    const gone = readTeamUiSettings(
       JSON.stringify({ ...defaultTeamUiSettings, appOrder: ["edge", "shop"] }),
     );
-    expect(older.appOrder.slice(0, 2)).toEqual(["edge", "shop"]);
-    expect(older.appOrder).toHaveLength(defaultAppOrder.length);
+    expect(gone.appOrder[0]).toBe("shop");
+    expect(gone.appOrder).toHaveLength(defaultAppOrder.length);
     expect((await put(defaultAppOrder)).status).toBe(200);
   });
 

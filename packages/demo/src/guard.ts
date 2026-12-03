@@ -51,12 +51,13 @@ export const DEMO_BLOCKED: readonly Blocked[] = [
   // Reports become public GitHub issues.
   { app: "platform", method: "POST", path: /^\/team\/reports/ },
   // Integrations: keys, webhooks and boxes stay unconnected.
-  { app: "edge", method: "POST", path: /^\/box\/key/ },
+  { app: "edge", method: "POST", path: /^\/(boxes\/pairing-codes|agent\/pair)/ },
+  { app: "edge", method: "POST", path: /^\/boxes\/[^/]+\/update/ },
   { app: "pit", method: "POST", path: /^\/downloaders\/(codes|pair)/ },
-  { app: "edge", method: "*", path: /^\/switch\// },
-  { app: "edge", method: "*", path: /^\/print\// },
+  { app: "network", method: "*", path: /^\/switch\// },
   { app: "shop", method: "POST", path: /^\/admin\/(onshape|chat)\// },
-  { app: "shop", method: "*", path: /^\/print\// },
+  // Printing reaches the team's edge boxes (and their printers).
+  { app: "shop", method: "*", path: /^\/print(\/|$)/ },
   { app: "orders", method: "*", path: /^\/share-a-cart\/(connect|callback|disconnect)/ },
   { app: "orders", method: "POST", path: /^\/orders\/import/ },
   // AdvantageScope: its layout is the team's (each visitor's stays in their tab), and assets are
@@ -70,6 +71,7 @@ export const DEMO_BLOCKED: readonly Blocked[] = [
   { app: "shop", method: "PUT", path: /^\/team-settings/ },
   { app: "orders", method: "PUT", path: /^\/team-settings/ },
   { app: "edge", method: "PUT", path: /^\/team-settings/ },
+  { app: "network", method: "PUT", path: /^\/team-settings/ },
   { app: "pit", method: "PUT", path: /^\/team-settings/ },
   { app: "attendance", method: "PUT", path: /^\/team-settings/ },
 ];

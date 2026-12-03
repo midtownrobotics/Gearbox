@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-import { admin, kioskAdmin, student } from "@g3/testing/users";
+import { admin, kioskAdmin, mentor, student } from "@g3/testing/users";
 import { call, callAs, jsonAs } from "@g3/testing/worker";
 import { describe, expect, it } from "vitest";
 
@@ -23,11 +23,16 @@ describe("sign-in and roles", () => {
     for (const [method, path] of [
       ["GET", "/admin/summary"],
       ["POST", "/admin/members/someone/signout"],
+      ["POST", "/admin/signout-all"],
+      ["POST", "/admin/signin"],
       ["POST", "/admin/members/someone/add-hours"],
       ["DELETE", "/admin/members/someone"],
     ] as const) {
       expect(
         (await callAs(student, path, { method, body: method === "GET" ? undefined : {} })).status,
+      ).toBe(403);
+      expect(
+        (await callAs(mentor, path, { method, body: method === "GET" ? undefined : {} })).status,
       ).toBe(403);
       expect(
         (await callAs(kioskAdmin, path, { method, body: method === "GET" ? undefined : {} }))

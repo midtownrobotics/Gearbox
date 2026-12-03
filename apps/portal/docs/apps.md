@@ -2,11 +2,11 @@
 title: Switch apps on and off
 summary: Choose the apps your team uses, and what happens to an app's data when you switch it off.
 order: 2
-pages: /admin
+pages: /admin/apps
 access: admin
 ---
 
-On [Manage Apps](team:portal/admin), each app has a switch. A new team starts with none on; sign-in and the home page are always on.
+On [Manage Apps](team:portal/admin/apps), each app has a switch. A new team starts with none on; sign-in and the home page are always on.
 
 ## Switching an app on
 

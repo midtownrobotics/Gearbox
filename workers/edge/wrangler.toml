@@ -4,13 +4,14 @@ name = "edge"
 main = "src/index.ts"
 compatibility_date = "2026-05-17"
 
-# Daily rollup of old usage rows, team by team (src/modules/network/index.ts).
-[triggers]
-crons = ["30 8 * * *"]
-
 [[services]]
 binding = "G3ID"
 service = "g3id"
+
+# Network: what its boxes send it (routes/service-calls.ts' calls out).
+[[services]]
+binding = "NETWORK"
+service = "network"
 
 [[d1_databases]]
 binding = "EDGE_DB"
@@ -18,7 +19,7 @@ database_name = "g3-edge-local"
 database_id = "00000000-0000-0000-0000-000000000003"
 migrations_dir = "src/db/migrations"
 
-# Holds each team's edge box WebSocket (src/lib/agent-link.ts, one instance per team): a box
+# Holds each box's WebSocket (src/lib/agent-link.ts, one instance per box): a box
 # connects to /api/agent/connect on its team's address, and the worker's requests to it go over it.
 [[durable_objects.bindings]]
 name = "AGENT_LINK"
@@ -28,7 +29,17 @@ class_name = "AgentLink"
 tag = "v1"
 new_sqlite_classes = ["AgentLink"]
 
-# No secrets: each team's box has its own key, made on the Edge Box page and stored hashed in D1.
+# The agent's builds (devices/edge-agent/scripts/publish.ts, at each deploy): a box downloads one
+# through /api/agent/download with a pairing code (src/routes/install.ts). Private: no public URL.
+[[r2_buckets]]
+binding = "RELEASES"
+bucket_name = "g3-edge-releases"
+
+# The local dev gateway, for the team addresses the install script is given.
+[vars]
+LOCAL_GATEWAY_URL = "http://localhost:8796"
+
+# No secrets: each box has its own key, from pairing, stored hashed in D1.
 # Local dev: `pnpm --filter @g3/worker-edge box-key:set -- --local --key local-dev-agent-key`
 # lets the mock agent (mock.env) connect as the site team's box.
 
@@ -37,12 +48,13 @@ name = "edge-production"
 # No workers.dev address: the gateway is the only way in, so its identity headers can be trusted.
 workers_dev = false
 
-[env.production.triggers]
-crons = ["30 8 * * *"]
-
 [[env.production.services]]
 binding = "G3ID"
 service = "g3id-production"
+
+[[env.production.services]]
+binding = "NETWORK"
+service = "network-production"
 
 [[env.production.d1_databases]]
 binding = "EDGE_DB"
@@ -54,16 +66,11 @@ migrations_dir = "src/db/migrations"
 name = "AGENT_LINK"
 class_name = "AgentLink"
 
-# The app's page, served by this worker in production; only /api/* runs the worker code, and
-# other paths fall back to index.html for the app's router. Wrangler builds the page before
-# every production deploy or upload (Cloudflare's Git builds too).
-[env.production.build]
-command = "pnpm --filter @g3/edge build"
+[[env.production.r2_buckets]]
+binding = "RELEASES"
+bucket_name = "g3-edge-releases"
 
-[env.production.assets]
-directory = "../../apps/edge/dist"
-not_found_handling = "single-page-application"
-run_worker_first = ["/api/*"]
+# No pages: Edge's Boxes page is in Portal's admin (the gateway sends Edge's pages there).
 
 # ---- Staging: written by `pnpm configure` from [env.production]; don't edit below. ----
 
@@ -74,12 +81,13 @@ workers_dev = false
 [env.staging.define]
 __G3_STAGING__ = "true"
 
-[env.staging.triggers]
-crons = ["30 8 * * *"]
-
 [[env.staging.services]]
 binding = "G3ID"
 service = "g3id-staging"
+
+[[env.staging.services]]
+binding = "NETWORK"
+service = "network-staging"
 
 [[env.staging.d1_databases]]
 binding = "EDGE_DB"
@@ -91,10 +99,6 @@ migrations_dir = "src/db/migrations"
 name = "AGENT_LINK"
 class_name = "AgentLink"
 
-[env.staging.build]
-command = "GEARBOX_STAGING=1 pnpm --filter @g3/edge build"
-
-[env.staging.assets]
-directory = "../../apps/edge/dist"
-not_found_handling = "single-page-application"
-run_worker_first = ["/api/*"]
+[[env.staging.r2_buckets]]
+binding = "RELEASES"
+bucket_name = "g3-edge-releases-staging"

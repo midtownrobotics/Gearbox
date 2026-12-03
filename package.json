@@ -24,7 +24,8 @@
     "release:tag": "node scripts/release-tag.ts",
     "release:preview": "node scripts/release-preview.ts",
     "deploy": "pnpm --filter \"./workers/*\" --filter \"!@g3/worker-gateway\" --if-present run deploy && pnpm --filter @g3/worker-gateway run deploy",
-    "deploy:staging": "pnpm --filter \"./workers/*\" --filter \"!@g3/worker-gateway\" --if-present run deploy:staging && pnpm --filter @g3/worker-gateway run deploy:staging"
+    "deploy:staging": "pnpm --filter \"./workers/*\" --filter \"!@g3/worker-gateway\" --if-present run deploy:staging && pnpm --filter @g3/worker-gateway run deploy:staging",
+    "edge-agent:publish": "node scripts/publish-edge-agent.ts"
   },
   "devDependencies": {
     "@biomejs/biome": "^1.9.4",

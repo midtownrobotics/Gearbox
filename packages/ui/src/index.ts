@@ -1,9 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-only
+import "./carry";
 import { useIsOnline } from "./hooks/use-is-online";
 export { useIsOnline };
 
 export { TeamIcon } from "./components/team-icon";
 export { ChannelPicker, type ChannelOption } from "./components/channel-picker";
+export { EdgeServices } from "./components/edge-services";
 export {
   activePath,
   AppNavBar,
@@ -71,3 +73,4 @@ export {
   useTeamChat,
 } from "./session";
 export { redirectToSignIn, signInUrl } from "./sign-in";
+export { appBase, appHref, pageApp, pagePathname } from "./app-path";
