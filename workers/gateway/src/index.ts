@@ -212,18 +212,11 @@ export function route(hostname: string, pathname = "/"): Target | "unknown app" 
 
 /**
  * Whether a page at `origin` may call a team's API: one of the team's own pages, or a page of no
- * team (www, the platform's hosts; localhost in local dev). A platform host's API takes any of the
- * domain's but a team's own app's.
+ * team (www, the platform's hosts; localhost and the dev gateway in local dev). A platform host's
+ * API takes any team's pages. Never a team's own app's (an external app) or an old address's.
  */
 function originAllowed(origin: string, team: string | null, local: boolean): boolean {
-  // A page on the dev gateway is checked as the platform address it stands for.
-  const stands = local ? fromLocalHost(new URL(origin).hostname) : null;
-  const checked = stands ? `https://${stands}` : origin;
-  if (!isAllowedOrigin(checked, local)) return false;
-  const host = new URL(checked).hostname;
-  if (externalAppOf(host) || currentTeamUrl(checked)) return false;
-  const from = teamOfHost(host);
-  return team === null || from === null || from === team;
+  return isAllowedOrigin(origin, local, team);
 }
 
 // Lookups through the platform and G3ID, remembered for a minute in this isolate: a team never disappears in a

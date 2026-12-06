@@ -446,25 +446,68 @@ export function isLocalHostname(hostname: string): boolean {
   return hostname === "localhost" || hostname === "127.0.0.1" || hostname.endsWith(".localhost");
 }
 
+/** Hosts of no team with Gearbox's own pages, which may call any team's API. */
+const PLATFORM_PAGE_LABELS = new Set(["", "www", "id", "admin", "docs"]);
+
 /**
- * CORS: which browser origins may call the workers with credentials. The platform's addresses
- * (platformHost; staging's on staging) over https. Localhost only when `local`: the request came
- * in on a development machine's address, never in production or on staging. Nothing else (no
- * *.pages.dev previews: anyone can publish one).
+ * Whose pages are at `origin`: `{ team }` for a team's address, `{ team: null }` for the
+ * platform's own hosts (its root, www, id, admin, docs) and, when `local` (the request came in on a
+ * development machine's address), localhost; null for anything else. An external app's host
+ * (docs/roadmap/connections.md), an old one-host-per-app address (1648-orders) and other sites are
+ * nobody's: they never call Gearbox's APIs. https on the platform's domain (staging's on staging),
+ * no port; http on localhost and the dev gateway's hosts only when `local`. No *.pages.dev
+ * previews: anyone can publish one.
  */
-export function isAllowedOrigin(origin: string, local = false): boolean {
-  if (origin.startsWith("https://") && platformLabel(origin.slice("https://".length)) !== null) {
-    return true;
+export function originOwner(origin: string, local = false): { team: string | null } | null {
+  let url: URL;
+  try {
+    url = new URL(origin);
+  } catch {
+    return null;
   }
-  return local && /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(origin);
+  if (url.origin !== origin) return null;
+  const { protocol, hostname, port } = url;
+  let label: string | null = null;
+  if (protocol === "https:" && !port) label = platformLabel(hostname);
+  else if (local && protocol === "http:") {
+    if (hostname === "localhost" || hostname === "127.0.0.1") return { team: null };
+    if (hostname === DEV_DOMAIN) label = "";
+    else if (hostname.endsWith(`.${DEV_DOMAIN}`)) label = hostname.slice(0, -DEV_DOMAIN.length - 1);
+  }
+  if (label === null) return null;
+  if (PLATFORM_PAGE_LABELS.has(label)) return { team: null };
+  const team = teamOfHostLabel(label);
+  return team ? { team } : null;
 }
 
 /**
- * For Hono's cors({ origin }): the origin if it's allowed, else none. Localhost is allowed only
- * when the request itself is on a local address (dev servers, the dev gateway).
+ * Whether a page at `origin` may call an API with the member's session: a page of the request's
+ * own team (`team`, when the request has one) or of the platform's own hosts (see originOwner).
+ * Another team's pages and external apps' never may.
+ */
+export function isAllowedOrigin(origin: string, local = false, team?: string | null): boolean {
+  const owner = originOwner(origin, local);
+  if (!owner) return false;
+  return !team || owner.team === null || owner.team === team;
+}
+
+/** The header the gateway names a request's team in (`TEAM_HEADER` in `@g3/auth`). */
+const TEAM_HEADER = "X-Team-Id";
+
+/**
+ * For Hono's cors({ origin }): the origin if it's allowed (isAllowedOrigin, for the request's
+ * team), else none. Localhost is allowed only when the request itself is on a local address (dev
+ * servers, the dev gateway).
  */
 export const corsOrigin = (
   origin: string | undefined,
-  c: { req: { url: string } },
+  c: { req: { url: string; header?(name: string): string | undefined } },
 ): string | null =>
-  origin && isAllowedOrigin(origin, isLocalHostname(new URL(c.req.url).hostname)) ? origin : null;
+  origin &&
+  isAllowedOrigin(
+    origin,
+    isLocalHostname(new URL(c.req.url).hostname),
+    c.req.header?.(TEAM_HEADER) ?? null,
+  )
+    ? origin
+    : null;
