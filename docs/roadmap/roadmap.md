@@ -54,7 +54,7 @@ As of 10 October 2026, five of the six Phase 0 steps are done on `main`, Phase 1
 
 | Change | Roadmap step | Pull request |
 | --- | --- | --- |
-| One address per team: every app is a path on its team's address, `1648.frcgearbox.com/orders` (sign-in `/id`, FTC `ftc12345.frcgearbox.com/orders`, staging `1648-dev.g3robotics.com/orders`), each app's API at `/<app>/api` (replacing `/api/~<app>`). One origin per team, so nothing in the browser is shared with another team; a team's own app stays on a host of its own (`<slug>-external-<number>`). The old one-host-per-app form (`1648-orders`) gets a notice page that carries a kiosk's token and unsent drafts to the new address, a service worker that removes itself for an installed app, and a 308 for everything else; a WebSocket upgrade (an edge box's link) is answered at the new address, and the edge agent and the pit log downloader rewrite an old address themselves | Hosting decisions (addresses), 2.3, 2.4 | This PR |
+| One address per team: every app is a path on its team's address, `1648.frcgearbox.com/orders` (sign-in `/id`, FTC `ftc12345.frcgearbox.com/orders`, staging `1648-dev.g3robotics.com/orders`), each app's API at `/<app>/api` (replacing `/api/~<app>`). One origin per team, so nothing in the browser is shared with another team; a team's own app stays on a host of its own (`<app>-external-<team>`). The old one-host-per-app form (`1648-orders`) gets a notice page that carries a kiosk's token and unsent drafts to the new address, a service worker that removes itself for an installed app, and a 308 for everything else; a WebSocket upgrade (an edge box's link) is answered at the new address, and the edge agent and the pit log downloader rewrite an old address themselves | Hosting decisions (addresses), 2.3, 2.4 | This PR |
 | Network only records the sites each device uses once a team's admins switch on **Record sites** (Controls), off by default; switching it off deletes them, and the box stops sending them. The privacy policy and terms say so, and Portal's Edge boxes doc says what each service needs from a box | Edge E.8, E.9 | This PR |
 | Edge has no app of its own: edge boxes are switched on on the team's Integrations page, and its Boxes and Add a box pages are in the team home's Admin. Edge's address only answers boxes; its pages go to Boxes | Edge (beside E.7) | This PR |
 | A tenth app, **Network**: Edge's network pages (usage, sites, devices, blocking), the shop drive and door sounds move into it, with its own worker and database; each team's history is copied from Edge by itself. Its services run on the boxes chosen on its Admin page, and boxes send it their data through Edge. Edge is now only for managing boxes | Edge E.7 | This PR |
@@ -246,7 +246,7 @@ App Workers have no public address, so the gateway is the only way in. It asks t
 | `<number>.frcgearbox.com` | Team home (app launcher) and the team admin dashboard, at the root |
 | `<number>.frcgearbox.com/id` | The team's sign-in page (G3ID) |
 | `<number>.frcgearbox.com/<app>` | One app for one team, its API at `/<app>/api`. Every page and API of a team shares one origin, so CORS isn't needed, and no team shares it with another |
-| `<slug>-external-<number>.frcgearbox.com` | A team's own app on its own server ([connections.md](connections.md), planned): a host of its own, never a path on the team's address, so its pages never share the team's origin |
+| `<app>-external-<team>.frcgearbox.com` | A team's own app on its own server ([connections.md](connections.md), planned): a host of its own, never a path on the team's address, so its pages never share the team's origin |
 | `id.frcgearbox.com` | OAuth callbacks (and Slack endpoints, 2.6). One fixed host, because providers need a registered callback address; the team travels in the sign-in's state |
 | `creators.frcgearbox.com` | Creators' portal |
 | `admin.frcgearbox.com` | Your team's console: review queue, teams, app library. Served by the platform Worker; until G3's cutover also at `admin.g3robotics.com`, where G3's operators' session cookie is |
@@ -279,7 +279,7 @@ Seven choices were confirmed on 3 October 2026, one more on 6 October, widened t
 
 | Decision | Confirmed choice | What it replaces |
 | --- | --- | --- |
-| Domain and addresses | `frcgearbox.com`, one level deep: `<number>.frcgearbox.com/<app>`, one origin per team (decided 2 December 2026, replacing one host per app, `<number>-<app>`, which the gateway redirects). A team's own app on its own server gets a host of its own, `<slug>-external-<number>` ([connections.md](connections.md)) | `<app>.g3robotics.com` and `api.<app>.g3robotics.com` |
+| Domain and addresses | `frcgearbox.com`, one level deep: `<number>.frcgearbox.com/<app>`, one origin per team (decided 2 December 2026, replacing one host per app, `<number>-<app>`, which the gateway redirects). A team's own app on its own server gets a host of its own, `<app>-external-<team>` ([connections.md](connections.md)) | `<app>.g3robotics.com` and `api.<app>.g3robotics.com` |
 | Certificates | The free certificate for `*.frcgearbox.com`, one wildcard DNS record, one wildcard route | A Custom Domain and its own certificate per hostname |
 | Frontends | Each app's Worker serves its own built frontend (Workers static assets) behind the gateway | Nine Cloudflare Pages projects |
 | Attendance storage | D1 | The Firebase project `g3-attendance` |
@@ -497,7 +497,7 @@ After Phase 6 a team can build its own variant of an app, submit it, and see it 
 
 **Done when:** one variant from outside your team has gone from fork to published without anyone touching Cloudflare by hand.
 
-**External apps** are the other way in: a team's own app on its own server, never merged here, reached through the gateway at `<slug>-external-<number>` and signed in with ID. Plan: [connections.md](connections.md) (planned, not started).
+**External apps** are the other way in: a team's own app on its own server, never merged here, reached through the gateway at `<app>-external-<team>` and signed in with ID. Plan: [connections.md](connections.md) (planned, not started).
 
 ## Edge: boxes and the services apps run on them
 

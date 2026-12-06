@@ -50,7 +50,7 @@ import { type RateLimitEnv, checkRateLimit } from "./rate-limit";
 //                                    upgrade, which can't follow a redirect, is answered as if it
 //                                    came to the new address: an edge box's link, until its agent
 //                                    rewrites its address
-//   <slug>-external-<number>.<platform>
+//   <app>-external-<number>.<platform>
 //                                  → a team's own app on its own server (planned:
 //                                    docs/roadmap/connections.md), never a path on the team's
 //                                    address; "No such app" for now

@@ -185,7 +185,7 @@ export function apiPath(app: AppName | "platform"): string {
 // its number for an FRC team, "ftc<number>" for an FTC team): <label>.<platform domain>. Its home
 // (Portal) is the root, and each app a path: /orders, /skill-tree. One origin per team, so a
 // team's apps share nothing with another team's. A team's own app on its own server is on a host
-// of its own, <slug>-external-<label> (docs/roadmap/connections.md), never a path here. The
+// of its own, <app>-external-<label> (docs/roadmap/connections.md), never a path here. The
 // gateway answers them all, and sends the old one-host-per-app form (<label>-<app>) to the
 // current one (currentTeamUrl).
 
