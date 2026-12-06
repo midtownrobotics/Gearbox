@@ -440,6 +440,14 @@ export const wordmark = (app: string) => `${site.team.shortName} ${app}`.toUpper
 export const appTitle = (app: string) => `${site.team.shortName} ${app}`;
 
 export { teamLinks, teamLinksFor } from "./team-links.ts";
+export {
+  ACCEPT_OLD_SESSION_COOKIE,
+  PLAIN_SESSION_COOKIE,
+  SESSION_COOKIE,
+  sessionCookieName,
+  sessionIdsIn,
+  withoutSessionCookies,
+} from "./session-cookie.ts";
 
 /** A development machine's hostname: localhost, 127.0.0.1, or a name under localhost. */
 export function isLocalHostname(hostname: string): boolean {

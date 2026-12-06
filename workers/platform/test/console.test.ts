@@ -527,3 +527,25 @@ describe("stats", () => {
     expect(after.members).toMatchObject({ active: 12, online: 1, activeWeek: 8 });
   });
 });
+
+describe("signing in to the console", () => {
+  it("passes a session handed over from the operator's team to G3ID, on the console's host only", async () => {
+    const handed = await exports.default.fetch(
+      new Request(`${CONSOLE}/api/auth/handoff?token=abc`, { redirect: "manual" }),
+    );
+    expect(handed.status).toBe(302);
+    expect(handed.headers.get("Location")).toBe(`${CONSOLE}/console`);
+    expect(handed.headers.get("Set-Cookie")).toBe(
+      `__Host-g3_session=handed-admin.${site.platformDomain}`,
+    );
+    for (const elsewhere of [
+      `https://${site.platformDomain}`,
+      `https://1648.${site.platformDomain}`,
+    ]) {
+      const res = await exports.default.fetch(
+        new Request(`${elsewhere}/api/auth/handoff?token=abc`),
+      );
+      expect(res.status).toBe(404);
+    }
+  });
+});

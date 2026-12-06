@@ -3,7 +3,6 @@ import { teamAppUrlVia } from "@g3/site-config";
 import { site, teamKey } from "@g3/site-config";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createDb } from "../src/db";
-import { sessionCookieOptions } from "../src/lib/cookie";
 import { createLinkCode, createSigninCode, handleSlackCode } from "../src/lib/slack-code";
 import { saveInstallation, slackForTeam, teamForWorkspace } from "../src/lib/slack-install";
 import { createTeam, createUser, g3id, sessionCookie, testEnv } from "./helpers";
@@ -440,19 +439,6 @@ describe("signing a team up", () => {
       },
     });
     expect(res.status).toBe(409);
-  });
-});
-
-describe("the session cookie", () => {
-  it("is set for the domain the request came in on", () => {
-    expect(sessionCookieOptions(`https://g3id.${site.domain}/api/auth/x`).domain).toBe(site.domain);
-    expect(sessionCookieOptions(`https://9999.${site.platformDomain}/id/api/x`).domain).toBe(
-      site.platformDomain,
-    );
-    // Local dev: the gateway's addresses share gearbox.localhost (browsers won't share "localhost").
-    expect(sessionCookieOptions("http://1648.gearbox.localhost:8796/id/api/x").domain).toBe(
-      "gearbox.localhost",
-    );
   });
 });
 

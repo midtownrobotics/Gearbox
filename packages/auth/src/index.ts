@@ -1,25 +1,26 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 export { type StorageCleanupMode, teamStorageMode } from "./storage-policy";
+import { sessionIdsIn } from "@g3/site-config";
 import { TEAM_HEADER } from "./g3id";
 
 export interface SessionBindings {
   SESSIONS: KVNamespace;
 }
 
-export function getSessionIds(cookieHeader: string): string[] {
-  return cookieHeader
-    .split(";")
-    .map((p) => p.trim())
-    .filter((p) => p.startsWith("g3_session="))
-    .map((p) => p.slice("g3_session=".length))
-    .filter(Boolean);
+/**
+ * The session ids in a Cookie header (`sessionIdsIn` from `@g3/site-config`). `plain`: whether
+ * a plain g3_session counts (local dev; the switch-over by default).
+ */
+export function getSessionIds(cookieHeader: string, plain?: boolean): string[] {
+  return sessionIdsIn(cookieHeader, plain);
 }
 
 export async function resolveUserId(
   cookieHeader: string,
   env: SessionBindings,
+  plain?: boolean,
 ): Promise<string | null> {
-  for (const id of getSessionIds(cookieHeader)) {
+  for (const id of getSessionIds(cookieHeader, plain)) {
     const userId = await env.SESSIONS.get(`session:${id}`);
     if (userId) return userId;
   }

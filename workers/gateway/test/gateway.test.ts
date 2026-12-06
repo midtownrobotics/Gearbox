@@ -197,6 +197,36 @@ describe("sessions and identity", () => {
     });
   });
 
+  it("reads the host-only cookie, and drops both names for another team's member", async () => {
+    const cookie = (session: string) => ({ headers: { Cookie: `__Host-g3_session=${session}` } });
+    expect(await routed(`${app(ours, "orders")}/api/me`, cookie("ours"))).toMatchObject({
+      user: "u-ours",
+    });
+    expect(
+      await routed(`${app(ours, "orders")}/api/me`, {
+        headers: { Cookie: "theme=dark; __Host-g3_session=theirs; g3_session=theirs" },
+      }),
+    ).toMatchObject({ user: null, cookie: "theme=dark" });
+  });
+
+  it("trades the old domain-wide cookie for the host-only one (the switch-over)", async () => {
+    const res = await gateway(`${app(ours, "orders")}/api/me`, {
+      headers: { Cookie: "g3_session=ours" },
+    });
+    const set = res.headers.get("Set-Cookie") ?? "";
+    expect(set).toContain(
+      "__Host-g3_session=ours; Path=/; Max-Age=604800; Secure; HttpOnly; SameSite=Lax",
+    );
+    expect(set).toContain(
+      `g3_session=; Domain=${site.platformDomain}; Path=/; Max-Age=0; Secure; HttpOnly; SameSite=Lax`,
+    );
+    // Already host-only, or someone else's session: nothing to trade.
+    for (const cookie of ["__Host-g3_session=ours; g3_session=ours", "g3_session=theirs"]) {
+      const other = await gateway(`${app(ours, "orders")}/api/me`, { headers: { Cookie: cookie } });
+      expect(other.headers.get("Set-Cookie")).toBeNull();
+    }
+  });
+
   it("leaves an unknown session for the app to reject", async () => {
     expect(await api(`${app(ours, "orders")}/api/me`, "expired")).toMatchObject({
       user: null,

@@ -2,6 +2,7 @@
 import { authorizeUrl, exchangeCode } from "@g3/discord";
 import {
   consoleUrlVia,
+  isConsoleHost,
   isProgram,
   platformUrl,
   platformUrlVia,
@@ -504,8 +505,16 @@ const routes = app
   .post("/internal/demo/reset", async (c) => c.json({ failed: await resetDemo(c.env) }))
   // A visit to the landing page (the page sends it once per tab session; src/visits.ts).
   .post("/visits", async (c) => {
-    await countVisit(c.env, c.req.header("Cookie"));
+    await countVisit(c.env);
     return c.body(null, 204);
+  })
+  // The console's sign-in: an operator's session handed over from their team's address (G3ID's
+  // /auth/console), set as the console's own host-only cookie by G3ID. Only on the console's host.
+  .get("/auth/handoff", async (c) => {
+    const url = new URL(c.req.url);
+    if (!isConsoleHost(url.hostname)) return c.json({ error: "Not found." }, 404);
+    url.pathname = "/api/auth/handoff/console";
+    return c.env.G3ID.fetch(new Request(url.toString(), { redirect: "manual" }));
   })
   .route("/console", consoleRouter)
   .route("/team/reports", reportsRouter)

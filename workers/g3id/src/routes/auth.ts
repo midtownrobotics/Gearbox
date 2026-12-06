@@ -1,10 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import { and, eq, inArray, isNull, lt, or } from "drizzle-orm";
 import { Hono } from "hono";
-import { deleteCookie, getCookie } from "hono/cookie";
 import { createDb } from "../db";
 import { coreUserIdentities, coreUserPins, coreUsers, kioskDevices } from "../db/schema";
-import { deleteCookieOptions } from "../lib/cookie";
+import { clearSessionCookies, sessionIdOf } from "../lib/cookie";
 import { regeneratePinForUser } from "../lib/pin";
 import { deleteSession, isPinSession } from "../lib/session";
 import { slackForTeam } from "../lib/slack-install";
@@ -15,7 +14,7 @@ import type { AppEnv } from "../types";
 export const authRouter = new Hono<AppEnv>()
   .get("/me", requireAuth, async (c) => {
     const userId = c.get("userId") as string;
-    const sessionId = getCookie(c, "g3_session");
+    const sessionId = await sessionIdOf(c);
     const db = createDb(c.env.DB);
 
     const user = await db
@@ -138,7 +137,7 @@ export const authRouter = new Hono<AppEnv>()
     return c.json(rows);
   })
   .post("/logout", async (c) => {
-    const sessionId = getCookie(c, "g3_session");
+    const sessionId = await sessionIdOf(c);
     let isKiosk = false;
 
     if (sessionId) {
@@ -146,12 +145,12 @@ export const authRouter = new Hono<AppEnv>()
       await deleteSession(sessionId, c.env);
     }
 
-    deleteCookie(c, "g3_session", deleteCookieOptions(c.req.url));
+    clearSessionCookies(c);
     return c.json({ ok: true, isKiosk });
   })
   .get("/pin/me", requireAuth, async (c) => {
     const userId = c.get("userId") as string;
-    const sessionId = getCookie(c, "g3_session");
+    const sessionId = await sessionIdOf(c);
     const db = createDb(c.env.DB);
 
     if (await isPinSession(sessionId, c.env)) {
@@ -172,7 +171,7 @@ export const authRouter = new Hono<AppEnv>()
   })
   .post("/pin/regenerate", requireAuth, async (c) => {
     const userId = c.get("userId") as string;
-    const sessionId = getCookie(c, "g3_session");
+    const sessionId = await sessionIdOf(c);
 
     if (await isPinSession(sessionId, c.env)) {
       return c.json({ error: "PIN sessions cannot regenerate PINs." }, 403);

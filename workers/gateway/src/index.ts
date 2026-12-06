@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import {
+  ACCEPT_OLD_SESSION_COOKIE,
   type AppName,
   CARRIED_STORAGE_KEYS,
   CARRY_FRAGMENT,
@@ -7,6 +8,8 @@ import {
   DEMO_HOST_LABEL,
   DEV_DOMAIN,
   DOCS_HOSTS,
+  PLAIN_SESSION_COOKIE,
+  SESSION_COOKIE,
   appOfPath,
   currentTeamUrl,
   demoTeamId,
@@ -16,6 +19,7 @@ import {
   platformHost,
   platformLabel,
   portalAppLabels,
+  sessionIdsIn,
   site,
   teamAppUrl,
   teamAppUrlVia,
@@ -23,6 +27,7 @@ import {
   teamKey,
   teamOfHost,
   teamOriginVia,
+  withoutSessionCookies,
 } from "@g3/site-config";
 import devPorts from "../../../.dev-ports.json";
 import { limitRequestBody } from "./body-limit";
@@ -410,13 +415,25 @@ async function loadIdentity(env: Env, sessionCookie: string): Promise<Identity |
   return res.ok ? ((await res.json()) as Identity) : null;
 }
 
-const SESSION_COOKIE = /(?:^|;\s*)g3_session=([^;]*)/;
+const WEEK_S = 60 * 60 * 24 * 7;
 
-function withoutSessionCookie(cookie: string): string {
-  return cookie
-    .split(/;\s*/)
-    .filter((part) => !part.startsWith("g3_session="))
-    .join("; ");
+/**
+ * The switch-over from the old domain-wide g3_session (docs/roadmap/connections.md C.1b): a
+ * response to a team's address that also sets the session as the host-only __Host-g3_session
+ * there, and clears the old one for the whole domain. The session is the same.
+ */
+export function withHostOnlySession(response: Response, sessionId: string, host: string): Response {
+  const upgraded = new Response(response.body, response);
+  const domain = host.split(".").slice(-2).join(".");
+  upgraded.headers.append(
+    "Set-Cookie",
+    `${SESSION_COOKIE}=${sessionId}; Path=/; Max-Age=${WEEK_S}; Secure; HttpOnly; SameSite=Lax`,
+  );
+  upgraded.headers.append(
+    "Set-Cookie",
+    `${PLAIN_SESSION_COOKIE}=; Domain=${domain}; Path=/; Max-Age=0; Secure; HttpOnly; SameSite=Lax`,
+  );
+  return upgraded;
 }
 
 /**
@@ -584,6 +601,7 @@ export default {
     for (const name of Object.values(IDENTITY_HEADERS)) headers.delete(name);
     if (team !== null) headers.set(IDENTITY_HEADERS.team, team);
 
+    let upgradeSession: string | null = null;
     if (isApi) {
       const origin = request.headers.get("Origin");
       if (origin && !originAllowed(origin, team, local)) {
@@ -596,19 +614,24 @@ export default {
       }
 
       const cookie = request.headers.get("Cookie") ?? "";
-      const session = cookie.match(SESSION_COOKIE)?.[1];
+      // The host-only cookie first; a plain g3_session in local dev and during the switch-over.
+      const session = sessionIdsIn(cookie, local || ACCEPT_OLD_SESSION_COOKIE)[0];
       if (session && team !== null) {
         const user = await sessionIdentity(session, () =>
-          loadIdentity(env, `g3_session=${session}`),
+          loadIdentity(env, `${SESSION_COOKIE}=${session}`),
         );
         if (user && user.teamId === team) {
           headers.set(IDENTITY_HEADERS.user, user.id);
           headers.set(IDENTITY_HEADERS.sessionType, user.sessionType ?? "oauth");
           const roles = [user.isAdmin && "admin", user.isMentor && "mentor"].filter(Boolean);
           headers.set(IDENTITY_HEADERS.roles, roles.join(","));
+          // Only the old domain-wide cookie: trade it for the host-only one on the way back.
+          if (!local && url.protocol === "https:" && sessionIdsIn(cookie, false).length === 0) {
+            upgradeSession = session;
+          }
         } else if (user) {
           // Another team's member: to this team's apps they aren't signed in.
-          headers.set("Cookie", withoutSessionCookie(cookie));
+          headers.set("Cookie", withoutSessionCookies(cookie));
         }
       }
     }
@@ -633,8 +656,9 @@ export default {
       );
       if (refused) return refused;
     }
-    return env[BINDINGS[target.app]].fetch(
+    const response = await env[BINDINGS[target.app]].fetch(
       new Request(forward.toString(), new Request(request, { headers })),
     );
+    return upgradeSession ? withHostOnlySession(response, upgradeSession, url.hostname) : response;
   },
 };

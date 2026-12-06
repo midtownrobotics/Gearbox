@@ -38,6 +38,16 @@ const MEMBERS = [
 ];
 const g3id = async (request: Request) => {
   const url = new URL(request.url);
+  // The console's handoff (G3ID's /auth/handoff/console): sets the cookie on the host it was sent.
+  if (url.pathname === "/api/auth/handoff/console") {
+    return new Response(null, {
+      status: 302,
+      headers: {
+        Location: `${url.origin}/console`,
+        "Set-Cookie": `__Host-g3_session=handed-${url.host}`,
+      },
+    });
+  }
   if (!url.pathname.startsWith("/api/internal/")) return g3idStub(request);
   const path = url.pathname.replace(/^\/api\/internal/, "");
   if (path === "/teams") return Response.json({ ok: true });
