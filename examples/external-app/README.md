@@ -16,20 +16,15 @@ Its page shows what the gateway sent (the gateway secret checked, the team, the 
    ```bash
    CLIENT_ID=gbx_… CLIENT_SECRET=… GATEWAY_SECRET=… node examples/external-app/server.mjs
    ```
-   Or start it with none (`node examples/external-app/server.mjs`) and paste them into the form on its page; they're kept until it stops.
+   Or start it with none (`node examples/external-app/server.mjs`) and paste them into the form on its page; it saves them in `.secrets.json` beside it (kept out of git) for the next start.
 5. Open `http://stats-external-1648.gearbox.localhost:8796/` (or its tile on the home page). The gateway shows its notice first; **Continue**. The gateway remembers the team's apps for a minute, so a new app can say "No such app" until then.
 6. **Sign in with Gearbox**: ID asks you to allow the app, then sends you back signed in.
 
 Settings (environment): `PORT` (3000), `ISSUER` (`http://id.gearbox.localhost:8796/api/oidc`), `SCOPE` (`openid profile email`; add Gearbox scopes the admin chose, like `members:read`), `LOCALHOST` (where `*.localhost` names are, `127.0.0.1`).
 
-## Tests
+## API
 
-The **Tests** page (linked from the app's page) has a button for each check, and **Run all**:
-
-- **ID: OpenID Connect**: discovery, the keys, userinfo, and the refusals (a wrong secret, a made-up or reused code, a redirect elsewhere, no PKCE, an unknown app).
-- **Platform API** (`/api/connect`): an app token, `/me`, `/members`, refreshing your token, a DM to yourself, a post in the app's channel, printers, printing and part lookup. Each passes either way the admin set the app up: with the scope it should work (or say there's no chat or box), without it it should be refused. Run all skips the ones that send a message or print. For a member token with the app's scopes, sign in with the first browser test, or set `SCOPE`.
-- **Gateway**: what reaches the app when a client fakes Gearbox's headers and cookies.
-- **In the browser**: cookies the app sets, a redirect, `Clear-Site-Data`, a too-big and a too-slow answer, and a call from the app's page to the team's API with your cookies.
+The **API** page (linked from the app's page) has a form for each endpoint: ID's token endpoint (an app token, refreshing yours), userinfo, and the platform API (`/connect/me`, members, DMs, a post in the app's channel, printers, printing, part lookup). **Run** shows what was sent and the answer, as formatted JSON. Calls go as you (your sign-in's token) or as the app (run **App token** first). **Sign in asking for every scope** gets a member token with the scopes the admin gave the app.
 
 ## Things to try
 
