@@ -18,6 +18,7 @@ import {
   buttonClass,
   rememberTeam,
   signInUrl,
+  useExternalApps,
   usePageTeamAvatar,
   useTeamApps,
   useTeamNames,
@@ -241,6 +242,8 @@ export function HomePage() {
   const avatar = usePageTeamAvatar();
   const me = useMe();
   const teamApps = useTeamApps(!!me);
+  // The team's own apps this member can open, after the rest (docs/roadmap/connections.md).
+  const externalApps = useExternalApps(!!me);
   const authState = me === undefined ? "checking" : me ? "authenticated" : "unauthenticated";
   // A member signed in on their team's home: the platform's site offers it as "My team".
   useEffect(() => {
@@ -359,6 +362,24 @@ export function HomePage() {
                 </a>
               );
             })}
+          {externalApps.map((app) => (
+            <a
+              key={`external:${app.slug}`}
+              href={app.url}
+              title={app.summary || undefined}
+              className="flex flex-col items-center gap-2 group"
+            >
+              {/* The app's initial on a black tile, like the team's other links. */}
+              <div className="w-16 h-16 rounded-[14px] bg-black flex items-center justify-center shadow-lg transition-transform duration-150 group-hover:scale-110">
+                <span className="text-white text-[30px] font-semibold leading-none" aria-hidden>
+                  {[...app.name][0]?.toUpperCase()}
+                </span>
+              </div>
+              <span className="w-full min-w-0 break-words text-xs text-center leading-tight transition-colors text-secondary-600 group-hover:text-secondary-900">
+                {app.name}
+              </span>
+            </a>
+          ))}
         </div>
 
         <HomeNotifications />

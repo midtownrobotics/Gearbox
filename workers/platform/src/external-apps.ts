@@ -1,21 +1,28 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-import { decryptSecret, encryptSecret, inTeam, withTeam } from "@g3/auth";
+import { decryptSecret, encryptSecret, inTeam, requireAdmin, withTeam } from "@g3/auth";
 import {
   EXTERNAL_APP_SCOPES,
   type ExternalAppScope,
+  demoTeamId,
   externalAppLabel,
+  externalAppOriginVia,
   externalServerUrl,
+  idOriginVia,
   parseExternalAppLabel,
 } from "@g3/site-config";
 import { count, eq } from "drizzle-orm";
-import { externalApps } from "./db/schema";
-import { db, now } from "./lib";
+import { Hono } from "hono";
+import { externalApps, teamAuditLog } from "./db/schema";
+import { db, g3id, now, tellAdmins } from "./lib";
 import type { AppEnv } from "./types";
 
-// A team's external apps (docs/roadmap/connections.md, C.2): apps the team runs on its own server,
-// which members open at <slug>-external-<team>.<platform>. This is the registry: what the team's
-// admins register (Portal's page and its routes are C.5) and what the gateway forwards to (C.3),
-// through GET /internal/teams/:id/external-apps.
+// A team's external apps (docs/roadmap/connections.md, C.2 and C.5): apps the team runs on its own
+// server, which members open at <slug>-external-<team>.<platform>. This is the registry: what the
+// team's admins register on Portal's Apps page (externalAppsRouter, /team/external-apps), what the
+// gateway forwards to (C.3, GET /internal/teams/:id/external-apps) and what the team's home and
+// menu list (`openableExternalApps`). Each app has a sign-in client in G3ID (C.4), made, changed
+// and deleted with it here (`/internal/teams/:id/oidc-clients`); its client secret and the gateway
+// secret are shown to the admin once.
 
 type Env = AppEnv["Bindings"];
 
@@ -40,6 +47,10 @@ export type ExternalApp = {
   openTo: OpenTo;
   scopes: ExternalAppScope[];
   chatChannel: string | null;
+  /** Its sign-in client's id in G3ID (null: not made yet). */
+  clientId: string | null;
+  /** Where members open it. */
+  url: string;
   createdBy: string | null;
   createdAt: number;
   updatedAt: number;
@@ -99,15 +110,57 @@ const local = (env: Env) => Boolean(env.LOCAL_GATEWAY_URL);
 
 type Row = typeof externalApps.$inferSelect;
 
-function shown(row: Row): ExternalApp {
-  const { teamId: _team, gatewaySecret: _secret, scopes, ...rest } = row;
-  return { ...rest, scopes: scopesOf(JSON.parse(scopes)) ?? [] };
+/** Where members open the team's app: its own address (through the dev gateway in local dev). */
+export const externalAppUrl = (env: Env, teamId: string, slug: string) =>
+  `${externalAppOriginVia(env.LOCAL_GATEWAY_URL || undefined, teamId, slug)}/`;
+
+function shown(env: Env, row: Row): ExternalApp {
+  const { teamId, gatewaySecret: _secret, scopes, ...rest } = row;
+  return {
+    ...rest,
+    scopes: scopesOf(JSON.parse(scopes)) ?? [],
+    url: externalAppUrl(env, teamId, row.slug),
+  };
 }
 
 /** The team's external apps, by name. */
 export async function externalAppsOf(env: Env, teamId: string): Promise<ExternalApp[]> {
   const rows = await db(env).select().from(externalApps).where(inTeam(externalApps, teamId)).all();
-  return rows.map(shown).sort((a, b) => a.name.localeCompare(b.name));
+  return rows.map((row) => shown(env, row)).sort((a, b) => a.name.localeCompare(b.name));
+}
+
+type Settings = Pick<
+  ExternalApp,
+  "name" | "summary" | "serverUrl" | "openTo" | "scopes" | "chatChannel"
+>;
+
+/** Checks what an admin entered for an app (all but its address part), or says what's wrong. */
+function settingsOf(env: Env, input: NewExternalApp): Settings | { error: string } {
+  const name = text(input.name);
+  if (!name || name.length > MAX_NAME) {
+    return { error: `Give it a name of up to ${MAX_NAME} characters.` };
+  }
+  const summary = text(input.summary);
+  if (summary.length > MAX_SUMMARY) {
+    return { error: `Its summary can be up to ${MAX_SUMMARY} characters.` };
+  }
+  const server = externalServerUrl(text(input.serverUrl), local(env));
+  if ("error" in server) return { error: server.error };
+  if (!OPEN_TO.includes(input.openTo as OpenTo)) return { error: "Choose who can open it." };
+  const scopes = scopesOf(input.scopes);
+  if (!scopes) return { error: "Choose what it may use from the list." };
+  const chatChannel = text(input.chatChannel) || null;
+  if (scopes.includes("chat:post") && !chatChannel) {
+    return { error: "Choose the channel it may post to." };
+  }
+  return {
+    name,
+    summary,
+    serverUrl: server.url,
+    openTo: input.openTo as OpenTo,
+    scopes,
+    chatChannel: scopes.includes("chat:post") ? chatChannel : null,
+  };
 }
 
 /**
@@ -123,25 +176,8 @@ export async function addExternalApp(
   const slug = text(input.slug).toLowerCase();
   const slugError = slugProblem(teamId, slug);
   if (slugError) return { error: slugError, status: 400 };
-  const name = text(input.name);
-  if (!name || name.length > MAX_NAME) {
-    return { error: `Give it a name of up to ${MAX_NAME} characters.`, status: 400 };
-  }
-  const summary = text(input.summary);
-  if (summary.length > MAX_SUMMARY) {
-    return { error: `Its summary can be up to ${MAX_SUMMARY} characters.`, status: 400 };
-  }
-  const server = externalServerUrl(text(input.serverUrl), local(env));
-  if ("error" in server) return { error: server.error, status: 400 };
-  if (!OPEN_TO.includes(input.openTo as OpenTo)) {
-    return { error: "Choose who can open it.", status: 400 };
-  }
-  const scopes = scopesOf(input.scopes);
-  if (!scopes) return { error: "Choose what it may use from the list.", status: 400 };
-  const chatChannel = text(input.chatChannel) || null;
-  if (scopes.includes("chat:post") && !chatChannel) {
-    return { error: "Choose the channel it may post to.", status: 400 };
-  }
+  const settings = settingsOf(env, input);
+  if ("error" in settings) return { error: settings.error, status: 400 };
 
   const { n } = (await db(env)
     .select({ n: count() })
@@ -162,19 +198,51 @@ export async function addExternalApp(
   const at = now();
   const row = withTeam(teamId, {
     slug,
-    name,
-    summary,
-    serverUrl: server.url,
-    openTo: input.openTo as OpenTo,
-    scopes: JSON.stringify(scopes),
-    chatChannel: scopes.includes("chat:post") ? chatChannel : null,
+    ...settings,
+    scopes: JSON.stringify(settings.scopes),
     gatewaySecret: await encryptSecret(gatewaySecret, env.SECRETS_KEY),
+    clientId: null,
     createdBy: userId,
     createdAt: at,
     updatedAt: at,
   });
   await db(env).insert(externalApps).values(row);
-  return { app: shown(row), gatewaySecret };
+  return { app: shown(env, row), gatewaySecret };
+}
+
+/** Changes one of the team's apps (never its address part); null: no such app. */
+export async function updateExternalApp(
+  env: Env,
+  teamId: string,
+  slug: string,
+  input: NewExternalApp,
+): Promise<{ app: ExternalApp; changed: string[] } | { error: string; status: 400 } | null> {
+  const before = await db(env)
+    .select()
+    .from(externalApps)
+    .where(inTeam(externalApps, teamId, eq(externalApps.slug, slug)))
+    .get();
+  if (!before) return null;
+  const settings = settingsOf(env, input);
+  if ("error" in settings) return { error: settings.error, status: 400 };
+  const labels: [keyof Settings, string][] = [
+    ["name", "Name"],
+    ["summary", "Summary"],
+    ["serverUrl", "Server address"],
+    ["openTo", "Who can open it"],
+    ["scopes", "What it may use"],
+    ["chatChannel", "Channel"],
+  ];
+  const old = shown(env, before);
+  const changed = labels
+    .filter(([key]) => JSON.stringify(old[key]) !== JSON.stringify(settings[key]))
+    .map(([, label]) => label);
+  const [row] = await db(env)
+    .update(externalApps)
+    .set({ ...settings, scopes: JSON.stringify(settings.scopes), updatedAt: now() })
+    .where(inTeam(externalApps, teamId, eq(externalApps.slug, slug)))
+    .returning();
+  return { app: shown(env, row), changed };
 }
 
 /** A new gateway secret for one of the team's apps, shown this once; null: no such app. */
@@ -217,3 +285,179 @@ export async function externalAppRoutes(env: Env, teamId: string): Promise<Exter
     })),
   );
 }
+
+/** Who may open an app, by role: what the team's home and menu list for a member. */
+const canOpen = (openTo: OpenTo, role: { isAdmin: boolean; isMentor: boolean }) =>
+  openTo === "everyone" || role.isAdmin || (openTo === "mentors" && role.isMentor);
+
+/** The team's external apps this member can open, for the team's home and the All Apps menu. */
+export async function openableExternalApps(
+  env: Env,
+  teamId: string,
+  role: { isAdmin: boolean; isMentor: boolean },
+): Promise<{ slug: string; name: string; summary: string; url: string }[]> {
+  return (await externalAppsOf(env, teamId))
+    .filter((app) => canOpen(app.openTo, role))
+    .map(({ slug, name, summary, url }) => ({ slug, name, summary, url }));
+}
+
+// ---- The app's sign-in client in G3ID (C.4) ----
+
+/** Makes or updates the app's client; the client secret only when it's new. */
+async function saveClient(
+  env: Env,
+  teamId: string,
+  app: Pick<ExternalApp, "slug" | "name" | "openTo" | "scopes">,
+): Promise<{ clientId: string; clientSecret?: string } | null> {
+  const res = await g3id(env, `/teams/${encodeURIComponent(teamId)}/oidc-clients`, {
+    method: "PUT",
+    body: { slug: app.slug, name: app.name, openTo: app.openTo, scopes: app.scopes },
+  });
+  if (!res.ok) {
+    console.error(
+      "[external-apps] saving the client",
+      res.status,
+      await res.text().catch(() => ""),
+    );
+    return null;
+  }
+  return (await res.json()) as { clientId: string; clientSecret?: string };
+}
+
+/** Deletes the app's client, and with it everything members gave it. */
+async function deleteClient(env: Env, teamId: string, clientId: string): Promise<boolean> {
+  const res = await g3id(
+    env,
+    `/teams/${encodeURIComponent(teamId)}/oidc-clients/${encodeURIComponent(clientId)}`,
+    { method: "DELETE" },
+  );
+  return res.ok || res.status === 404;
+}
+
+/** A line in the team's log: an app's name and what changed (never a secret's value). */
+async function logChange(
+  env: Env,
+  teamId: string,
+  userId: string,
+  name: string,
+  changed: string[],
+) {
+  await db(env)
+    .insert(teamAuditLog)
+    .values({
+      id: crypto.randomUUID(),
+      teamId,
+      userId,
+      action: "settings_changed",
+      app: "portal",
+      details: JSON.stringify({ what: `External app ${name}`, changed }),
+      createdAt: now(),
+    });
+}
+
+const SECRET_KINDS = { client: "Client secret", gateway: "Gateway secret" } as const;
+
+/**
+ * The team's admins manage its external apps (Portal's Apps page), at /team/external-apps. Adding
+ * one makes its client in G3ID; the client and gateway secrets are answered once, when made or
+ * replaced. Every change goes in the team's log and to the team's admins on chat.
+ */
+export const externalAppsRouter = new Hono<AppEnv>()
+  .use("*", requireAdmin)
+  // With the issuer the apps' sign-in libraries are given (G3ID's, C.4).
+  .get("/", async (c) =>
+    c.json({
+      apps: await externalAppsOf(c.env, c.get("teamId")),
+      issuer: `${idOriginVia(c.env.LOCAL_GATEWAY_URL || undefined)}/api/oidc`,
+      max: MAX_EXTERNAL_APPS,
+    }),
+  )
+  .post("/", async (c) => {
+    const teamId = c.get("teamId");
+    if (teamId === demoTeamId) return c.json({ error: "The demo can't add apps." }, 403);
+    const input = (await c.req.json().catch(() => null)) as NewExternalApp | null;
+    if (!input) return c.json({ error: "Fill in the app's details." }, 400);
+    const added = await addExternalApp(c.env, teamId, input, c.get("userId"));
+    if ("error" in added) return c.json({ error: added.error }, added.status);
+    const client = await saveClient(c.env, teamId, added.app);
+    if (!client?.clientSecret) {
+      await removeExternalApp(c.env, teamId, added.app.slug);
+      return c.json({ error: "Couldn't set up the app's sign-in. Try again." }, 502);
+    }
+    await db(c.env)
+      .update(externalApps)
+      .set({ clientId: client.clientId })
+      .where(inTeam(externalApps, teamId, eq(externalApps.slug, added.app.slug)));
+    await logChange(c.env, teamId, c.get("userId"), added.app.name, ["Added"]);
+    await tellAdmins(
+      c.env,
+      teamId,
+      `${c.get("userDisplayName")} added the external app **${added.app.name}** at ${added.app.url}`,
+    );
+    return c.json({
+      app: { ...added.app, clientId: client.clientId },
+      clientSecret: client.clientSecret,
+      gatewaySecret: added.gatewaySecret,
+    });
+  })
+  .put("/:slug", async (c) => {
+    const teamId = c.get("teamId");
+    const input = (await c.req.json().catch(() => null)) as NewExternalApp | null;
+    if (!input) return c.json({ error: "Fill in the app's details." }, 400);
+    const updated = await updateExternalApp(c.env, teamId, c.req.param("slug"), input);
+    if (!updated) return c.json({ error: "No such app." }, 404);
+    if ("error" in updated) return c.json({ error: updated.error }, updated.status);
+    // Its name, who can open it and what it may use are its client's too.
+    const client = await saveClient(c.env, teamId, updated.app);
+    if (!client)
+      return c.json({ error: "Saved, but its sign-in wasn't updated. Save again." }, 502);
+    if (updated.changed.length > 0) {
+      await logChange(c.env, teamId, c.get("userId"), updated.app.name, updated.changed);
+    }
+    return c.json({ app: updated.app });
+  })
+  // A new client or gateway secret, answered this once; the old one stops working.
+  .post("/:slug/secrets/:kind", async (c) => {
+    const teamId = c.get("teamId");
+    const kind = c.req.param("kind");
+    if (kind !== "client" && kind !== "gateway") return c.json({ error: "No such secret." }, 404);
+    const app = (await externalAppsOf(c.env, teamId)).find((a) => a.slug === c.req.param("slug"));
+    if (!app) return c.json({ error: "No such app." }, 404);
+    let secret: string | null;
+    if (kind === "gateway") {
+      secret = await rotateGatewaySecret(c.env, teamId, app.slug);
+    } else {
+      if (!app.clientId) return c.json({ error: "No such app." }, 404);
+      const res = await g3id(
+        c.env,
+        `/teams/${encodeURIComponent(teamId)}/oidc-clients/${encodeURIComponent(app.clientId)}/secret`,
+        { method: "POST" },
+      );
+      secret = res.ok ? ((await res.json()) as { clientSecret: string }).clientSecret : null;
+    }
+    if (!secret) return c.json({ error: "Couldn't make a new secret. Try again." }, 502);
+    await logChange(c.env, teamId, c.get("userId"), app.name, [SECRET_KINDS[kind]]);
+    await tellAdmins(
+      c.env,
+      teamId,
+      `${c.get("userDisplayName")} replaced the ${SECRET_KINDS[kind].toLowerCase()} of the external app **${app.name}**. The old one no longer works.`,
+    );
+    return c.json({ secret });
+  })
+  // Removes the app: nobody can open or sign in to it, and members' sign-ins to it are forgotten.
+  .delete("/:slug", async (c) => {
+    const teamId = c.get("teamId");
+    const app = (await externalAppsOf(c.env, teamId)).find((a) => a.slug === c.req.param("slug"));
+    if (!app) return c.json({ error: "No such app." }, 404);
+    if (app.clientId && !(await deleteClient(c.env, teamId, app.clientId))) {
+      return c.json({ error: "Couldn't remove its sign-in. Try again." }, 502);
+    }
+    await removeExternalApp(c.env, teamId, app.slug);
+    await logChange(c.env, teamId, c.get("userId"), app.name, ["Removed"]);
+    await tellAdmins(
+      c.env,
+      teamId,
+      `${c.get("userDisplayName")} removed the external app **${app.name}**.`,
+    );
+    return c.json({ ok: true });
+  });

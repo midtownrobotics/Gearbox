@@ -444,4 +444,50 @@ describe("OpenID Connect for external apps", () => {
       expect(left?.n).toBe(0);
     }
   });
+
+  it("lists the apps a member allowed, and takes one back", async () => {
+    const client = await newClient();
+    const userId = await createUser();
+    const cookie = await sessionCookie(userId);
+    expect(await (await g3id("/oidc/grants", { cookie })).json()).toEqual([]);
+
+    const tokens = (await (await signIn(client, userId)).json()) as { access_token: string };
+    const granted = await g3id("/oidc/grants", { cookie });
+    expect(granted.headers.get("Cache-Control")).toBe("no-store");
+    const list = (await granted.json()) as { clientId: string; name: string; url: string }[];
+    expect(list).toMatchObject([
+      { clientId: client.clientId, name: "Robot Stats", url: `${client.origin}/` },
+    ]);
+
+    // Another member can't take it back for them.
+    const other = await sessionCookie(await createUser());
+    expect(
+      (await g3id(`/oidc/grants/${client.clientId}`, { method: "DELETE", cookie: other })).status,
+    ).toBe(404);
+
+    expect(
+      (await g3id(`/oidc/grants/${client.clientId}`, { method: "DELETE", cookie })).status,
+    ).toBe(200);
+    expect(await (await g3id("/oidc/grants", { cookie })).json()).toEqual([]);
+    expect(
+      (
+        await g3id("/oidc/userinfo", {
+          headers: { Authorization: `Bearer ${tokens.access_token}` },
+        })
+      ).status,
+    ).toBe(401);
+    const again = await authRequest(client);
+    const asked = (await (await g3id(`/oidc/consent?${again.query}`, { cookie })).json()) as {
+      consented: boolean;
+    };
+    expect(asked.consented).toBe(false);
+
+    expect((await g3id("/oidc/grants")).status).toBe(401);
+    const kiosk = await sessionCookie(userId);
+    await testEnv.SESSIONS.put(
+      `session:${kiosk.split("=")[1]}:meta`,
+      JSON.stringify({ sessionType: "pin", kioskDeviceId: 1 }),
+    );
+    expect((await g3id("/oidc/grants", { cookie: kiosk })).status).toBe(403);
+  });
 });

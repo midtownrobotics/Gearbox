@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-import { type AppName, apiPath } from "@g3/site-config";
+import { type AppName, type ExternalAppScope, apiPath } from "@g3/site-config";
 import { redirectToSignIn } from "@g3/ui";
 
 // The platform's API for the team's own pages (workers/platform/src/team.ts), through the
@@ -32,6 +32,23 @@ export type LibraryApp = TeamApp & {
   /** Switched on the Integrations page, not Manage Apps (Edge's boxes). */
   onIntegrations: boolean;
 };
+
+/** One of the team's external apps, as its admins see it (never a secret). */
+export type ExternalApp = {
+  slug: string;
+  name: string;
+  summary: string;
+  serverUrl: string;
+  openTo: "everyone" | "mentors" | "admins";
+  scopes: ExternalAppScope[];
+  chatChannel: string | null;
+  clientId: string | null;
+  /** Where members open it. */
+  url: string;
+};
+
+/** The team's external apps, the sign-in address their servers use and how many it may have. */
+export type ExternalAppList = { apps: ExternalApp[]; issuer: string; max: number };
 
 export type LogEntry = {
   id: string;

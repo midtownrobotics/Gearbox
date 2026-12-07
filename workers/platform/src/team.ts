@@ -18,6 +18,7 @@ import {
   teamAuditLog,
   teams,
 } from "./db/schema";
+import { openableExternalApps } from "./external-apps";
 import { accounts, db, now, tellAdmins } from "./lib";
 import { canMove, idInProgram, runMove, startMove, unfinishedMove } from "./moves";
 import {
@@ -279,6 +280,14 @@ export const teamRouter = new Hono<AppEnv>()
         name: MANIFESTS[slug].name,
         summary: MANIFESTS[slug].summary,
       })),
+      // The team's own apps this member can open (docs/roadmap/connections.md): never on a kiosk.
+      external:
+        c.get("sessionType") === "pin"
+          ? []
+          : await openableExternalApps(c.env, c.get("teamId"), {
+              isAdmin: c.get("userIsAdmin"),
+              isMentor: c.get("userIsMentor"),
+            }),
       isAdmin: c.get("userIsAdmin"),
     });
   })

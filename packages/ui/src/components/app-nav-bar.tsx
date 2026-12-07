@@ -14,7 +14,7 @@ import {
 } from "@g3/site-config";
 import { type ComponentType, type ReactNode, useEffect, useRef, useState } from "react";
 import { pageApp, pagePathname } from "../app-path";
-import { useSignedInUser, useTeamApps } from "../session";
+import { useExternalApps, useSignedInUser, useTeamApps } from "../session";
 import { usePageTeamAvatar, useTeamIcon, useTeamUiSettings } from "../team-ui";
 import { useTheme } from "../theme";
 import {
@@ -219,6 +219,8 @@ export function AppNavBar({
     : title;
   const user = useSignedInUser(team ? signedIn : false);
   const enabled = useTeamApps(allApps && !!user);
+  // The team's own apps, after its built-in ones.
+  const external = useExternalApps(allApps && !!user);
   // The app's icon, with its accent in the team's color.
   const teamIcon = useTeamIcon(team ? icon : undefined);
   // The team's avatar in its place, when the team shows it (Team Appearance) and has one.
@@ -248,6 +250,11 @@ export function AppNavBar({
                   href: appUrl(key),
                 }))
             : []),
+          ...external.map((app) => ({
+            key: `external:${app.slug}`,
+            label: app.name,
+            href: app.url,
+          })),
         ]
       : [];
   // "Need help?": the doc about this page, else the app's front page in the docs

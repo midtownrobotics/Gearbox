@@ -542,3 +542,53 @@ export async function tokenHolder(
   if (!member || !client || cantSignIn(client, member)) return null;
   return { member, scope: token.scope };
 }
+
+// ---- What a member allowed ----
+
+/** The apps a member said yes to, for Portal's Account page: newest first. */
+export async function grantsOf(
+  env: Env,
+  userId: string,
+): Promise<{ clientId: string; name: string; url: string; items: string[]; grantedAt: number }[]> {
+  const rows = await createDb(env.DB)
+    .select({
+      clientId: oidcGrants.clientId,
+      scope: oidcGrants.scope,
+      grantedAt: oidcGrants.grantedAt,
+      name: oidcClients.name,
+      slug: oidcClients.slug,
+      teamId: oidcClients.teamId,
+    })
+    .from(oidcGrants)
+    .innerJoin(oidcClients, eq(oidcClients.id, oidcGrants.clientId))
+    .where(eq(oidcGrants.userId, userId))
+    .all();
+  return rows
+    .sort((a, b) => b.grantedAt - a.grantedAt)
+    .map((row) => ({
+      clientId: row.clientId,
+      name: row.name,
+      url: `${externalAppOriginVia(env.LOCAL_GATEWAY_URL || undefined, row.teamId, row.slug)}/`,
+      items: consentItems(row.scope),
+      grantedAt: row.grantedAt,
+    }));
+}
+
+/**
+ * Takes back what a member gave an app: its tokens stop working and they're asked again next
+ * time. False when they hadn't given it anything.
+ */
+export async function revokeGrant(env: Env, userId: string, clientId: string): Promise<boolean> {
+  const db = createDb(env.DB);
+  const [, , removed] = await db.batch([
+    db
+      .delete(oidcTokens)
+      .where(and(eq(oidcTokens.clientId, clientId), eq(oidcTokens.userId, userId))),
+    db.delete(oidcCodes).where(and(eq(oidcCodes.clientId, clientId), eq(oidcCodes.userId, userId))),
+    db
+      .delete(oidcGrants)
+      .where(and(eq(oidcGrants.clientId, clientId), eq(oidcGrants.userId, userId)))
+      .returning({ clientId: oidcGrants.clientId }),
+  ]);
+  return removed.length > 0;
+}

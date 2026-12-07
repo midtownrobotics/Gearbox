@@ -19,7 +19,7 @@ import packageJson from "../package.json";
 import { consoleRouter, tellOperators } from "./console";
 import { numberReports, teams } from "./db/schema";
 import { maybeResetDemo, resetDemo } from "./demo";
-import { externalAppRoutes } from "./external-apps";
+import { externalAppRoutes, externalAppsRouter } from "./external-apps";
 import { db, g3id, now } from "./lib";
 import { movedTo, retryMoves, unfinishedMove } from "./moves";
 import { reportsRouter, syncReports } from "./reports";
@@ -526,6 +526,7 @@ const routes = app
   })
   .route("/console", consoleRouter)
   .route("/team/reports", reportsRouter)
+  .route("/team/external-apps", externalAppsRouter)
   .route("/team", teamRouter);
 
 export type PlatformApp = typeof routes;

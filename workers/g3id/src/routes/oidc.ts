@@ -16,9 +16,11 @@ import {
   consented,
   deleteClient,
   exchangeCode,
+  grantsOf,
   issuer,
   oidcReady,
   publicKeys,
+  revokeGrant,
   rotateClientSecret,
   saveClient,
   signedIn,
@@ -36,6 +38,8 @@ import type { AppEnv } from "../types";
 //   POST /oidc/consent     (the team's address) the member's yes or no: back to the app
 //   POST /oidc/token       the app's server trades the code for an ID token and access token
 //   GET  /oidc/userinfo    the member's claims, for an access token
+//   GET  /oidc/grants, DELETE /oidc/grants/:clientId   (the team's address) the apps a member
+//                          allowed, for Portal's Account page, and taking one back
 // The platform makes, changes and deletes each app's client at /internal/teams/:id/oidc-clients.
 
 const notReady = {
@@ -215,6 +219,31 @@ export const oidcRouter = new Hono<AppEnv>()
       });
     }
     return c.json(claimsOf(holder.member, holder.scope), 200, noStore);
+  });
+
+/** The signed-in member for their own grants: never a kiosk's PIN session. */
+async function grantHolder(c: Parameters<typeof signedIn>[0]) {
+  const who = await signedIn(c);
+  if (!who?.member) return { error: c.json({ error: "Sign in first." }, 401, noStore) };
+  if (who.kiosk) {
+    return { error: c.json({ error: "Not on a kiosk." }, 403, noStore) };
+  }
+  return { member: who.member };
+}
+
+oidcRouter
+  .get("/grants", async (c) => {
+    const who = await grantHolder(c);
+    if ("error" in who) return who.error;
+    return c.json(await grantsOf(c.env, who.member.id), 200, noStore);
+  })
+  .delete("/grants/:clientId", async (c) => {
+    const who = await grantHolder(c);
+    if ("error" in who) return who.error;
+    if (!(await revokeGrant(c.env, who.member.id, c.req.param("clientId")))) {
+      return c.json({ error: "You haven't allowed that app." }, 404, noStore);
+    }
+    return c.json({ ok: true }, 200, noStore);
   });
 
 type ConsentProblem = {

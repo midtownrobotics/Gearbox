@@ -2,6 +2,7 @@
 import { env } from "cloudflare:test";
 import { exports } from "cloudflare:workers";
 import { externalServerUrl, site } from "@g3/site-config";
+import { type TestUser, asUser, teamUsers } from "@g3/testing/users";
 import { describe, expect, it } from "vitest";
 import {
   MAX_EXTERNAL_APPS,
@@ -211,5 +212,141 @@ describe("registering an external app", () => {
     expect(rotated).not.toBe(added.gatewaySecret);
     expect((await routesOf(team))[0].gatewaySecret).toBe(rotated);
     expect(await rotateGatewaySecret(testEnv, team, "nothing")).toBeNull();
+  });
+});
+
+describe("the team's admins manage external apps on Portal", () => {
+  const call = (user: TestUser, path: string, init: { method?: string; body?: unknown } = {}) =>
+    exports.default.fetch(new Request(`http://platform/api${path}`, asUser(user, init)));
+
+  const clients = async (team: string) =>
+    (await (
+      await testEnv.G3ID.fetch(`http://g3id/api/internal/teams/${team}/oidc-clients`)
+    ).json()) as [string, unknown][];
+
+  it("adds one with its sign-in client, showing both secrets once", async () => {
+    const team = await newTeam();
+    const { admin } = teamUsers(team);
+    const res = await call(admin, "/team/external-apps", { method: "POST", body: stats });
+    expect(res.status).toBe(200);
+    const added = (await res.json()) as {
+      app: { clientId: string; url: string };
+      clientSecret: string;
+      gatewaySecret: string;
+    };
+    expect(added.app.clientId).toBe(`gbx-${team}-stats`);
+    expect(added.app.url).toBe(`https://stats-external-${team.slice(3)}.${site.platformDomain}/`);
+    expect(added.clientSecret).toBe(`secret-gbx-${team}-stats`);
+    expect(added.gatewaySecret).toMatch(/^[A-Za-z0-9_-]{43}$/);
+    expect(await clients(team)).toEqual([
+      [
+        `gbx-${team}-stats`,
+        { slug: "stats", name: "Robot Stats", openTo: "everyone", scopes: ["members:read"] },
+      ],
+    ]);
+
+    const list = (await (await call(admin, "/team/external-apps")).json()) as {
+      apps: { slug: string; clientId: string }[];
+      issuer: string;
+    };
+    expect(list.apps).toMatchObject([{ slug: "stats", clientId: `gbx-${team}-stats` }]);
+    expect(list.issuer).toBe(`https://id.${site.platformDomain}/api/oidc`);
+    expect(JSON.stringify(list)).not.toContain(added.gatewaySecret);
+
+    const log = (await (await call(admin, "/team/log")).json()) as { details: unknown }[];
+    expect(log[0].details).toEqual({ what: "External app Robot Stats", changed: ["Added"] });
+  });
+
+  it("is only for admins, never on a kiosk", async () => {
+    const team = await newTeam();
+    const { student, mentor, kioskAdmin: kiosk } = teamUsers(team);
+    for (const user of [student, mentor, kiosk]) {
+      expect((await call(user, "/team/external-apps")).status).toBe(403);
+      expect(
+        (await call(user, "/team/external-apps", { method: "POST", body: stats })).status,
+      ).toBe(403);
+    }
+  });
+
+  it("keeps nothing when its sign-in client can't be made", async () => {
+    const team = await newTeam();
+    const { admin } = teamUsers(team);
+    const res = await call(admin, "/team/external-apps", {
+      method: "POST",
+      body: { ...stats, name: "fail" },
+    });
+    expect(res.status).toBe(502);
+    expect(await externalAppsOf(testEnv, team)).toEqual([]);
+  });
+
+  it("changes one and its client, logging which parts", async () => {
+    const team = await newTeam();
+    const { admin } = teamUsers(team);
+    await call(admin, "/team/external-apps", { method: "POST", body: stats });
+    const res = await call(admin, "/team/external-apps/stats", {
+      method: "PUT",
+      body: { ...stats, name: "Stats", openTo: "mentors", slug: "ignored" },
+    });
+    expect(res.status).toBe(200);
+    expect(await res.json()).toMatchObject({ app: { slug: "stats", name: "Stats" } });
+    expect((await clients(team))[0][1]).toMatchObject({ name: "Stats", openTo: "mentors" });
+    const log = (await (await call(admin, "/team/log")).json()) as { details: unknown }[];
+    expect(log[0].details).toEqual({
+      what: "External app Stats",
+      changed: ["Name", "Who can open it"],
+    });
+    expect(
+      (await call(admin, "/team/external-apps/nope", { method: "PUT", body: stats })).status,
+    ).toBe(404);
+  });
+
+  it("replaces either secret, once", async () => {
+    const team = await newTeam();
+    const { admin } = teamUsers(team);
+    await call(admin, "/team/external-apps", { method: "POST", body: stats });
+    const client = await call(admin, "/team/external-apps/stats/secrets/client", {
+      method: "POST",
+    });
+    expect(await client.json()).toEqual({ secret: `new-secret-gbx-${team}-stats` });
+    const gateway = (await (
+      await call(admin, "/team/external-apps/stats/secrets/gateway", { method: "POST" })
+    ).json()) as { secret: string };
+    expect((await routesOf(team))[0].gatewaySecret).toBe(gateway.secret);
+    expect(
+      (await call(admin, "/team/external-apps/stats/secrets/other", { method: "POST" })).status,
+    ).toBe(404);
+  });
+
+  it("removes one and its client", async () => {
+    const team = await newTeam();
+    const { admin } = teamUsers(team);
+    await call(admin, "/team/external-apps", { method: "POST", body: stats });
+    expect((await call(admin, "/team/external-apps/stats", { method: "DELETE" })).status).toBe(200);
+    expect(await externalAppsOf(testEnv, team)).toEqual([]);
+    expect(await clients(team)).toEqual([[`gbx-${team}-stats`, "deleted"]]);
+    expect((await call(admin, "/team/external-apps/stats", { method: "DELETE" })).status).toBe(404);
+  });
+
+  it("lists on the home and menu only the apps a member can open, and none on a kiosk", async () => {
+    const team = await newTeam();
+    const { admin, mentor, student, kioskAdmin: kiosk } = teamUsers(team);
+    for (const [slug, openTo] of [
+      ["all", "everyone"],
+      ["coach", "mentors"],
+      ["boss", "admins"],
+    ]) {
+      await call(admin, "/team/external-apps", {
+        method: "POST",
+        body: { ...stats, slug, name: slug, openTo },
+      });
+    }
+    const listed = async (user: TestUser) =>
+      ((await (await call(user, "/team/apps")).json()) as { external: { slug: string }[] }).external
+        .map((a) => a.slug)
+        .sort();
+    expect(await listed(admin)).toEqual(["all", "boss", "coach"]);
+    expect(await listed(mentor)).toEqual(["all", "coach"]);
+    expect(await listed(student)).toEqual(["all"]);
+    expect(await listed(kiosk)).toEqual([]);
   });
 });

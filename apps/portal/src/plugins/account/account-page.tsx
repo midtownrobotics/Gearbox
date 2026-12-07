@@ -17,6 +17,7 @@ import { useEffect, useRef, useState } from "react";
 import { FaDiscord, FaGithub, FaGoogle, FaSlack, FaSteam } from "react-icons/fa";
 import { Link } from "react-router-dom";
 import { g3id as api } from "../../lib/api";
+import { AllowedAppsCard } from "./allowed-apps-card";
 import { PasswordSection } from "./password-card";
 
 type Identity = {
@@ -438,6 +439,8 @@ export function AccountPage() {
           {pinError && !pin && <p className="text-xs text-red-700 text-center mt-2">{pinError}</p>}
         </Card>
       )}
+
+      {me.sessionType === "oauth" && <AllowedAppsCard />}
 
       <div className="flex items-center justify-between">
         <p className="text-xs text-secondary-500">

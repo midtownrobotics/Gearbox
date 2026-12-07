@@ -74,18 +74,28 @@ export function useSignedInUser(signedIn?: boolean | null): SignedInUser | null 
   return value;
 }
 
-let teamApps: Promise<ReadonlySet<string> | "all"> | null = null;
+/** One of the team's own apps (docs/roadmap/connections.md) that the member can open. */
+export type ExternalTeamApp = { slug: string; name: string; summary: string; url: string };
 
-function loadTeamApps(): Promise<ReadonlySet<string> | "all"> {
+type LoadedApps = { on: ReadonlySet<string> | "all"; external: ExternalTeamApp[] };
+
+let teamApps: Promise<LoadedApps> | null = null;
+
+function loadApps(): Promise<LoadedApps> {
   teamApps ??= fetch(`${apiPath("platform")}/team/apps`, { credentials: "include" })
     .then(async (res) => {
       if (!res.ok) throw new Error();
-      const data = (await res.json()) as { apps: { slug: string }[] };
-      return new Set(data.apps.map((app) => app.slug));
+      const data = (await res.json()) as {
+        apps: { slug: string }[];
+        external?: ExternalTeamApp[];
+      };
+      return { on: new Set(data.apps.map((app) => app.slug)), external: data.external ?? [] };
     })
-    .catch(() => "all" as const);
+    .catch(() => ({ on: "all" as const, external: [] }));
   return teamApps;
 }
+
+const loadTeamApps = async () => (await loadApps()).on;
 
 /**
  * The apps the signed-in user's team has on (the platform's app library), by slug: null while
@@ -98,6 +108,20 @@ export function useTeamApps(signedIn: boolean): ReadonlySet<string> | "all" | nu
     if (!signedIn) return setApps(null);
     let live = true;
     loadTeamApps().then((loaded) => live && setApps(loaded));
+    return () => {
+      live = false;
+    };
+  }, [signedIn]);
+  return apps;
+}
+
+/** The team's own apps the signed-in member can open, by name: empty while asked or signed out. */
+export function useExternalApps(signedIn: boolean): ExternalTeamApp[] {
+  const [apps, setApps] = useState<ExternalTeamApp[]>([]);
+  useEffect(() => {
+    if (!signedIn) return setApps([]);
+    let live = true;
+    loadApps().then((loaded) => live && setApps(loaded.external));
     return () => {
       live = false;
     };

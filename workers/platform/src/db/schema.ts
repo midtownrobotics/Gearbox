@@ -296,6 +296,8 @@ export const externalApps = sqliteTable(
     chatChannel: text("chat_channel"),
     /** Encrypted with SECRETS_KEY (`encryptSecret` in @g3/auth). */
     gatewaySecret: text("gateway_secret").notNull(),
+    /** Its sign-in client in G3ID (migration 0021): null only while it's being made. */
+    clientId: text("client_id"),
     createdBy: text("created_by"),
     createdAt: integer("created_at").notNull(),
     updatedAt: integer("updated_at").notNull(),

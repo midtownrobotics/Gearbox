@@ -63,11 +63,13 @@ export {
 } from "./team-ui";
 export { forgetTeam, rememberedTeam, rememberTeam } from "./my-team";
 export {
+  type ExternalTeamApp,
   type SignedInUser,
   type TeamChat,
   appOn,
   chatName,
   useAppOn,
+  useExternalApps,
   useSignedInUser,
   useTeamApps,
   useTeamChat,
