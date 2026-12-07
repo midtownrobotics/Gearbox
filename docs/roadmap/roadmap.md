@@ -55,7 +55,7 @@ As of 10 October 2026, five of the six Phase 0 steps are done on `main`, Phase 1
 
 | Change | Roadmap step | Pull request |
 | --- | --- | --- |
-| Teams building an external app have a written contract (`docs/external-apps.md`: the gateway's headers and limits, sign-in, the platform API, running against local Gearbox) and an example app to start from (`examples/hello-gearbox`, Node with `openid-client`) | External apps C.7 ([connections.md](connections.md)) | This PR |
+| Teams building an external app have a written contract (`apps/platform/docs/reference/external-apps.md`, on the docs site under Reference: the gateway's headers and limits, sign-in, the platform API, running against local Gearbox) and an example app to start from (`examples/hello-gearbox`, Node with `openid-client`) | External apps C.7 ([connections.md](connections.md)) | This PR |
 | A team's external apps can use the platform API at `id.<platform>/api/connect` with the scopes its admins chose: the team's members, DMs and posts in its channel on the team's chat (with the app's name), printing and part lookup on its boxes. Member tokens act as the member and are refreshed; app tokens (client credentials) act as the app. Every call and every message is limited per app | External apps C.6 ([connections.md](connections.md)) | This PR |
 | A team's admins add, edit and remove its external apps on Manage Apps (each with its sign-in client in ID, the client and gateway secrets shown once and replaceable, changes in the team's log and told to admins), members see the ones they can open on the home page and in the All Apps menu, and the Account page lists the apps a member allowed, with Remove | External apps C.5 ([connections.md](connections.md)) | This PR |
 | ID is an OpenID Connect provider for a team's external apps: discovery, keys, token and userinfo at `id.<platform>/api/oidc`, and a consent page on the team's `/id/authorize` that only the team's active members the app is open to can use (never a kiosk). Clients are made by the platform (none yet: C.5), moved and deleted with the team | External apps C.4 ([connections.md](connections.md)) | This PR |
@@ -506,7 +506,7 @@ After Phase 6 a team can build its own variant of an app, submit it, and see it 
 
 **Done when:** one variant from outside your team has gone from fork to published without anyone touching Cloudflare by hand.
 
-**External apps** are the other way in: a team's own app on its own server, never merged here, reached through the gateway at `<app>-external-<team>` and signed in with ID. Plan: [connections.md](connections.md) (C.1 to C.7 done); for app makers, [external-apps.md](../external-apps.md).
+**External apps** are the other way in: a team's own app on its own server, never merged here, reached through the gateway at `<app>-external-<team>` and signed in with ID. Plan: [connections.md](connections.md) (C.1 to C.7 done); for app makers, [Building an external app](../../apps/platform/docs/reference/external-apps.md) (docs site, Reference).
 
 ## Edge: boxes and the services apps run on them
 

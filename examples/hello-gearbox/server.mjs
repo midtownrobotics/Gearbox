@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Hello Gearbox: a small external app for a Gearbox team (docs/external-apps.md).
+// Hello Gearbox: a small external app for a Gearbox team (apps/platform/docs/reference/external-apps.md).
 //
 // It shows the parts every external app needs:
 // - checking each request came through Gearbox's gateway (the gateway secret);

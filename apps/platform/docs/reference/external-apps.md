@@ -1,13 +1,17 @@
-# Building an external app
+---
+title: Building an external app
+summary: For a team writing its own app: what its server gets from Gearbox, how members sign in to it, and what it can call.
+order: 3
+---
 
 An external app is your team's own app, on your own server, that your team's members open from Gearbox like a built-in app. Gearbox gives it an address on the platform, signs your members in to it, and lets it use your team's members, chat and edge boxes, as far as your team's admins allow. Gearbox doesn't host, review or store it.
 
-This is the contract between Gearbox and your app: what your server gets, what it must do, and what it can call. Version 1 (December 2026). The example app is `examples/hello-gearbox` (Node, `openid-client`).
+This is the contract between Gearbox and your app: what your server gets, what it must do, and what it can call. Version 1 (December 2026). To start from an example, see [Hello Gearbox](https://github.com/midtownrobotics/Gearbox/tree/public/examples/hello-gearbox), a small app in Node.
 
 ## What you need
 
 - A server reachable at a public **https** address (`https://stats.example.org`), never an IP address or a local network's name. Any language works: sign-in is standard OpenID Connect.
-- A team admin, who adds the app on **Admin → Manage Apps → External apps** with:
+- A team admin, who adds the app at the end of [Manage Apps](team:portal/admin/apps), under **External apps**, with:
   - **Web address**: the start of its address on Gearbox. `stats` gives `https://stats-external-1648.<platform>` (`stats-external-ftc12345` for an FTC team). Lowercase letters, digits and hyphens.
   - **Server address**: your server's address. Gearbox forwards to it.
   - **Who can open it**: everyone, mentors and admins, or admins only. ID checks it at sign-in.
