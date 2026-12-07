@@ -4,6 +4,7 @@ import { Hono } from "hono";
 import {
   type AuthRequest,
   type Member,
+  appToken,
   approve,
   backToApp,
   cantSignIn,
@@ -20,6 +21,7 @@ import {
   issuer,
   oidcReady,
   publicKeys,
+  refreshMemberToken,
   revokeGrant,
   rotateClientSecret,
   saveClient,
@@ -36,7 +38,9 @@ import type { AppEnv } from "../types";
 //                          ID's /authorize page there, the only place its session cookie goes
 //   GET  /oidc/consent     (the team's address) what the page shows: who's asking for what
 //   POST /oidc/consent     (the team's address) the member's yes or no: back to the app
-//   POST /oidc/token       the app's server trades the code for an ID token and access token
+//   POST /oidc/token       the app's server trades the code for an ID token, access token and
+//                          refresh token; or a refresh token for new ones; or asks for an app
+//                          token (client credentials), which acts as the app itself
 //   GET  /oidc/userinfo    the member's claims, for an access token
 //   GET  /oidc/grants, DELETE /oidc/grants/:clientId   (the team's address) the apps a member
 //                          allowed, for Portal's Account page, and taking one back
@@ -61,7 +65,7 @@ export const oidcRouter = new Hono<AppEnv>()
       userinfo_endpoint: `${base}/userinfo`,
       jwks_uri: `${base}/jwks`,
       response_types_supported: ["code"],
-      grant_types_supported: ["authorization_code"],
+      grant_types_supported: ["authorization_code", "refresh_token", "client_credentials"],
       subject_types_supported: ["public"],
       id_token_signing_alg_values_supported: ["RS256"],
       scopes_supported: ["openid", "profile", "email", ...Object.keys(EXTERNAL_APP_SCOPES)],
@@ -183,11 +187,26 @@ export const oidcRouter = new Hono<AppEnv>()
         { ...noStore, "WWW-Authenticate": 'Basic realm="gearbox"' },
       );
     }
-    if (field("grant_type") !== "authorization_code") {
+    const grant = field("grant_type");
+    if (grant === "client_credentials") {
+      return c.json(await appToken(c.env, client, field("scope")), 200, noStore);
+    }
+    if (grant === "refresh_token") {
+      const refreshed = await refreshMemberToken(c.env, client, field("refresh_token"));
+      if ("error" in refreshed) {
+        return c.json(
+          { error: refreshed.error, error_description: refreshed.description },
+          refreshed.status,
+          noStore,
+        );
+      }
+      return c.json(refreshed, 200, noStore);
+    }
+    if (grant !== "authorization_code") {
       return c.json(
         {
           error: "unsupported_grant_type",
-          error_description: "Only authorization_code is supported.",
+          error_description: "Use authorization_code, refresh_token or client_credentials.",
         },
         400,
         noStore,
@@ -212,7 +231,8 @@ export const oidcRouter = new Hono<AppEnv>()
   .on(["GET", "POST"], "/userinfo", async (c) => {
     const token = c.req.header("Authorization")?.match(/^Bearer\s+(.+)$/i)?.[1] ?? "";
     const holder = token ? await tokenHolder(c.env, token) : null;
-    if (!holder) {
+    // A member's claims: an app's own token has no member.
+    if (!holder?.member) {
       return c.json({ error: "invalid_token" }, 401, {
         ...noStore,
         "WWW-Authenticate": 'Bearer error="invalid_token"',

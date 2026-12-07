@@ -62,6 +62,7 @@ const DELETE_TEAM = [
   `UPDATE discord_installations SET installed_by = NULL WHERE installed_by IN ${MEMBERS}`,
   // External apps' sign-in (lib/oidc.ts): the team's apps and anything its members gave any app.
   `DELETE FROM oidc_tokens WHERE team_id = ?1 OR ${MEMBER_ROWS}`,
+  `DELETE FROM oidc_refresh_tokens WHERE team_id = ?1 OR ${MEMBER_ROWS}`,
   `DELETE FROM oidc_codes WHERE ${MEMBER_ROWS} OR client_id IN (SELECT id FROM oidc_clients WHERE team_id = ?1)`,
   `DELETE FROM oidc_grants WHERE ${MEMBER_ROWS} OR client_id IN (SELECT id FROM oidc_clients WHERE team_id = ?1)`,
   "DELETE FROM oidc_clients WHERE team_id = ?1",
@@ -96,6 +97,7 @@ const MOVE_TEAM = [
   // team's, and its redirect addresses with it (lib/oidc.ts).
   "UPDATE oidc_clients SET team_id = ?2 WHERE team_id = ?1",
   "UPDATE oidc_tokens SET team_id = ?2 WHERE team_id = ?1",
+  "UPDATE oidc_refresh_tokens SET team_id = ?2 WHERE team_id = ?1",
   "DELETE FROM teams WHERE id = ?1",
 ];
 

@@ -16,6 +16,8 @@ let CLIENT_ID = process.env.CLIENT_ID ?? "";
 let CLIENT_SECRET = process.env.CLIENT_SECRET ?? "";
 let GATEWAY_SECRET = process.env.GATEWAY_SECRET ?? "";
 const SCOPE = process.env.SCOPE ?? "openid profile email";
+/** The platform API (C.6): beside the issuer, at /api/connect. */
+const CONNECT = ISSUER.replace(/\/oidc$/, "/connect");
 /** Where `*.localhost` names are: the dev gateway listens on 127.0.0.1. */
 const LOCALHOST = process.env.LOCALHOST ?? "127.0.0.1";
 
@@ -298,6 +300,7 @@ async function callback(req, res, url) {
   sessions.set(id, {
     claims,
     accessToken: token.json.access_token,
+    refreshToken: token.json.refresh_token,
     scope: token.json.scope,
     signedInAt: Date.now(),
     // For the Tests page's replay test: a code that's been used.
@@ -339,6 +342,7 @@ async function setupForm(req, res) {
   CLIENT_ID = form.get("client_id")?.trim() || CLIENT_ID;
   CLIENT_SECRET = form.get("client_secret")?.trim() || CLIENT_SECRET;
   GATEWAY_SECRET = form.get("gateway_secret")?.trim() || GATEWAY_SECRET;
+  appTokenNow = "";
   res.writeHead(303, { Location: "/" });
   res.end();
 }
@@ -378,6 +382,37 @@ async function authorizeUrl(ctx, extra) {
   });
   return url.toString();
 }
+
+/** The app token made by the Tests page (an hour), kept until the app stops. */
+let appTokenNow = "";
+let appScopes = null;
+
+/** The app token, asking for one when there's none yet. */
+async function appTokenFor() {
+  if (!appTokenNow) {
+    const res = await tokenCall(CLIENT_SECRET, { grant_type: "client_credentials" });
+    if (res.status !== 200) throw new Error(`No app token: ${res.status} ${res.text}`);
+    appTokenNow = res.json.access_token;
+  }
+  return appTokenNow;
+}
+
+/** Whether the admin gave the app a scope (from GET /me with the app token). */
+async function hasScope(scope) {
+  if (!appScopes) appScopes = (await api("/me", { as: await appTokenFor() })).json?.scopes ?? [];
+  return appScopes.includes(scope);
+}
+
+/** A platform API call: GET, or POST with a JSON body. */
+const api = (path, { as, body }) =>
+  call(`${CONNECT}${path}`, {
+    method: body ? "POST" : "GET",
+    headers: {
+      Authorization: `Bearer ${as}`,
+      ...(body ? { "Content-Type": "application/json" } : {}),
+    },
+    body: body ? JSON.stringify(body) : undefined,
+  });
 
 const short = (res) => `${res.status} ${res.text.slice(0, 300)}`;
 const where = (res) => `${res.status} → ${res.headers.location ?? "(no Location)"}`;
@@ -481,16 +516,6 @@ const TESTS = [
   },
   {
     group: "ID: OpenID Connect",
-    name: "Token by client credentials",
-    expect: "400 unsupported_grant_type (not built yet: C.6)",
-    needs: "client",
-    run: async () => {
-      const res = await tokenCall(CLIENT_SECRET, { grant_type: "client_credentials" });
-      return [res.status === 400 && res.json?.error === "unsupported_grant_type", short(res)];
-    },
-  },
-  {
-    group: "ID: OpenID Connect",
     name: "Authorize, a good request",
     expect: "302 to the team's /id/authorize page",
     needs: "client",
@@ -546,6 +571,154 @@ const TESTS = [
     run: async (ctx) => {
       const res = await call(await authorizeUrl(ctx, { client_id: "gbx_nobody" }));
       return [res.status === 400, short(res)];
+    },
+  },
+  {
+    group: "Platform API",
+    name: "An app token (client credentials)",
+    expect: "200: a token with every scope the admin gave the app, and no refresh token",
+    needs: "client",
+    run: async () => {
+      const res = await tokenCall(CLIENT_SECRET, { grant_type: "client_credentials" });
+      if (res.status === 200) appTokenNow = res.json.access_token;
+      return [
+        res.status === 200 && !!res.json?.access_token && !res.json.refresh_token,
+        short(res),
+      ];
+    },
+  },
+  {
+    group: "Platform API",
+    name: "GET /me with the app token",
+    expect: "200: the app and its team, with member null",
+    needs: "client",
+    run: async () => {
+      const res = await api("/me", { as: await appTokenFor() });
+      return [res.status === 200 && res.json?.member === null, short(res)];
+    },
+  },
+  {
+    group: "Platform API",
+    name: "GET /me with your member token",
+    expect: "200: you, with your roles",
+    needs: "session",
+    run: async ({ session }) => {
+      const res = await api("/me", { as: session.accessToken });
+      return [res.status === 200 && res.json?.member?.id === session.claims.sub, short(res)];
+    },
+  },
+  {
+    group: "Platform API",
+    name: "GET /members",
+    expect: "200 with members:read (the team's active members), else 403 insufficient_scope",
+    needs: "client",
+    run: async () => {
+      const res = await api("/members", { as: await appTokenFor() });
+      const given = await hasScope("members:read");
+      return [given ? res.status === 200 : res.json?.code === "insufficient_scope", short(res)];
+    },
+  },
+  {
+    group: "Platform API",
+    name: "Refresh your member token",
+    expect: "200: new tokens; the old refresh token then fails",
+    needs: "session",
+    run: async ({ session }) => {
+      if (!session.refreshToken) return [false, "No refresh token from sign-in: sign in again"];
+      const old = session.refreshToken;
+      const res = await tokenCall(CLIENT_SECRET, {
+        grant_type: "refresh_token",
+        refresh_token: old,
+      });
+      if (res.status !== 200) return [false, short(res)];
+      session.accessToken = res.json.access_token;
+      session.refreshToken = res.json.refresh_token;
+      const again = await tokenCall(CLIENT_SECRET, {
+        grant_type: "refresh_token",
+        refresh_token: old,
+      });
+      return [again.status === 400, `${short(res)}\nAgain with the old one: ${short(again)}`];
+    },
+  },
+  {
+    group: "Platform API",
+    name: "DM yourself (POST /chat/dm, with your member token)",
+    expect:
+      "200 { sent: 1 } with chat:dm and your chat linked; 409 no_chat without the team's chat",
+    needs: "session",
+    manual: true,
+    run: async ({ session }) => {
+      const res = await api("/chat/dm", {
+        as: session.accessToken,
+        body: { userIds: [session.claims.sub], text: "A test message from the example app." },
+      });
+      return [res.status === 200 || res.json?.code === "no_chat", short(res)];
+    },
+  },
+  {
+    group: "Platform API",
+    name: "Post in the app's channel (POST /chat/post, with the app token)",
+    expect: "200 with chat:post and a channel; 409 no_channel or no_chat otherwise",
+    needs: "client",
+    manual: true,
+    run: async () => {
+      const res = await api("/chat/post", {
+        as: await appTokenFor(),
+        body: { text: "A test post from the example app." },
+      });
+      return [res.status === 200 || res.status === 409, short(res)];
+    },
+  },
+  {
+    group: "Platform API",
+    name: "GET /edge/printers",
+    expect: "200 with edge:shop:print and a box running printing; 409 no_box without one",
+    needs: "client",
+    run: async () => {
+      const res = await api("/edge/printers", { as: await appTokenFor() });
+      const given = await hasScope("edge:shop:print");
+      return [
+        given ? res.status === 200 || res.json?.code === "no_box" : res.status === 403,
+        short(res),
+      ];
+    },
+  },
+  {
+    group: "Platform API",
+    name: "Print a line of text (POST /edge/print, with your member token)",
+    expect: "200 with a job id; 409 no_box without a box",
+    needs: "session",
+    manual: true,
+    run: async ({ session }) => {
+      const res = await call(`${CONNECT}/edge/print?title=Example%20app`, {
+        method: "POST",
+        headers: { Authorization: `Bearer ${session.accessToken}`, "Content-Type": "text/plain" },
+        body: "Printed by the example app.\n",
+      });
+      return [res.status === 200 || res.json?.code === "no_box", short(res)];
+    },
+  },
+  {
+    group: "Platform API",
+    name: "POST /edge/lookup",
+    expect: "200 with edge:orders:lookup and a box running lookup; 409 no_box without one",
+    needs: "client",
+    run: async () => {
+      const res = await api("/edge/lookup", {
+        as: await appTokenFor(),
+        body: { url: "https://www.andymark.com/products/am-1234" },
+      });
+      const given = await hasScope("edge:orders:lookup");
+      return [given ? res.status !== 401 && res.status !== 403 : res.status === 403, short(res)];
+    },
+  },
+  {
+    group: "Platform API",
+    name: "A made-up token",
+    expect: "401 invalid_token",
+    run: async () => {
+      const res = await api("/me", { as: "not-a-real-token" });
+      return [res.status === 401 && res.json?.code === "invalid_token", short(res)];
     },
   },
   {
@@ -614,6 +787,8 @@ function teamOrigin(req) {
 }
 
 async function tests(req, res, url) {
+  // The admin may have changed the app's scopes since: ask again.
+  appScopes = null;
   const ctx = {
     session: sessions.get(cookies(req).testapp_session),
     origin: appOrigin(req),
@@ -623,7 +798,9 @@ async function tests(req, res, url) {
   const results = new Map();
   if (only !== null) {
     for (const [i, test] of TESTS.entries()) {
-      if (only === "all" || only === String(i)) results.set(i, await runTest(test, ctx));
+      if ((only === "all" && !test.manual) || only === String(i)) {
+        results.set(i, await runTest(test, ctx));
+      }
     }
   }
   const mark = {
@@ -632,7 +809,7 @@ async function tests(req, res, url) {
     skipped: '<span class="muted">skipped</span>',
   };
   let body = `<p><a href="/">← Back</a></p><h1>Tests</h1>
-<p class="muted">The platform API for apps (members, chat, printing: C.6) isn't built yet, so these cover ID's sign-in and the gateway.</p>
+<p class="muted">Run all skips the tests that send a message or print: run those one at a time. A box’s own services for an app (<code>edge:own</code>, <code>edge:boxes</code>) aren’t built yet.</p>
 <p><a class="button" href="/tests?run=all">Run all from the server</a></p>`;
   let group = "";
   for (const [i, test] of TESTS.entries()) {

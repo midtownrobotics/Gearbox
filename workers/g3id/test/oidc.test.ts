@@ -4,107 +4,20 @@ import { externalAppOriginVia } from "@g3/site-config";
 import { describe, expect, it } from "vitest";
 import { siteTeamId } from "../src/lib/team";
 import { createTeam, createUser, g3id, sessionCookie, testEnv } from "./helpers";
+import {
+  ISSUER,
+  approve,
+  authRequest,
+  codeFrom,
+  newClient,
+  random,
+  signIn,
+  token,
+} from "./oidc-helpers";
 
 // ID as an OpenID Connect provider for a team's external apps (src/lib/oidc.ts, src/routes/oidc.ts;
 // docs/roadmap/connections.md C.4): the platform makes a client, a member agrees once on their
 // team's address, and the app's server trades the code for tokens.
-
-const ISSUER = "https://id.frcgearbox.com/api/oidc";
-
-const b64url = (bytes: Uint8Array) =>
-  btoa(String.fromCharCode(...bytes))
-    .replace(/\+/g, "-")
-    .replace(/\//g, "_")
-    .replace(/=+$/, "");
-const random = () => b64url(crypto.getRandomValues(new Uint8Array(32)));
-const s256 = async (text: string) =>
-  b64url(new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text))));
-
-let slugs = 0;
-
-/** A client for an app of the team's (G3's by default), as the platform makes one. */
-async function newClient(
-  settings: { teamId?: string; openTo?: string; scopes?: string[] } = {},
-): Promise<{ clientId: string; clientSecret: string; teamId: string; origin: string }> {
-  const teamId = settings.teamId ?? siteTeamId;
-  const slug = `app${++slugs}${Math.random().toString(36).slice(2, 7)}`;
-  const res = await g3id(`/internal/teams/${teamId}/oidc-clients`, {
-    method: "PUT",
-    body: {
-      slug,
-      name: "Robot Stats",
-      openTo: settings.openTo ?? "everyone",
-      scopes: settings.scopes ?? [],
-    },
-  });
-  expect(res.status).toBe(200);
-  const { clientId, clientSecret } = (await res.json()) as {
-    clientId: string;
-    clientSecret: string;
-  };
-  return { clientId, clientSecret, teamId, origin: externalAppOriginVia(undefined, teamId, slug) };
-}
-
-/** An authorization request's query, with its PKCE verifier. */
-async function authRequest(
-  client: { clientId: string; origin: string },
-  extra: Record<string, string> = {},
-) {
-  const verifier = random();
-  const params = new URLSearchParams({
-    response_type: "code",
-    client_id: client.clientId,
-    redirect_uri: `${client.origin}/callback`,
-    scope: "openid profile email",
-    state: "st8",
-    nonce: "n0nce",
-    code_challenge: await s256(verifier),
-    code_challenge_method: "S256",
-    ...extra,
-  });
-  return { query: params.toString(), verifier, redirectUri: `${client.origin}/callback` };
-}
-
-const approve = (query: string, cookie: string, yes = true) =>
-  g3id("/oidc/consent", { method: "POST", cookie, body: { query, approve: yes } });
-
-/** The code from the address the consent page sends the browser to. */
-async function codeFrom(res: Response): Promise<string> {
-  expect(res.status).toBe(200);
-  const { to } = (await res.json()) as { to: string };
-  const url = new URL(to);
-  expect(url.searchParams.get("state")).toBe("st8");
-  expect(url.searchParams.get("iss")).toBe(ISSUER);
-  return url.searchParams.get("code") ?? "";
-}
-
-function token(form: Record<string, string>, basic?: { id: string; secret: string }) {
-  const headers = new Headers({ "Content-Type": "application/x-www-form-urlencoded" });
-  if (basic) headers.set("Authorization", `Basic ${btoa(`${basic.id}:${basic.secret}`)}`);
-  return exports.default.fetch(
-    new Request("http://g3id/api/oidc/token", {
-      method: "POST",
-      headers,
-      body: new URLSearchParams(form).toString(),
-    }),
-  );
-}
-
-/** Signs a member in to the app, through to the token endpoint's answer. */
-async function signIn(client: Awaited<ReturnType<typeof newClient>>, userId: string) {
-  const cookie = await sessionCookie(userId);
-  const request = await authRequest(client);
-  const code = await codeFrom(await approve(request.query, cookie));
-  return token(
-    {
-      grant_type: "authorization_code",
-      code,
-      redirect_uri: request.redirectUri,
-      code_verifier: request.verifier,
-    },
-    { id: client.clientId, secret: client.clientSecret },
-  );
-}
 
 /** Checks a JWT's signature against /jwks and returns its claims. */
 async function verified(jwt: string): Promise<Record<string, unknown>> {

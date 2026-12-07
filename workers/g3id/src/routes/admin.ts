@@ -17,6 +17,7 @@ import {
   kioskDevices,
   oidcCodes,
   oidcGrants,
+  oidcRefreshTokens,
   oidcTokens,
   slackInstallations,
   teamUiSettings,
@@ -392,6 +393,7 @@ export const adminRouter = new Hono<AppEnv>()
       db
         .delete(oidcTokens)
         .where(inArray(oidcTokens.userId, ids)),
+      db.delete(oidcRefreshTokens).where(inArray(oidcRefreshTokens.userId, ids)),
       db.delete(oidcCodes).where(inArray(oidcCodes.userId, ids)),
       db.delete(oidcGrants).where(inArray(oidcGrants.userId, ids)),
       db.delete(coreSessions).where(inArray(coreSessions.userId, ids)),

@@ -325,6 +325,10 @@ export const EXTERNAL_APP_SCOPES = {
 } as const;
 export type ExternalAppScope = keyof typeof EXTERNAL_APP_SCOPES;
 
+/** Whether a string is one of those scopes. */
+export const isExternalAppScope = (scope: string): scope is ExternalAppScope =>
+  Object.prototype.hasOwnProperty.call(EXTERNAL_APP_SCOPES, scope);
+
 /** Hosts an external app's server may never be on: the platform's own, staging's and G3's. */
 function reservedServerHost(host: string): boolean {
   const own = [site.platformDomain, site.staging.domain, site.domain, DEV_DOMAIN];

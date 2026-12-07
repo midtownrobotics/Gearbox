@@ -55,6 +55,17 @@ export type AppEnv = {
      * first signs; all are published. Without it, apps can't sign members in.
      */
     OIDC_SIGNING_KEYS?: string;
+    /**
+     * Edge, for external apps' calls to the team's box services (routes/connect.ts:
+     * `edge:shop:print`, `edge:orders:lookup`). Without it, those answer that no box is connected.
+     */
+    EDGE?: Fetcher;
+    /**
+     * Limits on external apps' platform API calls (routes/connect.ts), per app: every call, and
+     * the messages it sends. Without them, nothing is limited (tests).
+     */
+    CONNECT_LIMITER?: RateLimit;
+    CONNECT_MESSAGE_LIMITER?: RateLimit;
     /** Local dev only: the dev gateway (http://localhost:8796), for other teams' addresses. */
     LOCAL_GATEWAY_URL?: string;
     ENVIRONMENT?: string;

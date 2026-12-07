@@ -307,11 +307,17 @@ export async function openableExternalApps(
 async function saveClient(
   env: Env,
   teamId: string,
-  app: Pick<ExternalApp, "slug" | "name" | "openTo" | "scopes">,
+  app: Pick<ExternalApp, "slug" | "name" | "openTo" | "scopes" | "chatChannel">,
 ): Promise<{ clientId: string; clientSecret?: string } | null> {
   const res = await g3id(env, `/teams/${encodeURIComponent(teamId)}/oidc-clients`, {
     method: "PUT",
-    body: { slug: app.slug, name: app.name, openTo: app.openTo, scopes: app.scopes },
+    body: {
+      slug: app.slug,
+      name: app.name,
+      openTo: app.openTo,
+      scopes: app.scopes,
+      chatChannel: app.chatChannel,
+    },
   });
   if (!res.ok) {
     console.error(

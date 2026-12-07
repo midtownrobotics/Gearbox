@@ -8,7 +8,14 @@ import {
 import { and, eq, lt } from "drizzle-orm";
 import type { Context } from "hono";
 import { createDb } from "../db";
-import { coreUsers, oidcClients, oidcCodes, oidcGrants, oidcTokens } from "../db/schema";
+import {
+  coreUsers,
+  oidcClients,
+  oidcCodes,
+  oidcGrants,
+  oidcRefreshTokens,
+  oidcTokens,
+} from "../db/schema";
 import type { AppEnv } from "../types";
 import { sessionIdOf } from "./cookie";
 
@@ -26,6 +33,7 @@ const OIDC_SCOPES = ["openid", "profile", "email"] as const;
 /** How long a code and an access token last. */
 export const CODE_SECONDS = 60;
 export const TOKEN_SECONDS = 60 * 60;
+export const REFRESH_SECONDS = 30 * 24 * 60 * 60;
 
 /** The issuer, as apps' OpenID Connect libraries find it. */
 export const issuer = (env: Env) => `${idOriginVia(env.LOCAL_GATEWAY_URL || undefined)}/api/oidc`;
@@ -122,7 +130,7 @@ async function signJwt(env: Env, claims: Record<string, unknown>): Promise<strin
 export type OidcClient = typeof oidcClients.$inferSelect;
 type OpenTo = OidcClient["openTo"];
 
-const gearboxScopesOf = (client: OidcClient): ExternalAppScope[] => {
+export const gearboxScopesOf = (client: OidcClient): ExternalAppScope[] => {
   const chosen = JSON.parse(client.scopes) as string[];
   return (Object.keys(EXTERNAL_APP_SCOPES) as ExternalAppScope[]).filter((s) => chosen.includes(s));
 };
@@ -139,6 +147,8 @@ export type ClientSettings = {
   name: string;
   openTo: OpenTo;
   scopes: ExternalAppScope[];
+  /** The channel its `chat:post` posts in. */
+  chatChannel: string | null;
 };
 
 /** Checks what the platform sends for a client; null when it's wrong. */
@@ -150,7 +160,11 @@ export function clientSettingsOf(body: Record<string, unknown> | null): ClientSe
   if (!/^[a-z][a-z0-9-]{0,29}$/.test(slug) || !name || name.length > 40) return null;
   if (openTo !== "everyone" && openTo !== "mentors" && openTo !== "admins") return null;
   if (!scopes.every((s) => typeof s === "string" && s in EXTERNAL_APP_SCOPES)) return null;
-  return { slug, name, openTo, scopes: scopes as ExternalAppScope[] };
+  const chatChannel =
+    typeof body?.chatChannel === "string" && body.chatChannel.trim()
+      ? body.chatChannel.trim()
+      : null;
+  return { slug, name, openTo, scopes: scopes as ExternalAppScope[], chatChannel };
 }
 
 /**
@@ -173,6 +187,7 @@ export async function saveClient(
     name: settings.name,
     openTo: settings.openTo,
     scopes: JSON.stringify(settings.scopes),
+    chatChannel: settings.scopes.includes("chat:post") ? settings.chatChannel : null,
     updatedAt: at,
   };
   if (existing) {
@@ -214,6 +229,7 @@ export async function deleteClient(env: Env, teamId: string, clientId: string): 
   if (!client || client.teamId !== teamId) return false;
   await db.batch([
     db.delete(oidcTokens).where(eq(oidcTokens.clientId, clientId)),
+    db.delete(oidcRefreshTokens).where(eq(oidcRefreshTokens.clientId, clientId)),
     db.delete(oidcCodes).where(eq(oidcCodes.clientId, clientId)),
     db.delete(oidcGrants).where(eq(oidcGrants.clientId, clientId)),
     db.delete(oidcClients).where(eq(oidcClients.id, clientId)),
@@ -470,6 +486,7 @@ export async function exchangeCode(
       token_type: "Bearer";
       expires_in: number;
       id_token: string;
+      refresh_token: string;
       scope: string;
     }
   | TokenError
@@ -494,20 +511,8 @@ export async function exchangeCode(
   const member = await activeMember(env, row.userId);
   if (!member || cantSignIn(client, member)) return invalid("The member can't use this app.");
 
+  const issued = await issueMemberTokens(env, client, member, row.scope);
   const at = now();
-  const accessToken = randomToken();
-  await db.batch([
-    db.delete(oidcTokens).where(lt(oidcTokens.expiresAt, at)),
-    db.insert(oidcTokens).values({
-      tokenHash: await sha256(accessToken),
-      clientId: client.id,
-      userId: member.id,
-      teamId: member.teamId,
-      scope: row.scope,
-      expiresAt: at + TOKEN_SECONDS,
-      createdAt: at,
-    }),
-  ]);
   const idToken = await signJwt(env, {
     iss: issuer(env),
     aud: client.id,
@@ -517,30 +522,130 @@ export async function exchangeCode(
     ...(row.nonce ? { nonce: row.nonce } : {}),
     ...claimsOf(member, row.scope),
   });
+  return { ...issued, id_token: idToken };
+}
+
+/** A new access token and refresh token for a member (a code, or a refresh token, traded). */
+async function issueMemberTokens(env: Env, client: OidcClient, member: Member, scope: string) {
+  const db = createDb(env.DB);
+  const at = now();
+  const accessToken = randomToken();
+  const refreshToken = randomToken();
+  await db.batch([
+    // Old ones go as new ones are made.
+    db
+      .delete(oidcTokens)
+      .where(lt(oidcTokens.expiresAt, at)),
+    db.delete(oidcRefreshTokens).where(lt(oidcRefreshTokens.expiresAt, at)),
+    db.insert(oidcTokens).values({
+      tokenHash: await sha256(accessToken),
+      clientId: client.id,
+      userId: member.id,
+      teamId: member.teamId,
+      scope,
+      expiresAt: at + TOKEN_SECONDS,
+      createdAt: at,
+    }),
+    db.insert(oidcRefreshTokens).values({
+      tokenHash: await sha256(refreshToken),
+      clientId: client.id,
+      userId: member.id,
+      teamId: member.teamId,
+      scope,
+      expiresAt: at + REFRESH_SECONDS,
+      createdAt: at,
+    }),
+  ]);
   return {
     access_token: accessToken,
-    token_type: "Bearer",
+    token_type: "Bearer" as const,
     expires_in: TOKEN_SECONDS,
-    id_token: idToken,
-    scope: row.scope,
+    refresh_token: refreshToken,
+    scope,
   };
 }
 
-/** The member and scope an access token stands for, or null for a wrong or expired one. */
+/**
+ * Trades a refresh token for a new access token and refresh token (the old one is used up). The
+ * member must still be one the app is open to, and still have allowed it.
+ */
+export async function refreshMemberToken(
+  env: Env,
+  client: OidcClient,
+  refreshToken: string,
+): Promise<Awaited<ReturnType<typeof issueMemberTokens>> | TokenError> {
+  const db = createDb(env.DB);
+  const [row] = await db
+    .delete(oidcRefreshTokens)
+    .where(eq(oidcRefreshTokens.tokenHash, await sha256(refreshToken)))
+    .returning();
+  const invalid = (description: string): TokenError => ({
+    error: "invalid_grant",
+    description,
+    status: 400,
+  });
+  if (!row || row.expiresAt < now()) return invalid("The refresh token is wrong or has expired.");
+  if (row.clientId !== client.id) return invalid("The refresh token is another app's.");
+  const member = await activeMember(env, row.userId);
+  if (!member || cantSignIn(client, member)) return invalid("The member can't use this app.");
+  if (!(await consented(env, client.id, member.id, row.scope))) {
+    return invalid("The member took back what they allowed.");
+  }
+  return issueMemberTokens(env, client, member, row.scope);
+}
+
+/**
+ * An app token (client credentials): acts as the app itself, with every Gearbox scope the team's
+ * admin gave it, or those of them asked for. No refresh token: the app asks again.
+ */
+export async function appToken(
+  env: Env,
+  client: OidcClient,
+  asked: string,
+): Promise<{ access_token: string; token_type: "Bearer"; expires_in: number; scope: string }> {
+  const given = gearboxScopesOf(client);
+  const wanted = asked.split(" ").filter(Boolean);
+  const scope = (wanted.length ? given.filter((s) => wanted.includes(s)) : given).join(" ");
+  const at = now();
+  const accessToken = randomToken();
+  const db = createDb(env.DB);
+  await db.batch([
+    db.delete(oidcTokens).where(lt(oidcTokens.expiresAt, at)),
+    db.insert(oidcTokens).values({
+      tokenHash: await sha256(accessToken),
+      clientId: client.id,
+      userId: null,
+      teamId: client.teamId,
+      scope,
+      expiresAt: at + TOKEN_SECONDS,
+      createdAt: at,
+    }),
+  ]);
+  return { access_token: accessToken, token_type: "Bearer", expires_in: TOKEN_SECONDS, scope };
+}
+
+/**
+ * Who an access token stands for: its app, its team, the member it acts for (null for the app's own
+ * token) and its scope. Null for a wrong or expired token, or a member who can no longer use the
+ * app.
+ */
 export async function tokenHolder(
   env: Env,
   accessToken: string,
-): Promise<{ member: Member; scope: string } | null> {
+): Promise<{ client: OidcClient; teamId: string; member: Member | null; scope: string } | null> {
   const token = await createDb(env.DB)
     .select()
     .from(oidcTokens)
     .where(eq(oidcTokens.tokenHash, await sha256(accessToken)))
     .get();
   if (!token || token.expiresAt < now()) return null;
-  const member = await activeMember(env, token.userId);
   const client = await clientById(env, token.clientId);
-  if (!member || !client || cantSignIn(client, member)) return null;
-  return { member, scope: token.scope };
+  if (!client || client.teamId !== token.teamId) return null;
+  if (token.userId === null)
+    return { client, teamId: client.teamId, member: null, scope: token.scope };
+  const member = await activeMember(env, token.userId);
+  if (!member || cantSignIn(client, member)) return null;
+  return { client, teamId: client.teamId, member, scope: token.scope };
 }
 
 // ---- What a member allowed ----
@@ -580,10 +685,13 @@ export async function grantsOf(
  */
 export async function revokeGrant(env: Env, userId: string, clientId: string): Promise<boolean> {
   const db = createDb(env.DB);
-  const [, , removed] = await db.batch([
+  const [, , , removed] = await db.batch([
     db
       .delete(oidcTokens)
       .where(and(eq(oidcTokens.clientId, clientId), eq(oidcTokens.userId, userId))),
+    db
+      .delete(oidcRefreshTokens)
+      .where(and(eq(oidcRefreshTokens.clientId, clientId), eq(oidcRefreshTokens.userId, userId))),
     db.delete(oidcCodes).where(and(eq(oidcCodes.clientId, clientId), eq(oidcCodes.userId, userId))),
     db
       .delete(oidcGrants)

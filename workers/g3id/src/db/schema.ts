@@ -305,6 +305,8 @@ export const oidcClients = sqliteTable(
     openTo: text("open_to", { enum: ["everyone", "mentors", "admins"] }).notNull(),
     /** JSON: the Gearbox scopes the team's admin chose. */
     scopes: text("scopes").notNull().default("[]"),
+    /** The channel its `chat:post` posts in (migration 0028). */
+    chatChannel: text("chat_channel"),
     secretHash: text("secret_hash").notNull(),
     createdAt: integer("created_at").notNull(),
     updatedAt: integer("updated_at").notNull(),
@@ -349,9 +351,35 @@ export const oidcCodes = sqliteTable(
   (t) => [index("oidc_codes_expires").on(t.expiresAt)],
 );
 
-/** Access tokens, by their SHA-256: an hour each (migration 0027). */
+/**
+ * Access tokens, by their SHA-256: an hour each (migrations 0027, 0028). A member's, or with no
+ * `userId` the app's own (client credentials).
+ */
 export const oidcTokens = sqliteTable(
   "oidc_tokens",
+  {
+    tokenHash: text("token_hash").primaryKey(),
+    clientId: text("client_id")
+      .notNull()
+      .references(() => oidcClients.id, { onDelete: "cascade" }),
+    userId: text("user_id").references(() => coreUsers.id, { onDelete: "cascade" }),
+    teamId: text("team_id")
+      .notNull()
+      .references(() => teams.id),
+    scope: text("scope").notNull(),
+    expiresAt: integer("expires_at").notNull(),
+    createdAt: integer("created_at").notNull(),
+  },
+  (t) => [
+    index("oidc_tokens_expires").on(t.expiresAt),
+    index("oidc_tokens_user").on(t.userId),
+    index("oidc_tokens_client").on(t.clientId),
+  ],
+);
+
+/** Refresh tokens for member tokens, by their SHA-256: 30 days, one use each (migration 0028). */
+export const oidcRefreshTokens = sqliteTable(
+  "oidc_refresh_tokens",
   {
     tokenHash: text("token_hash").primaryKey(),
     clientId: text("client_id")
@@ -367,5 +395,8 @@ export const oidcTokens = sqliteTable(
     expiresAt: integer("expires_at").notNull(),
     createdAt: integer("created_at").notNull(),
   },
-  (t) => [index("oidc_tokens_expires").on(t.expiresAt), index("oidc_tokens_user").on(t.userId)],
+  (t) => [
+    index("oidc_refresh_tokens_expires").on(t.expiresAt),
+    index("oidc_refresh_tokens_user").on(t.userId),
+  ],
 );

@@ -15,6 +15,7 @@ import { pinAuthRouter } from "./routes/auth/pin";
 import { signupNameRouter } from "./routes/auth/signup-name";
 import { slackAuthRouter } from "./routes/auth/slack";
 import { steamAuthRouter } from "./routes/auth/steam";
+import { connectRouter } from "./routes/connect";
 import { demoAuthRouter, demoInternalRouter } from "./routes/demo";
 import { internalRouter } from "./routes/internal";
 import { kioskRouter } from "./routes/kiosk";
@@ -67,6 +68,7 @@ const app = base
   .route("/internal", demoInternalRouter)
   .route("/internal", oidcInternalRouter)
   .route("/oidc", oidcRouter)
+  .route("/connect", connectRouter)
   .route("/", kioskRouter)
   .route("/slack", slackRouter);
 

@@ -241,7 +241,13 @@ describe("the team's admins manage external apps on Portal", () => {
     expect(await clients(team)).toEqual([
       [
         `gbx-${team}-stats`,
-        { slug: "stats", name: "Robot Stats", openTo: "everyone", scopes: ["members:read"] },
+        {
+          slug: "stats",
+          name: "Robot Stats",
+          openTo: "everyone",
+          scopes: ["members:read"],
+          chatChannel: null,
+        },
       ],
     ]);
 

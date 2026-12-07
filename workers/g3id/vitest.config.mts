@@ -126,6 +126,45 @@ const platform = async (request: Request) => {
   return Response.json({ ok: true });
 };
 
+// Edge, for external apps' box calls (src/routes/connect.ts): every team but
+// frc4242 has one box running Shop's printing and Orders' lookup. A print answers with the user
+// it was sent as; a lookup with the address it was asked about. GET /__calls gives the calls back.
+const edgeCalls: { team: string; service: string; path: string; user: string | null }[] = [];
+const edge = async (request: Request) => {
+  const url = new URL(request.url);
+  if (url.pathname === "/__calls") return Response.json(edgeCalls);
+  const match = url.pathname.match(
+    /^\/api\/internal\/teams\/([^/]+)\/services\/([^/]+)\/(boxes|call)(\/.*)?$/,
+  );
+  if (!match) return Response.json({ error: "Not stubbed" }, { status: 404 });
+  const [team, service, kind] = match.slice(1, 4).map(decodeURIComponent);
+  const rest = match[4] ?? "/";
+  const noBox = team === "frc4242";
+  if (kind === "boxes") {
+    return Response.json({
+      boxes: noBox ? [] : [{ id: "box1", name: "Shop box", connected: true }],
+    });
+  }
+  if (noBox) return Response.json({ error: "No box.", code: "no_box" }, { status: 503 });
+  edgeCalls.push({ team, service, path: rest, user: url.searchParams.get("user") });
+  if (service === "shop:print" && rest === "/printers") {
+    return Response.json({ printers: [{ name: "Laser", isDefault: true }] });
+  }
+  if (service === "shop:print" && rest === "/jobs") {
+    return Response.json({
+      ok: true,
+      jobId: 7,
+      printer: "Laser",
+      user: url.searchParams.get("user"),
+    });
+  }
+  if (service === "orders:lookup") {
+    const { url: page } = (await request.json()) as { url: string };
+    return Response.json({ name: "Bolt", price: 1.5, url: page });
+  }
+  return Response.json({ error: "Not stubbed" }, { status: 404 });
+};
+
 export default workerTestConfig({
   d1: "DB",
   vars: {
@@ -152,6 +191,6 @@ export default workerTestConfig({
       },
     ]),
   },
-  services: { PLATFORM: platform },
+  services: { PLATFORM: platform, EDGE: edge },
   outbound: slack,
 });
