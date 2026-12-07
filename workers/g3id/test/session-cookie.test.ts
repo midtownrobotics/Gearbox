@@ -20,6 +20,10 @@ const at = (url: string, init: RequestInit = {}) =>
     }),
   );
 
+// Every Set-Cookie on a response. Workers have getSetCookie; the worker's Headers type doesn't.
+const setCookies = (res: Response): string[] =>
+  (res.headers as Headers & { getSetCookie(): string[] }).getSetCookie();
+
 const ours = `https://${site.team.number}.${site.platformDomain}`;
 // The console's address, and the site team's ID address and API, as the worker builds them.
 const consoleHost = new URL(consoleUrlVia(testEnv.LOCAL_GATEWAY_URL)).origin;
@@ -36,7 +40,7 @@ describe("the session cookie", () => {
     const { sessionId } = await signedIn();
     const token = await createHandoff(testEnv, siteTeamId, sessionId);
     const res = await at(`${ours}/auth/handoff?token=${token}`);
-    const set = res.headers.getSetCookie();
+    const set = setCookies(res);
     const session = set.find((c) => c.startsWith("__Host-g3_session="));
     expect(session).toContain(`__Host-g3_session=${sessionId};`);
     expect(session).toContain("Secure");
@@ -51,7 +55,7 @@ describe("the session cookie", () => {
     const { sessionId } = await signedIn();
     const token = await createHandoff(testEnv, siteTeamId, sessionId);
     const res = await at(`http://1648.gearbox.localhost:8796/auth/handoff?token=${token}`);
-    const set = res.headers.getSetCookie();
+    const set = setCookies(res);
     const session = set.find((c) => c.startsWith(`g3_session=${sessionId}`));
     expect(session).toBeDefined();
     expect(session).not.toContain("Domain=");
@@ -79,7 +83,7 @@ describe("the session cookie", () => {
       method: "POST",
       headers: { Cookie: `__Host-g3_session=${sessionId}`, Origin: ours },
     });
-    const set = res.headers.getSetCookie();
+    const set = setCookies(res);
     expect(set.some((c) => c.startsWith("__Host-g3_session=;"))).toBe(true);
     expect(set.some((c) => c.startsWith("g3_session=;") && !c.includes("Domain="))).toBe(true);
     expect(
@@ -114,9 +118,7 @@ describe("signing in to the console", () => {
 
     const handed = await at(`${consoleHost}/api/auth/handoff/console?token=${token}`);
     expect(handed.headers.get("Location")).toBe(`${consoleHost}/console`);
-    const cookie = handed.headers
-      .getSetCookie()
-      .find((c) => c.startsWith(`__Host-g3_session=${sessionId}`));
+    const cookie = setCookies(handed).find((c) => c.startsWith(`__Host-g3_session=${sessionId}`));
     expect(cookie).toBeDefined();
     expect(cookie).not.toContain("Domain=");
     const me = await at(`${consoleHost}/api/auth/me`, {
