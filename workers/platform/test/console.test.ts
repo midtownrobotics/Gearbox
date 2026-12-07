@@ -5,6 +5,7 @@ import { site, teamKey } from "@g3/site-config";
 import { type TestUser, admin, asUser, kioskAdmin, student } from "@g3/testing/users";
 import { beforeAll, describe, expect, it } from "vitest";
 import { tellOperators } from "../src/console";
+import { addExternalApp } from "../src/external-apps";
 import type { AppEnv } from "../src/types";
 
 // The operators' console (roadmap 2.8). G3ID is stubbed in vitest.config.mts: every team has a
@@ -238,6 +239,12 @@ describe("teams", () => {
 
   it("deletes a team, once the operator gives a reason and types its number", async () => {
     const { id, number } = await createTeam();
+    await addExternalApp(
+      testEnv,
+      id,
+      { slug: "stats", name: "Stats", serverUrl: "https://stats.example.org", openTo: "everyone" },
+      null,
+    );
     const del = (body: unknown) => call(operator, `/teams/${id}`, { method: "DELETE", body });
     expect((await del({ confirmNumber: number })).status).toBe(400);
     expect((await del({ reason: "False registration", confirmNumber: number + 1 })).status).toBe(
@@ -246,6 +253,7 @@ describe("teams", () => {
     expect((await del({ reason: "False registration", confirmNumber: number })).status).toBe(200);
 
     expect(await row("SELECT id FROM teams WHERE id = ?", id)).toBeNull();
+    expect(await row("SELECT slug FROM external_apps WHERE team_id = ?", id)).toBeNull();
     // Its data in every team-scoped app went first.
     for (const app of TEAM_APP_BINDINGS) {
       const deleted = (await (

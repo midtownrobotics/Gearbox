@@ -490,6 +490,7 @@ export default workerTestConfig({
     GITHUB_TOKEN: "test-github-token",
     CLOUDFLARE_API_TOKEN: "test-cf-token",
     CLOUDFLARE_ACCOUNT_ID: CF_ACCOUNT,
+    SECRETS_KEY: "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=",
   },
   services: {
     G3ID: g3id,

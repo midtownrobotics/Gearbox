@@ -19,6 +19,7 @@ import packageJson from "../package.json";
 import { consoleRouter, tellOperators } from "./console";
 import { numberReports, teams } from "./db/schema";
 import { maybeResetDemo, resetDemo } from "./demo";
+import { externalAppRoutes } from "./external-apps";
 import { db, g3id, now } from "./lib";
 import { movedTo, retryMoves, unfinishedMove } from "./moves";
 import { reportsRouter, syncReports } from "./reports";
@@ -500,6 +501,13 @@ const routes = app
       .get();
     if (!updated) return c.json({ error: "No such team." }, 404);
     return c.json({ ok: true });
+  })
+  // The team's external apps, as the gateway forwards to them (docs/roadmap/connections.md, C.3):
+  // their servers and gateway secrets. Only over the service binding: the gateway never answers
+  // /internal.
+  .get("/internal/teams/:id/external-apps", async (c) => {
+    c.header("Cache-Control", "no-store");
+    return c.json({ apps: await externalAppRoutes(c.env, c.req.param("id")) });
   })
   // Resets the public demo now (local dev, and operators by hand): the gateway never answers it.
   .post("/internal/demo/reset", async (c) => c.json({ failed: await resetDemo(c.env) }))

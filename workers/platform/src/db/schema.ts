@@ -277,3 +277,28 @@ export const reporters = sqliteTable(
   },
   (t) => [uniqueIndex("reporters_user").on(t.teamId, t.userId)],
 );
+
+/**
+ * A team's external apps (migration 0020, src/external-apps.ts): apps on the team's own server, at
+ * <slug>-external-<team>.<platform> (docs/roadmap/connections.md).
+ */
+export const externalApps = sqliteTable(
+  "external_apps",
+  {
+    teamId: text("team_id").notNull(),
+    slug: text("slug").notNull(),
+    name: text("name").notNull(),
+    summary: text("summary").notNull().default(""),
+    serverUrl: text("server_url").notNull(),
+    openTo: text("open_to", { enum: ["everyone", "mentors", "admins"] }).notNull(),
+    /** JSON: the scopes it may use (`EXTERNAL_APP_SCOPES`). */
+    scopes: text("scopes").notNull().default("[]"),
+    chatChannel: text("chat_channel"),
+    /** Encrypted with SECRETS_KEY (`encryptSecret` in @g3/auth). */
+    gatewaySecret: text("gateway_secret").notNull(),
+    createdBy: text("created_by"),
+    createdAt: integer("created_at").notNull(),
+    updatedAt: integer("updated_at").notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.teamId, t.slug] })],
+);
