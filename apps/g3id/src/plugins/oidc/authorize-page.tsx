@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-import { Button, ErrorBanner, Loading, buttonClass } from "@g3/ui";
-import { type ReactNode, useCallback, useEffect, useState } from "react";
+import { Button, ErrorBanner, Spinner, buttonClass } from "@g3/ui";
+import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 
 // Signing in to one of the team's external apps (docs/roadmap/connections.md, C.4): ID's
@@ -43,8 +43,13 @@ export function AuthorizePage() {
   const [problem, setProblem] = useState<Problem | null>(null);
   const [busy, setBusy] = useState(false);
 
+  // One answer per visit: each makes a code, and the app takes only the first back (its state is
+  // used up). React runs the page's first check twice in development.
+  const answered = useRef(false);
   const answer = useCallback(
     async (approve: boolean) => {
+      if (answered.current) return;
+      answered.current = true;
       setBusy(true);
       try {
         const done = await consent(query, approve);
@@ -55,6 +60,7 @@ export function AuthorizePage() {
         } else if ("to" in done) window.location.replace(done.to);
       } catch (err) {
         setProblem(err as Problem);
+        answered.current = false;
         setBusy(false);
       }
     },
@@ -99,7 +105,8 @@ export function AuthorizePage() {
       </Frame>
     );
   }
-  if (!request) return <Loading />;
+  // Checking, or already agreed and on the way back to the app.
+  if (!request) return <Spinner label="Signing you in…" />;
 
   return (
     <Frame title={`Sign in to ${request.app}`}>

@@ -74,16 +74,16 @@ export type NewExternalApp = {
 /** Why a slug can't be the team's app's, or null when it can. */
 export function slugProblem(teamId: string, slug: string): string | null {
   if (!/^[a-z][a-z0-9-]*$/.test(slug) || slug.endsWith("-") || slug.length > MAX_SLUG) {
-    return `Its address part must start with a letter and be up to ${MAX_SLUG} lowercase letters, digits and hyphens.`;
+    return `Its web address must start with a letter and be up to ${MAX_SLUG} lowercase letters, digits and hyphens.`;
   }
   // The gateway must read the same team and slug back from the address, and it must be one DNS
   // label (63 characters).
   const label = externalAppLabel(teamId, slug);
   const back = parseExternalAppLabel(label);
   if (slug.includes("external") || back?.team !== teamId || back.slug !== slug) {
-    return "Its address part can't contain “external”.";
+    return "Its web address can't contain “external”.";
   }
-  if (label.length > 63) return "Its address part is too long.";
+  if (label.length > 63) return "Its web address is too long.";
   return null;
 }
 

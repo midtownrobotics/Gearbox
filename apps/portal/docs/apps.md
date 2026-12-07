@@ -28,7 +28,7 @@ Features that need another app hide while that app is off. For example, Inventor
 Your team can add apps it builds and runs on its own server. Under **External apps** at the end of Manage Apps, choose **Add an external app** and fill in:
 
 - **Name**, and an optional **Summary** shown with its tile.
-- **Address part**: members open the app at `<address part>-external-<team number>` on Gearbox. It can't be changed later.
+- **Web address**: where members open the app. Type the first part, such as `stats`, and the page shows the rest (for team 1648, `stats-external-1648.frcgearbox.com`). It can't be changed later.
 - **Server address**: your server's https address. The app's pages come from there, but members only ever see its Gearbox address.
 - **Who can open it**: everyone on the team, mentors and admins, or admins only.
 - **What it may do**: every app gets the name, team and role of a member who signs in. Choose anything more it needs. Members see this list the first time they sign in to it, and can say no.

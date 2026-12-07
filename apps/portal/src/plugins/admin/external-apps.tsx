@@ -318,9 +318,8 @@ function AppForm({
   const [draft, setDraft] = useState(initial);
   const set = <K extends keyof Draft>(key: K, value: Draft[K]) =>
     setDraft((d) => ({ ...d, [key]: value }));
-  const address = draft.slug
-    ? `${externalAppOriginVia(undefined, pageTeamId, draft.slug)}/`
-    : "Choose its address part";
+  // The rest of the app's web address, after what's typed: "-external-1648.frcgearbox.com".
+  const addressEnd = externalAppOriginVia(undefined, pageTeamId, "x").replace(/^https:\/\/x/, "");
 
   function submit(event: FormEvent) {
     event.preventDefault();
@@ -342,16 +341,21 @@ function AppForm({
         </Field>
         {adding && (
           <Field
-            label="Address part"
-            hint={`Lowercase letters, digits and hyphens. Members open it at ${address}. It can't be changed later.`}
+            label="Web address"
+            hint="Where members open the app. Lowercase letters, digits and hyphens, starting with a letter. It can't be changed later."
           >
-            <TextField
-              kind="addressPart"
-              value={draft.slug}
-              maxLength={30}
-              required
-              onChange={(e) => set("slug", e.target.value.toLowerCase())}
-            />
+            <div className="flex min-w-0 flex-wrap items-center gap-x-1 gap-y-1">
+              <TextField
+                kind="addressPart"
+                className="min-w-0 flex-1 basis-32"
+                value={draft.slug}
+                maxLength={30}
+                required
+                placeholder="stats"
+                onChange={(e) => set("slug", e.target.value.toLowerCase())}
+              />
+              <span className="break-all text-sm text-secondary-600">{addressEnd}</span>
+            </div>
           </Field>
         )}
         <Field label="Summary" hint="Optional. Shown with its tile on the home page.">
