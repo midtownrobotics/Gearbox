@@ -1,0 +1,5 @@
+# Signing in to a team's external app (src/plugins/oidc): no other page may show it in a frame and
+# get a click on Allow. Paths are as the worker sees them, without the team's /id.
+/authorize
+  Content-Security-Policy: frame-ancestors 'none'
+  X-Frame-Options: DENY

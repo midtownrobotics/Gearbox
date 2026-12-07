@@ -48,13 +48,14 @@ As of 10 October 2026, five of the six Phase 0 steps are done on `main`, Phase 1
 | 4. App library and dashboard | Team-wide cleanup or keep-files policy, storage usage, file downloads, threshold warnings and verified Scouting season export/reset added; in progress: the app library with full manifests (settings, plugins, seed, delete and export hooks), subscriptions, export before switching off, grace-period delete, Slack notes to admins, the gateway's check, Portal from subscriptions, the team's log of big settings changes, and the dashboard's Apps, Appearance, Sign-in and Integrations pages (Slack is connected on Integrations) | The "Done when" check on staging (needs 0.2). A setting for one app stays in that app, so there are no per-app settings forms on the dashboard (decided 10 October). Release verification (the decisions of 15 October are done: Attendance's own pages, Portal's front door, and members, kiosks and the account page on Portal) |
 | 5. Live demo | In progress: the demo team (9999), sign-in by picking a role, sample data in every team-scoped app, the nightly reset at midnight Eastern, the gateway's guard (blocked routes, no uploads, a rate limit, only words the demo has) and one `TextField` for every app that offers safe text in the demo | The "Done when" check on staging |
 | 6. Creators' portal | Not started | All of it |
-| External apps ([connections.md](connections.md)) | Planned; the address (`<app>-external-<team>`) is reserved and answered "No such app"; C.1a (Origin checks), C.1b (a host-only session cookie), C.2 (the registry) and C.3 (the gateway forwards to it) done | Stop reading the old cookie (`ACCEPT_OLD_SESSION_COOKIE`) 7 days after C.1b is released; then C.4 to C.10 |
+| External apps ([connections.md](connections.md)) | Planned; the address (`<app>-external-<team>`) is reserved and answered "No such app"; C.1a (Origin checks), C.1b (a host-only session cookie), C.2 (the registry), C.3 (the gateway forwards to it) and C.4 (ID as an OpenID Connect provider) done | Stop reading the old cookie (`ACCEPT_OLD_SESSION_COOKIE`) 7 days after C.1b is released; set `OIDC_SIGNING_KEYS`; the terms and privacy decision; then C.5 to C.10 |
 
 ### What landed
 
 
 | Change | Roadmap step | Pull request |
 | --- | --- | --- |
+| ID is an OpenID Connect provider for a team's external apps: discovery, keys, token and userinfo at `id.<platform>/api/oidc`, and a consent page on the team's `/id/authorize` that only the team's active members the app is open to can use (never a kiosk). Clients are made by the platform (none yet: C.5), moved and deleted with the team | External apps C.4 ([connections.md](connections.md)) | This PR |
 | The gateway forwards `<slug>-external-<team>` to the team's registered server: no Gearbox cookies or identity headers go to it, it gets the gateway secret, cookies it sets for the whole domain are dropped, a member sees who runs it the first time, and each app has its own request, time and size limits | External apps C.3 ([connections.md](connections.md)) | This PR |
 | The platform keeps a registry of each team's external apps (`external_apps`: address part, server, who can open it, scopes, an encrypted gateway secret), with the address checks, moved and deleted with the team, and an internal route the gateway will read. Nothing adds to it yet | External apps C.2 ([connections.md](connections.md)) | This PR |
 | The session cookie is host-only on each team's address, `__Host-g3_session` (a plain host-only `g3_session` in local dev), so no other host on the platform's domain gets it or can set one. Provider callbacks hand the session over to the team's address, the console gets its own through a handoff from the operator's team, the gateway trades an old domain-wide cookie for the new one, and the landing page counts visits only | External apps C.1b ([connections.md](connections.md)) | This PR |
@@ -502,7 +503,7 @@ After Phase 6 a team can build its own variant of an app, submit it, and see it 
 
 **Done when:** one variant from outside your team has gone from fork to published without anyone touching Cloudflare by hand.
 
-**External apps** are the other way in: a team's own app on its own server, never merged here, reached through the gateway at `<app>-external-<team>` and signed in with ID. Plan: [connections.md](connections.md) (C.1 to C.3 done).
+**External apps** are the other way in: a team's own app on its own server, never merged here, reached through the gateway at `<app>-external-<team>` and signed in with ID. Plan: [connections.md](connections.md) (C.1 to C.4 done).
 
 ## Edge: boxes and the services apps run on them
 

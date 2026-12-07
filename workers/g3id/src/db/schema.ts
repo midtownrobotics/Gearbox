@@ -288,3 +288,84 @@ export const emailSends = sqliteTable(
   },
   (t) => [primaryKey({ columns: [t.day, t.teamId, t.kind] })],
 );
+
+/**
+ * A team's external app as an OpenID Connect client (migration 0027, lib/oidc.ts;
+ * docs/roadmap/connections.md C.4). Its redirect addresses are any on the app's own address.
+ */
+export const oidcClients = sqliteTable(
+  "oidc_clients",
+  {
+    id: text("id").primaryKey(),
+    teamId: text("team_id")
+      .notNull()
+      .references(() => teams.id),
+    slug: text("slug").notNull(),
+    name: text("name").notNull(),
+    openTo: text("open_to", { enum: ["everyone", "mentors", "admins"] }).notNull(),
+    /** JSON: the Gearbox scopes the team's admin chose. */
+    scopes: text("scopes").notNull().default("[]"),
+    secretHash: text("secret_hash").notNull(),
+    createdAt: integer("created_at").notNull(),
+    updatedAt: integer("updated_at").notNull(),
+  },
+  (t) => [unique().on(t.teamId, t.slug)],
+);
+
+/** What a member agreed an external app may have (migration 0027). */
+export const oidcGrants = sqliteTable(
+  "oidc_grants",
+  {
+    clientId: text("client_id")
+      .notNull()
+      .references(() => oidcClients.id, { onDelete: "cascade" }),
+    userId: text("user_id")
+      .notNull()
+      .references(() => coreUsers.id, { onDelete: "cascade" }),
+    scope: text("scope").notNull(),
+    grantedAt: integer("granted_at").notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.clientId, t.userId] }), index("oidc_grants_user").on(t.userId)],
+);
+
+/** Authorization codes, by their SHA-256: one use, one minute (migration 0027). */
+export const oidcCodes = sqliteTable(
+  "oidc_codes",
+  {
+    codeHash: text("code_hash").primaryKey(),
+    clientId: text("client_id")
+      .notNull()
+      .references(() => oidcClients.id, { onDelete: "cascade" }),
+    userId: text("user_id")
+      .notNull()
+      .references(() => coreUsers.id, { onDelete: "cascade" }),
+    redirectUri: text("redirect_uri").notNull(),
+    codeChallenge: text("code_challenge").notNull(),
+    nonce: text("nonce"),
+    scope: text("scope").notNull(),
+    authTime: integer("auth_time").notNull(),
+    expiresAt: integer("expires_at").notNull(),
+  },
+  (t) => [index("oidc_codes_expires").on(t.expiresAt)],
+);
+
+/** Access tokens, by their SHA-256: an hour each (migration 0027). */
+export const oidcTokens = sqliteTable(
+  "oidc_tokens",
+  {
+    tokenHash: text("token_hash").primaryKey(),
+    clientId: text("client_id")
+      .notNull()
+      .references(() => oidcClients.id, { onDelete: "cascade" }),
+    userId: text("user_id")
+      .notNull()
+      .references(() => coreUsers.id, { onDelete: "cascade" }),
+    teamId: text("team_id")
+      .notNull()
+      .references(() => teams.id),
+    scope: text("scope").notNull(),
+    expiresAt: integer("expires_at").notNull(),
+    createdAt: integer("created_at").notNull(),
+  },
+  (t) => [index("oidc_tokens_expires").on(t.expiresAt), index("oidc_tokens_user").on(t.userId)],
+);

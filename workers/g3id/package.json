@@ -16,6 +16,7 @@
     "db:migrate:remote": "wrangler d1 migrations apply DB --env production --remote",
     "db:migrate:staging": "wrangler d1 migrations apply DB --env staging --remote",
     "test": "vitest run",
+    "oidc:key": "node scripts/oidc-key.mts",
     "build": "wrangler deploy --env production --dry-run"
   },
   "dependencies": {

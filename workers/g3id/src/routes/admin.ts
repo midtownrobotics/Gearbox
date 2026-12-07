@@ -15,6 +15,9 @@ import {
   emailCodes,
   kioskActivationCodes,
   kioskDevices,
+  oidcCodes,
+  oidcGrants,
+  oidcTokens,
   slackInstallations,
   teamUiSettings,
 } from "../db/schema";
@@ -385,6 +388,12 @@ export const adminRouter = new Hono<AppEnv>()
     await db.batch([
       db.delete(coreSlackLinkCodes).where(inArray(coreSlackLinkCodes.userId, ids)),
       db.delete(emailCodes).where(inArray(emailCodes.userId, ids)),
+      // What they gave the team's external apps (lib/oidc.ts).
+      db
+        .delete(oidcTokens)
+        .where(inArray(oidcTokens.userId, ids)),
+      db.delete(oidcCodes).where(inArray(oidcCodes.userId, ids)),
+      db.delete(oidcGrants).where(inArray(oidcGrants.userId, ids)),
       db.delete(coreSessions).where(inArray(coreSessions.userId, ids)),
       db.delete(coreUserPins).where(inArray(coreUserPins.userId, ids)),
       db.delete(coreUserIdentities).where(inArray(coreUserIdentities.userId, ids)),

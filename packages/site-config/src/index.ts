@@ -310,6 +310,21 @@ export function externalAppOriginVia(
   return gateway ? onGateway(gateway, label) : `https://${platformHost(label)}`;
 }
 
+/**
+ * What a team's external app may use through the platform API (docs/roadmap/connections.md), as
+ * the consent page and the admin's form describe each.
+ */
+export const EXTERNAL_APP_SCOPES = {
+  "members:read": "See your team's members, with their names and roles",
+  "chat:dm": "Send messages to your team's members on your team's chat",
+  "chat:post": "Post in a channel your team's admins chose",
+  "edge:shop:print": "Print on your team's printers",
+  "edge:orders:lookup": "Look up parts through your team's boxes",
+  "edge:own": "Use its own services on your team's boxes",
+  "edge:boxes": "Choose which of your team's boxes run its services",
+} as const;
+export type ExternalAppScope = keyof typeof EXTERNAL_APP_SCOPES;
+
 /** Hosts an external app's server may never be on: the platform's own, staging's and G3's. */
 function reservedServerHost(host: string): boolean {
   const own = [site.platformDomain, site.staging.domain, site.domain, DEV_DOMAIN];
@@ -489,6 +504,15 @@ export function consoleUrlVia(gateway: string | undefined): string {
  */
 export function signInCallbackApiUrl(_teamId?: string): string {
   return `https://${platformHost("id")}/api`;
+}
+
+/**
+ * ID's address for no team (https://id.frcgearbox.com), or the same through the dev gateway (see
+ * teamOriginVia): where sign-in providers call back, and the OpenID Connect issuer for external
+ * apps.
+ */
+export function idOriginVia(gateway: string | undefined): string {
+  return gateway ? onGateway(gateway, "id") : `https://${platformHost("id")}`;
 }
 
 /** The app list every app links back to. */

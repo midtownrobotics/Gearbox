@@ -1,6 +1,12 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import { decryptSecret, encryptSecret, inTeam, withTeam } from "@g3/auth";
-import { externalAppLabel, externalServerUrl, parseExternalAppLabel } from "@g3/site-config";
+import {
+  EXTERNAL_APP_SCOPES,
+  type ExternalAppScope,
+  externalAppLabel,
+  externalServerUrl,
+  parseExternalAppLabel,
+} from "@g3/site-config";
 import { count, eq } from "drizzle-orm";
 import { externalApps } from "./db/schema";
 import { db, now } from "./lib";
@@ -14,16 +20,7 @@ import type { AppEnv } from "./types";
 type Env = AppEnv["Bindings"];
 
 /** What an external app may use through the platform API (C.6). */
-export const EXTERNAL_APP_SCOPES = [
-  "members:read",
-  "chat:dm",
-  "chat:post",
-  "edge:shop:print",
-  "edge:orders:lookup",
-  "edge:own",
-  "edge:boxes",
-] as const;
-export type ExternalAppScope = (typeof EXTERNAL_APP_SCOPES)[number];
+const SCOPES = Object.keys(EXTERNAL_APP_SCOPES) as ExternalAppScope[];
 
 export const OPEN_TO = ["everyone", "mentors", "admins"] as const;
 export type OpenTo = (typeof OPEN_TO)[number];
@@ -84,9 +81,9 @@ const text = (value: unknown) => (typeof value === "string" ? value.trim() : "")
 function scopesOf(value: unknown): ExternalAppScope[] | null {
   if (value === undefined) return [];
   if (!Array.isArray(value)) return null;
-  const known = new Set<string>(EXTERNAL_APP_SCOPES);
+  const known = new Set<string>(SCOPES);
   if (!value.every((s) => typeof s === "string" && known.has(s))) return null;
-  return EXTERNAL_APP_SCOPES.filter((s) => value.includes(s));
+  return SCOPES.filter((s) => value.includes(s));
 }
 
 /** A new gateway secret: 32 random bytes, base64url. */

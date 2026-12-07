@@ -60,6 +60,11 @@ const DELETE_TEAM = [
   `UPDATE slack_installations SET installed_by = NULL WHERE installed_by IN ${MEMBERS}`,
   "DELETE FROM discord_installations WHERE team_id = ?1",
   `UPDATE discord_installations SET installed_by = NULL WHERE installed_by IN ${MEMBERS}`,
+  // External apps' sign-in (lib/oidc.ts): the team's apps and anything its members gave any app.
+  `DELETE FROM oidc_tokens WHERE team_id = ?1 OR ${MEMBER_ROWS}`,
+  `DELETE FROM oidc_codes WHERE ${MEMBER_ROWS} OR client_id IN (SELECT id FROM oidc_clients WHERE team_id = ?1)`,
+  `DELETE FROM oidc_grants WHERE ${MEMBER_ROWS} OR client_id IN (SELECT id FROM oidc_clients WHERE team_id = ?1)`,
+  "DELETE FROM oidc_clients WHERE team_id = ?1",
   `UPDATE core_users SET merged_into_user_id = NULL WHERE merged_into_user_id IN ${MEMBERS}`,
   "DELETE FROM core_users WHERE team_id = ?1",
   "DELETE FROM teams WHERE id = ?1",
@@ -87,6 +92,10 @@ const MOVE_TEAM = [
   ...MOVE_EMAIL_SENDS,
   "UPDATE slack_installations SET team_id = ?2 WHERE team_id = ?1",
   "UPDATE discord_installations SET team_id = ?2 WHERE team_id = ?1",
+  // An external app keeps its client and members their sign-ins to it: its address follows the
+  // team's, and its redirect addresses with it (lib/oidc.ts).
+  "UPDATE oidc_clients SET team_id = ?2 WHERE team_id = ?1",
+  "UPDATE oidc_tokens SET team_id = ?2 WHERE team_id = ?1",
   "DELETE FROM teams WHERE id = ?1",
 ];
 

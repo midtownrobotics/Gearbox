@@ -119,6 +119,39 @@ describe("team addresses", () => {
     });
   });
 
+  it("sends external apps' sign-in to G3ID: its API on id.<platform>, its page on the team's /id", async () => {
+    const id = `https://id.${site.platformDomain}`;
+    // An app's server: no team (the client says which), no cookies, no Origin.
+    expect(await routed(`${id}/api/oidc/.well-known/openid-configuration`)).toMatchObject({
+      app: "G3ID",
+      path: "/api/oidc/.well-known/openid-configuration",
+      team: null,
+    });
+    expect(
+      await routed(`${id}/api/oidc/token`, {
+        method: "POST",
+        headers: { "Content-Type": "application/x-www-form-urlencoded" },
+        body: "grant_type=authorization_code",
+      }),
+    ).toMatchObject({ app: "G3ID", path: "/api/oidc/token", team: null });
+    // The consent page, where the member's session is.
+    expect(await routed(`${app(ours, "id")}/authorize?client_id=x`)).toMatchObject({
+      app: "G3ID",
+      path: "/authorize?client_id=x",
+      team: `frc${ours}`,
+    });
+    // An external app's page can't answer for the member.
+    const fromApp = await gateway(`${app(ours, "id")}/api/oidc/consent`, {
+      method: "POST",
+      headers: {
+        Origin: `https://stats-external-${ours}.${site.platformDomain}`,
+        "Content-Type": "application/json",
+      },
+      body: "{}",
+    });
+    expect(fromApp.status).toBe(403);
+  });
+
   it("answers G3's old addresses on its own domain with 410 Gone and the new address", async () => {
     const page = await gateway(`https://shop.${site.domain}/parts`, {
       headers: { Accept: "text/html" },

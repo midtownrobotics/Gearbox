@@ -18,6 +18,7 @@ import { steamAuthRouter } from "./routes/auth/steam";
 import { demoAuthRouter, demoInternalRouter } from "./routes/demo";
 import { internalRouter } from "./routes/internal";
 import { kioskRouter } from "./routes/kiosk";
+import { oidcInternalRouter, oidcRouter } from "./routes/oidc";
 import { adminSignInRouter, teamChatRouter, teamSignInRouter } from "./routes/sign-in-methods";
 import { slackRouter } from "./routes/slack";
 import { teamUiRouter } from "./routes/team-ui";
@@ -64,6 +65,8 @@ const app = base
   .route("/teams", teamsRouter)
   .route("/internal", internalRouter)
   .route("/internal", demoInternalRouter)
+  .route("/internal", oidcInternalRouter)
+  .route("/oidc", oidcRouter)
   .route("/", kioskRouter)
   .route("/slack", slackRouter);
 

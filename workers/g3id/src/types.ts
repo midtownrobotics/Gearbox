@@ -49,6 +49,12 @@ export type AppEnv = {
      * other apps send it. Optional: a missing log line never stops a change.
      */
     PLATFORM?: Fetcher;
+    /**
+     * OpenID Connect signing keys for external apps (lib/oidc.ts): a JSON array of RSA private
+     * keys as JWKs, each with a `kid` (`pnpm --filter @g3/worker-g3id oidc:key` makes one). The
+     * first signs; all are published. Without it, apps can't sign members in.
+     */
+    OIDC_SIGNING_KEYS?: string;
     /** Local dev only: the dev gateway (http://localhost:8796), for other teams' addresses. */
     LOCAL_GATEWAY_URL?: string;
     ENVIRONMENT?: string;
