@@ -1,0 +1,311 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+import { externalServerUrl, teamLabel, teamOriginVia } from "@g3/site-config";
+
+// A team's own app on its own server (docs/roadmap/connections.md, C.3), at
+// <slug>-external-<team>.<platform>. The gateway forwards each request to the server the team
+// registered (the platform's external_apps), and on the way keeps it away from Gearbox:
+// - no Gearbox cookie or identity header reaches the server, and it gets the gateway secret, the
+//   team and the host instead (it learns who's signed in from ID, over OpenID Connect: C.4);
+// - a cookie it sets for the whole domain is dropped, and so is Clear-Site-Data, which could
+//   clear the cookies of every Gearbox address;
+// - a member opening its pages is told first that the team runs it, not Gearbox;
+// - each app has its own request limit, a time limit and a size limit on each response.
+// Paths under /.well-known/gearbox/ are the gateway's, never the app's.
+
+export type ExternalEnv = {
+  /** The platform's registry of a team's external apps. */
+  PLATFORM: Fetcher;
+  /** Requests a minute per external app (wrangler.toml). */
+  EXTERNAL_APP_LIMITER: RateLimit;
+};
+
+/** What the platform's GET /internal/teams/:id/external-apps gives for each app. */
+export type ExternalApp = {
+  slug: string;
+  name: string;
+  serverUrl: string;
+  openTo: string;
+  gatewaySecret: string;
+};
+
+/** Headers the gateway sets for the app's server. */
+export const EXTERNAL_HEADERS = {
+  /** The app's gateway secret: the request came through the gateway. */
+  gateway: "X-Gearbox-Gateway",
+  /** The team the app belongs to: "frc1648". */
+  team: "X-Gearbox-Team",
+} as const;
+
+/** Where the gateway keeps its own paths on an external app's host. */
+export const RESERVED_PREFIX = "/.well-known/gearbox/";
+/** Continue on the first-visit notice: sets the notice's cookie, then goes to `to`. */
+export const CONTINUE_PATH = `${RESERVED_PREFIX}continue`;
+
+/** The notice's cookie, host-only on the app's address: `__Host-` needs https (local dev isn't). */
+export const noticeCookie = (local: boolean) =>
+  local ? "g3_external_notice" : "__Host-g3_external_notice";
+const NOTICE_DAYS = 30;
+
+/** The biggest response passed on; a bigger file belongs on the app's own address. */
+export const MAX_RESPONSE_BYTES = 25 * 1024 * 1024;
+/** How long the server has to start answering. */
+export const TIMEOUT_MS = 30_000;
+
+/** Gearbox's own cookies (the session, the theme, the notice): never sent to an app's server. */
+const GEARBOX_COOKIE = /^(__Host-|__Secure-)?g3_/i;
+
+/** Headers a client may not send to the app's server: Gearbox's own, and identity headers. */
+const DROPPED_REQUEST_HEADERS = /^(x-gearbox-|x-user-|x-team-id$|x-session-type$|x-forwarded-)/i;
+
+const HTML_ESCAPES: Record<string, string> = {
+  "&": "&amp;",
+  "<": "&lt;",
+  ">": "&gt;",
+  '"': "&quot;",
+  "'": "&#39;",
+};
+const escapeHtml = (text: string) => text.replace(/[&<>"']/g, (c) => HTML_ESCAPES[c]);
+
+const cookieNames = (header: string) =>
+  header
+    .split(";")
+    .map((part) => part.trim())
+    .filter(Boolean);
+
+/** The request's cookies without Gearbox's; null when none are left. */
+export function withoutGearboxCookies(header: string): string | null {
+  const kept = cookieNames(header).filter((pair) => !GEARBOX_COOKIE.test(pair.split("=")[0]));
+  return kept.length ? kept.join("; ") : null;
+}
+
+const hasCookie = (header: string, name: string) =>
+  cookieNames(header).some((pair) => pair.split("=")[0] === name);
+
+/**
+ * A Set-Cookie the app may set: only for its own address (no Domain attribute) and never one of
+ * Gearbox's names.
+ */
+export function allowedSetCookie(value: string): boolean {
+  const [pair, ...attributes] = value.split(";");
+  if (GEARBOX_COOKIE.test(pair.split("=")[0].trim())) return false;
+  return !attributes.some((a) => a.trim().toLowerCase().startsWith("domain"));
+}
+
+/** A browser opening a page, not a script calling the app. */
+function isPageVisit(request: Request): boolean {
+  if (request.method !== "GET") return false;
+  const mode = request.headers.get("Sec-Fetch-Mode");
+  if (mode) return mode === "navigate";
+  return (request.headers.get("Accept") ?? "").includes("text/html");
+}
+
+function page(status: number, title: string, body: string, headers: HeadersInit = {}): Response {
+  const html = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="referrer" content="no-referrer"><title>${title}</title><style>body{font-family:system-ui,sans-serif;margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;background:#f4f6f7;color:#1a1a1a}main{max-width:30rem;padding:1.5rem}p{line-height:1.5}a{color:inherit}.actions{display:flex;flex-wrap:wrap;gap:1rem;align-items:center;margin-top:1rem}a.continue{display:inline-block;padding:.6rem 1.4rem;border-radius:.5rem;background:#1a1a1a;color:#fff;text-decoration:none;font-weight:600}@media (prefers-color-scheme:dark){body{background:#171717;color:#ededed}a.continue{background:#ededed;color:#171717}}</style></head><body><main>${body}</main></body></html>`;
+  return new Response(html, {
+    status,
+    headers: {
+      "Content-Type": "text/html; charset=utf-8",
+      "Cache-Control": "no-store",
+      ...headers,
+    },
+  });
+}
+
+/** An error for the app's pages (a page) or its scripts (JSON). */
+function failure(request: Request, status: number, message: string, home: string): Response {
+  if (!isPageVisit(request)) return Response.json({ error: message }, { status });
+  return page(
+    status,
+    "This app isn't answering",
+    `<h1>${escapeHtml(message)}</h1><p>The team runs this app on its own server, so Gearbox can't fix it. Try again later, or ask the team's admins.</p><p><a href="${escapeHtml(home)}/">Back to the team's home</a></p>`,
+  );
+}
+
+/**
+ * The first time a member opens one of the app's pages: who runs it, with Continue (which sets
+ * the notice's cookie for NOTICE_DAYS) and the way back.
+ */
+function notice(app: ExternalApp, team: string, url: URL, home: string): Response {
+  const to = `${CONTINUE_PATH}?to=${encodeURIComponent(`${url.pathname}${url.search}`)}`;
+  const name = escapeHtml(app.name);
+  const label = escapeHtml(teamLabel(team));
+  return page(
+    200,
+    `${name}: an app ${label} runs`,
+    `<h1>${name}</h1><p>${name} is an app ${label} made and runs itself. Gearbox doesn't check it.</p><p><strong>Never enter your Gearbox password here.</strong></p><div class="actions"><a class="continue" href="${escapeHtml(to)}">Continue</a><a href="${escapeHtml(home)}/">Back to ${label}'s home</a></div>`,
+  );
+}
+
+/** The gateway's own paths on the app's host: Continue on the notice, and nothing else yet. */
+function reserved(request: Request, url: URL, local: boolean): Response {
+  if (url.pathname !== CONTINUE_PATH || request.method !== "GET") {
+    return Response.json({ error: "Not found." }, { status: 404 });
+  }
+  // Only a path on this host: never another site.
+  const asked = url.searchParams.get("to") ?? "/";
+  const to = asked.startsWith("/") && !/^\/[/\\]/.test(asked) ? asked : "/";
+  const secure = local ? "" : "; Secure";
+  return new Response(null, {
+    status: 303,
+    headers: {
+      Location: to,
+      "Cache-Control": "no-store",
+      "Set-Cookie": `${noticeCookie(local)}=1; Path=/; Max-Age=${NOTICE_DAYS * 86_400}; HttpOnly; SameSite=Lax${secure}`,
+    },
+  });
+}
+
+/** Passes the body on, erroring once it's past MAX_RESPONSE_BYTES (a response without a length). */
+function capped(body: ReadableStream<Uint8Array>): ReadableStream<Uint8Array> {
+  let size = 0;
+  return body.pipeThrough(
+    new TransformStream<Uint8Array, Uint8Array>({
+      transform(chunk, controller) {
+        size += chunk.byteLength;
+        if (size > MAX_RESPONSE_BYTES) {
+          controller.error(new Error("The app's answer is too big."));
+          return;
+        }
+        controller.enqueue(chunk);
+      },
+    }),
+  );
+}
+
+/** The app's response, without what it may not set (see above). */
+function filtered(response: Response): Response {
+  const headers = new Headers(response.headers);
+  headers.delete("Set-Cookie");
+  headers.delete("Clear-Site-Data");
+  const setCookies = (response.headers as Headers & { getSetCookie(): string[] }).getSetCookie();
+  for (const cookie of setCookies) {
+    if (allowedSetCookie(cookie)) headers.append("Set-Cookie", cookie);
+  }
+  if (response.status === 101) {
+    return new Response(null, { status: 101, webSocket: response.webSocket, headers });
+  }
+  const body =
+    response.body && !response.headers.has("Content-Length")
+      ? capped(response.body)
+      : response.body;
+  return new Response(body, {
+    status: response.status,
+    statusText: response.statusText,
+    headers,
+  });
+}
+
+/**
+ * Answers a request on one of the team's external app's hosts. `app` is the team's app at that
+ * address, or null when it has none there; the team is known to be here (not moving or moved).
+ */
+export async function serveExternal(
+  request: Request,
+  url: URL,
+  env: ExternalEnv,
+  team: string,
+  app: ExternalApp,
+  local: boolean,
+): Promise<Response> {
+  const home = teamOriginVia(local ? url.origin : undefined, team);
+  if (url.pathname.startsWith(RESERVED_PREFIX)) return reserved(request, url, local);
+
+  if (!local) {
+    try {
+      const { success } = await env.EXTERNAL_APP_LIMITER.limit({ key: `${team}/${app.slug}` });
+      if (!success) {
+        return Response.json(
+          { error: "This app has too many requests. Please try again in a minute." },
+          { status: 429, headers: { "Retry-After": "60", "Cache-Control": "no-store" } },
+        );
+      }
+    } catch (error) {
+      console.error("[gateway] external app limiter unavailable", error);
+      return Response.json({ error: "Please try again in a minute." }, { status: 503 });
+    }
+  }
+
+  // Checked again here, in case the rules changed since the app was registered.
+  const server = externalServerUrl(app.serverUrl, local);
+  if ("error" in server) {
+    return failure(request, 502, `${app.name} isn't set up right.`, home);
+  }
+
+  const cookie = request.headers.get("Cookie") ?? "";
+  if (isPageVisit(request) && !hasCookie(cookie, noticeCookie(local))) {
+    return notice(app, team, url, home);
+  }
+
+  const headers = new Headers();
+  for (const [name, value] of request.headers) {
+    if (name.toLowerCase() === "cookie" || DROPPED_REQUEST_HEADERS.test(name)) continue;
+    headers.set(name, value);
+  }
+  const kept = withoutGearboxCookies(cookie);
+  if (kept) headers.set("Cookie", kept);
+  headers.set(EXTERNAL_HEADERS.gateway, app.gatewaySecret);
+  headers.set(EXTERNAL_HEADERS.team, team);
+  headers.set("X-Forwarded-Host", url.host);
+  headers.set("X-Forwarded-Proto", url.protocol.slice(0, -1));
+
+  const target = `${server.url}${url.pathname}${url.search}`;
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), TIMEOUT_MS);
+  let response: Response;
+  try {
+    response = await fetch(target, {
+      method: request.method,
+      headers,
+      body: ["GET", "HEAD"].includes(request.method) ? undefined : request.body,
+      // A redirect goes back to the browser, which follows it itself: the gateway never fetches
+      // where an app sends it.
+      redirect: "manual",
+      signal: controller.signal,
+    });
+  } catch (error) {
+    const timedOut = controller.signal.aborted;
+    console.error("[gateway] external app", team, app.slug, error);
+    return failure(
+      request,
+      timedOut ? 504 : 502,
+      timedOut ? `${app.name} took too long to answer.` : `${app.name} isn't answering.`,
+      home,
+    );
+  } finally {
+    clearTimeout(timer);
+  }
+  // Cloudflare's own answers for a server it couldn't reach (520 to 530).
+  if (response.status >= 520 && response.status <= 530) {
+    await response.body?.cancel();
+    return failure(request, 502, `${app.name} isn't answering.`, home);
+  }
+  if (Number(response.headers.get("Content-Length")) > MAX_RESPONSE_BYTES) {
+    await response.body?.cancel();
+    return failure(request, 502, `${app.name}'s answer is too big to pass on.`, home);
+  }
+  return filtered(response);
+}
+
+// The team's external apps, remembered for a minute in this isolate, like its other apps.
+const TTL_MS = 60_000;
+const known = new Map<string, { apps: ExternalApp[]; until: number }>();
+
+/** The team's external app at `slug`, or null; throws when the platform can't say. */
+export async function externalAppOfTeam(
+  env: ExternalEnv,
+  team: string,
+  slug: string,
+): Promise<ExternalApp | null> {
+  let hit = known.get(team);
+  if (!hit || hit.until <= Date.now()) {
+    const res = await env.PLATFORM.fetch(
+      `http://platform/api/internal/teams/${encodeURIComponent(team)}/external-apps`,
+    );
+    if (!res.ok) throw new Error(`platform external-apps: ${res.status}`);
+    const { apps } = (await res.json()) as { apps: ExternalApp[] };
+    if (known.size >= 1000) known.clear();
+    hit = { apps, until: Date.now() + TTL_MS };
+    known.set(team, hit);
+  }
+  return hit.apps.find((app) => app.slug === slug) ?? null;
+}

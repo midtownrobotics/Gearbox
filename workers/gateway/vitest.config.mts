@@ -59,8 +59,31 @@ const orders = (request: Request) => {
 // FTC team 4242 is another team than FRC team 4242, with every app. FRC 5555 moved to FTC 5555
 // (it changed program), and 6666 is moving now.
 const ftcTeams = ["ftc4242", "ftc5555"];
+// Team 1648's own apps on its own servers (docs/roadmap/connections.md): Stats answers, Down's
+// server doesn't, Loop's address is one of the platform's (which the gateway refuses), Big answers
+// with more than the gateway passes on. FTC 5555 (which moved from FRC 5555) has Stats too.
+const external = (slug: string, serverUrl: string, name = slug) => ({
+  slug,
+  name,
+  serverUrl,
+  openTo: "everyone",
+  gatewaySecret: `secret-${slug}`,
+});
+const externalApps: Record<string, object[]> = {
+  frc1648: [
+    external("stats", "https://stats.example.org/base", "Robot <Stats>"),
+    external("down", "https://down.example.org"),
+    external("loop", "https://1648.frcgearbox.com"),
+    external("big", "https://big.example.org"),
+  ],
+  ftc5555: [external("stats", "https://stats.example.org")],
+};
+
 const platform = (request: Request) => {
-  const team = new URL(request.url).pathname.match(/^\/api\/teams\/(.+)$/)?.[1];
+  const path = new URL(request.url).pathname;
+  const ownApps = path.match(/^\/api\/internal\/teams\/(.+)\/external-apps$/)?.[1];
+  if (ownApps !== undefined) return Response.json({ apps: externalApps[ownApps] ?? [] });
+  const team = path.match(/^\/api\/teams\/(.+)$/)?.[1];
   if (team !== undefined) {
     if (ftcTeams.includes(team)) return Response.json({ id: team, program: "ftc" });
     if (team === "frc5555") {
@@ -82,6 +105,40 @@ export default workerTestConfig({
     // Cloudflare's answer when a hostname has nothing behind it.
     if (url.hostname.startsWith("dead."))
       return new Response("Origin unreachable", { status: 530 });
+    // A team's own app's server: says what it got, and tries to set cookies it may not.
+    if (url.hostname === "stats.example.org") {
+      const headers = new Headers({ "Clear-Site-Data": '"cookies"' });
+      headers.append("Set-Cookie", "own=1; Path=/; Secure");
+      headers.append("Set-Cookie", "wide=1; Domain=frcgearbox.com; Path=/");
+      headers.append("Set-Cookie", "__Host-g3_session=evil; Path=/; Secure");
+      if (url.pathname.endsWith("/moved")) {
+        headers.set("Location", "https://example.com/elsewhere");
+        return new Response(null, { status: 302, headers });
+      }
+      return Response.json(
+        {
+          app: "external",
+          method: request.method,
+          path: `${url.pathname}${url.search}`,
+          headers: Object.fromEntries(request.headers),
+        },
+        { headers },
+      );
+    }
+    // Cloudflare's answer when it can't reach a server.
+    if (url.hostname === "down.example.org") return new Response("Timed out", { status: 522 });
+    if (url.hostname === "big.example.org") {
+      const chunk = new Uint8Array(1024 * 1024);
+      let sent = 0;
+      return new Response(
+        new ReadableStream({
+          pull(controller) {
+            if (sent++ >= 30) controller.close();
+            else controller.enqueue(chunk);
+          },
+        }),
+      );
+    }
     return Response.json({ app: "origin", host: url.hostname, port: url.port, path: url.pathname });
   },
   services: {

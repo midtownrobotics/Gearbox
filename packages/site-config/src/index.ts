@@ -2,6 +2,7 @@
 import { type HelpPages, helpSlugFor } from "./help.ts";
 import { site } from "./site.ts";
 import {
+  externalAppLabel,
   parseExternalAppLabel,
   parseLegacyTeamLabel,
   teamHostLabel,
@@ -294,6 +295,66 @@ export function teamAddressOf(url: URL | string): { team: string; app: AppName }
 export function externalAppOf(hostname: string): { team: string; slug: string } | null {
   const label = labelOf(hostname);
   return label ? parseExternalAppLabel(label) : null;
+}
+
+/**
+ * A team's own app's origin (https://stats-external-1648.frcgearbox.com), or the same through the
+ * dev gateway (see teamOriginVia).
+ */
+export function externalAppOriginVia(
+  gateway: string | undefined,
+  teamId: string,
+  slug: string,
+): string {
+  const label = externalAppLabel(teamId, slug);
+  return gateway ? onGateway(gateway, label) : `https://${platformHost(label)}`;
+}
+
+/** Hosts an external app's server may never be on: the platform's own, staging's and G3's. */
+function reservedServerHost(host: string): boolean {
+  const own = [site.platformDomain, site.staging.domain, site.domain, DEV_DOMAIN];
+  if (own.some((domain) => host === domain || host.endsWith(`.${domain}`))) return true;
+  // A single label, or a local network's name.
+  if (!host.includes(".")) return true;
+  return /\.(localhost|local|internal|lan|home\.arpa|arpa|test|invalid|example)$/.test(host);
+}
+
+/** An IPv4 or IPv6 address written as a host ("10.0.0.2", "[::1]"), in any form URL accepts. */
+const isIpLiteral = (host: string) =>
+  host.startsWith("[") || /^[0-9.]+$/.test(host) || /^0x[0-9a-f.x]+$/i.test(host);
+
+/**
+ * An external app's server address as stored (docs/roadmap/connections.md), or why it can't be
+ * one: https on a public name (never an IP address, a local network's name or one of the
+ * platform's hosts, which would loop), no user name or password, no query. In local dev
+ * (`local`), http://localhost and 127.0.0.1 too, for a creator's own server. The platform checks
+ * it when an app is registered, and the gateway again before every request.
+ */
+export function externalServerUrl(
+  value: string,
+  local: boolean,
+): { url: string } | { error: string } {
+  let url: URL;
+  try {
+    url = new URL(value.trim());
+  } catch {
+    return { error: "Enter the app's address, starting with https://." };
+  }
+  const host = url.hostname.toLowerCase();
+  const localServer =
+    local && url.protocol === "http:" && (host === "localhost" || host === "127.0.0.1");
+  if (!localServer) {
+    if (url.protocol !== "https:") return { error: "The app's address must start with https://." };
+    if (isIpLiteral(host)) return { error: "Use the server's name, not its IP address." };
+    if (reservedServerHost(host)) {
+      return { error: "The app's address must be a public name of your own server." };
+    }
+  }
+  if (url.username || url.password) {
+    return { error: "The app's address can't hold a user name or password." };
+  }
+  if (url.search || url.hash) return { error: "The app's address can't have a ? or # part." };
+  return { url: url.toString().replace(/\/$/, "") };
 }
 
 /**

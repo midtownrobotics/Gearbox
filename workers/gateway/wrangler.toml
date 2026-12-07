@@ -45,6 +45,12 @@ name = "DEMO_LIMITER"
 namespace_id = "9999"
 simple = { limit = 60, period = 60 }
 
+# Requests a minute to each team's external app (src/external.ts, docs/roadmap/connections.md).
+[[ratelimits]]
+name = "EXTERNAL_APP_LIMITER"
+namespace_id = "10006"
+simple = { limit = 600, period = 60 }
+
 [[services]]
 binding = "PLATFORM"
 service = "platform"
@@ -275,6 +281,12 @@ name = "DEMO_LIMITER"
 namespace_id = "9999"
 simple = { limit = 60, period = 60 }
 
+# Requests a minute to each team's external app (src/external.ts, docs/roadmap/connections.md).
+[[env.production.ratelimits]]
+name = "EXTERNAL_APP_LIMITER"
+namespace_id = "10006"
+simple = { limit = 600, period = 60 }
+
 # ---- Staging: written by `pnpm configure` from [env.production]; don't edit below. ----
 
 [env.staging]
@@ -365,6 +377,11 @@ simple = { limit = 20000, period = 60 }
 name = "DEMO_LIMITER"
 namespace_id = "9999"
 simple = { limit = 60, period = 60 }
+
+[[env.staging.ratelimits]]
+name = "EXTERNAL_APP_LIMITER"
+namespace_id = "10006"
+simple = { limit = 600, period = 60 }
 
 [[env.staging.routes]]
 pattern = "*-dev.g3robotics.com/*"

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import { decryptSecret, encryptSecret, inTeam, withTeam } from "@g3/auth";
-import { externalAppLabel, parseExternalAppLabel, site } from "@g3/site-config";
+import { externalAppLabel, externalServerUrl, parseExternalAppLabel } from "@g3/site-config";
 import { count, eq } from "drizzle-orm";
 import { externalApps } from "./db/schema";
 import { db, now } from "./lib";
@@ -79,47 +79,6 @@ export function slugProblem(teamId: string, slug: string): string | null {
   return null;
 }
 
-/** Hosts a server address may never be: the platform's own, and the names of local networks. */
-function reservedHost(host: string): boolean {
-  const own = [site.platformDomain, site.staging.domain, site.domain, "gearbox.localhost"];
-  if (own.some((domain) => host === domain || host.endsWith(`.${domain}`))) return true;
-  if (!host.includes(".")) return true;
-  return /\.(localhost|local|internal|lan|home\.arpa|arpa|test|invalid|example)$/.test(host);
-}
-
-/** An IPv4 or IPv6 address written as a host ("10.0.0.2", "[::1]"), in any form URL accepts. */
-const isIpLiteral = (host: string) =>
-  host.startsWith("[") || /^[0-9.]+$/.test(host) || /^0x[0-9a-f.x]+$/i.test(host);
-
-/**
- * The server address as stored, or why it can't be one: https, a public name (never an IP
- * address, a local network's name or one of the platform's hosts), no user name or password, no
- * query. In local dev (`local`), http://localhost and 127.0.0.1 too, for a creator's own server.
- */
-export function serverUrlOf(value: string, local: boolean): { url: string } | { error: string } {
-  let url: URL;
-  try {
-    url = new URL(value.trim());
-  } catch {
-    return { error: "Enter the app's address, starting with https://." };
-  }
-  const host = url.hostname.toLowerCase();
-  const localServer =
-    local && url.protocol === "http:" && (host === "localhost" || host === "127.0.0.1");
-  if (!localServer) {
-    if (url.protocol !== "https:") return { error: "The app's address must start with https://." };
-    if (isIpLiteral(host)) return { error: "Use the server's name, not its IP address." };
-    if (reservedHost(host)) {
-      return { error: "The app's address must be a public name of your own server." };
-    }
-  }
-  if (url.username || url.password) {
-    return { error: "The app's address can't hold a user name or password." };
-  }
-  if (url.search || url.hash) return { error: "The app's address can't have a ? or # part." };
-  return { url: url.toString().replace(/\/$/, "") };
-}
-
 const text = (value: unknown) => (typeof value === "string" ? value.trim() : "");
 
 function scopesOf(value: unknown): ExternalAppScope[] | null {
@@ -175,7 +134,7 @@ export async function addExternalApp(
   if (summary.length > MAX_SUMMARY) {
     return { error: `Its summary can be up to ${MAX_SUMMARY} characters.`, status: 400 };
   }
-  const server = serverUrlOf(text(input.serverUrl), local(env));
+  const server = externalServerUrl(text(input.serverUrl), local(env));
   if ("error" in server) return { error: server.error, status: 400 };
   if (!OPEN_TO.includes(input.openTo as OpenTo)) {
     return { error: "Choose who can open it.", status: 400 };

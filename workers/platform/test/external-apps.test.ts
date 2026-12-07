@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import { env } from "cloudflare:test";
 import { exports } from "cloudflare:workers";
-import { site } from "@g3/site-config";
+import { externalServerUrl, site } from "@g3/site-config";
 import { describe, expect, it } from "vitest";
 import {
   MAX_EXTERNAL_APPS,
@@ -9,7 +9,6 @@ import {
   externalAppsOf,
   removeExternalApp,
   rotateGatewaySecret,
-  serverUrlOf,
   slugProblem,
 } from "../src/external-apps";
 import type { AppEnv } from "../src/types";
@@ -70,10 +69,10 @@ describe("an external app's address part", () => {
 
 describe("an external app's server address", () => {
   it("is an https address on a public name", () => {
-    expect(serverUrlOf("https://stats.example.org/", false)).toEqual({
+    expect(externalServerUrl("https://stats.example.org/", false)).toEqual({
       url: "https://stats.example.org",
     });
-    expect(serverUrlOf(" https://robots.team254.com/stats ", false)).toEqual({
+    expect(externalServerUrl(" https://robots.team254.com/stats ", false)).toEqual({
       url: "https://robots.team254.com/stats",
     });
   });
@@ -100,15 +99,19 @@ describe("an external app's server address", () => {
       "ftp://stats.example.org",
       "stats.example.org",
     ]) {
-      expect("error" in serverUrlOf(bad, false), bad).toBe(true);
+      expect("error" in externalServerUrl(bad, false), bad).toBe(true);
     }
   });
 
   it("can be the creator's own computer, only in local dev", () => {
-    expect(serverUrlOf("http://localhost:3000", true)).toEqual({ url: "http://localhost:3000" });
-    expect(serverUrlOf("http://127.0.0.1:3000", true)).toEqual({ url: "http://127.0.0.1:3000" });
-    expect("error" in serverUrlOf("http://localhost:3000", false)).toBe(true);
-    expect("error" in serverUrlOf("http://10.0.0.2:3000", true)).toBe(true);
+    expect(externalServerUrl("http://localhost:3000", true)).toEqual({
+      url: "http://localhost:3000",
+    });
+    expect(externalServerUrl("http://127.0.0.1:3000", true)).toEqual({
+      url: "http://127.0.0.1:3000",
+    });
+    expect("error" in externalServerUrl("http://localhost:3000", false)).toBe(true);
+    expect("error" in externalServerUrl("http://10.0.0.2:3000", true)).toBe(true);
   });
 });
 

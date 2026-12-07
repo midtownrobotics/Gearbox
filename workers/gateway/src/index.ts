@@ -14,6 +14,7 @@ import {
   currentTeamUrl,
   demoTeamId,
   externalAppOf,
+  externalAppOriginVia,
   isAllowedOrigin,
   isStaging,
   platformHost,
@@ -32,6 +33,7 @@ import {
 import devPorts from "../../../.dev-ports.json";
 import { limitRequestBody } from "./body-limit";
 import { type DemoEnv, checkDemoRequest } from "./demo";
+import { type ExternalEnv, externalAppOfTeam, serveExternal } from "./external";
 import { teamIcon } from "./icons";
 import { type RateLimitEnv, checkRateLimit } from "./rate-limit";
 
@@ -56,9 +58,9 @@ import { type RateLimitEnv, checkRateLimit } from "./rate-limit";
 //                                    came to the new address: an edge box's link, until its agent
 //                                    rewrites its address
 //   <app>-external-<number>.<platform>
-//                                  → a team's own app on its own server (planned:
-//                                    docs/roadmap/connections.md), never a path on the team's
-//                                    address; "No such app" for now
+//                                  → a team's own app, forwarded to its own server (./external.ts,
+//                                    docs/roadmap/connections.md); never a path on the team's
+//                                    address, so it never shares the team's origin
 //   demo.<platform>/               → redirected to the public demo team's home (roadmap Phase 5)
 //   id.<platform>/                 → G3ID, for no team: where sign-in providers call back
 //                                    (`signInCallbackApiUrl`); the team is in the sign-in's state
@@ -104,6 +106,7 @@ type Worker = AppName | "platform";
 
 export type Env = Record<(typeof BINDINGS)[Worker], Fetcher> &
   DemoEnv &
+  ExternalEnv &
   RateLimitEnv & {
     /** "true" in local dev (see above). */
     LOCAL_DEV?: string;
@@ -202,16 +205,22 @@ function gone(request: Request, moved: string): Response {
  */
 type Target = Route & { prefix: string; rest: string };
 
+/** A team's own app's host: its team and slug (./external.ts). */
+type ExternalTarget = { external: { team: string; slug: string } };
+
 /**
- * The app and team an address is for; "unknown app" for a team's own app (not served yet:
- * docs/roadmap/connections.md); null for a hostname that isn't an app at all. On a team's address
- * the first path segment names the app (appOfPath); anything else is Portal's.
+ * The app and team an address is for; `external` for a team's own app (./external.ts); null for
+ * a hostname that isn't an app at all. On a team's address the first path segment names the app
+ * (appOfPath); anything else is Portal's.
  */
-export function route(hostname: string, pathname = "/"): Target | "unknown app" | null {
+export function route(hostname: string, pathname = "/"): Target | ExternalTarget | null {
   const known = PLATFORM_ROUTES.get(hostname);
   if (known) return { ...known, prefix: "", rest: pathname };
   const team = teamOfHost(hostname);
-  if (team === null) return externalAppOf(hostname) ? "unknown app" : null;
+  if (team === null) {
+    const external = externalAppOf(hostname);
+    return external ? { external } : null;
+  }
   return { team, ...appOfPath(pathname) };
 }
 
@@ -274,6 +283,36 @@ async function loadTeamApps(env: Env, team: string): Promise<TeamApps> {
   if (moving) return "moving";
   // A platform from before the app library: every app.
   return apps ?? "all";
+}
+
+/**
+ * A request to one of a team's own apps (<slug>-external-<team>): forwarded to its server when the
+ * team has an app there. A team that moved sends it to the app's address under its new id.
+ */
+async function externalHost(
+  request: Request,
+  url: URL,
+  env: Env,
+  { team, slug }: ExternalTarget["external"],
+  local: boolean,
+): Promise<Response> {
+  let app: Awaited<ReturnType<typeof externalAppOfTeam>>;
+  try {
+    const found = await teamApps(team, () => loadTeamApps(env, team));
+    if (found === null) return nothingHere(request, url, local, "No such app.");
+    if (found === "moving") return moving(request);
+    if (typeof found === "object" && "movedTo" in found) {
+      const origin = externalAppOriginVia(local ? url.origin : undefined, found.movedTo, slug);
+      const status = request.method === "GET" || request.method === "HEAD" ? 302 : 308;
+      return Response.redirect(`${origin}${url.pathname}${url.search}`, status);
+    }
+    app = await externalAppOfTeam(env, team, slug);
+  } catch (err) {
+    console.error("[gateway] external app lookup", err);
+    return json(503, "Please try again in a minute.");
+  }
+  if (!app) return nothingHere(request, url, local, "No such app.");
+  return serveExternal(request, url, env, team, app, local);
 }
 
 /** The apps of a team that's here: what the platform said, its moves aside. */
@@ -537,10 +576,9 @@ export default {
         return new Response("Nothing is here.", { status: 502 });
       }
     }
-    if (target === "unknown app") return nothingHere(request, url, local, "No such app.");
-
     const insecure = local ? null : toHttps(url);
     if (insecure) return insecure;
+    if ("external" in target) return externalHost(request, url, env, target.external, local);
 
     let { team } = target;
     // The path the app sees: its own (/requests, /api/requests), without its path on the team's
