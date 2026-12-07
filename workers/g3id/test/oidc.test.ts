@@ -1,5 +1,5 @@
-import { exports } from "cloudflare:workers";
 // SPDX-License-Identifier: AGPL-3.0-only
+import { exports } from "cloudflare:workers";
 import { externalAppOriginVia } from "@g3/site-config";
 import { describe, expect, it } from "vitest";
 import { siteTeamId } from "../src/lib/team";
