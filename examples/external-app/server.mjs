@@ -341,7 +341,16 @@ async function setupForm(req, res) {
   let text = "";
   for await (const chunk of req) text += chunk;
   const form = new URLSearchParams(text);
-  CLIENT_ID = form.get("client_id")?.trim() || CLIENT_ID;
+  const clientId = form.get("client_id")?.trim();
+  if (clientId && !clientId.startsWith("gbx_")) {
+    return page(
+      res,
+      "Not a client ID",
+      `<h1>That isn't a client ID</h1><p>A client ID starts with <code>gbx_</code>. The longer values are the secrets.</p><p><a href="/">Back</a></p>`,
+      400,
+    );
+  }
+  CLIENT_ID = clientId || CLIENT_ID;
   CLIENT_SECRET = form.get("client_secret")?.trim() || CLIENT_SECRET;
   GATEWAY_SECRET = form.get("gateway_secret")?.trim() || GATEWAY_SECRET;
   appTokenNow = "";
