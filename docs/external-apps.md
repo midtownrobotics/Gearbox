@@ -1,0 +1,150 @@
+# Building an external app
+
+An external app is your team's own app, on your own server, that your team's members open from Gearbox like a built-in app. Gearbox gives it an address on the platform, signs your members in to it, and lets it use your team's members, chat and edge boxes, as far as your team's admins allow. Gearbox doesn't host, review or store it.
+
+This is the contract between Gearbox and your app: what your server gets, what it must do, and what it can call. Version 1 (December 2026). The example app is `examples/hello-gearbox` (Node, `openid-client`).
+
+## What you need
+
+- A server reachable at a public **https** address (`https://stats.example.org`), never an IP address or a local network's name. Any language works: sign-in is standard OpenID Connect.
+- A team admin, who adds the app on **Admin → Manage Apps → External apps** with:
+  - **Web address**: the start of its address on Gearbox. `stats` gives `https://stats-external-1648.<platform>` (`stats-external-ftc12345` for an FTC team). Lowercase letters, digits and hyphens.
+  - **Server address**: your server's address. Gearbox forwards to it.
+  - **Who can open it**: everyone, mentors and admins, or admins only. ID checks it at sign-in.
+  - **What it may do**: the scopes below. Members see them when they first sign in.
+  - **Channel it may post in**: where `chat:post` posts, if it may post.
+- Three values, shown once when the app is added (an admin can replace either secret later):
+  - **Client ID** (`gbx_…`) and **client secret**: your app's sign-in credentials.
+  - **Gateway secret**: tells your server a request came through Gearbox.
+
+Keep both secrets on your server only: never in a page, a repository or a log.
+
+## Requests from Gearbox
+
+Members open your app at its Gearbox address. Gearbox's gateway forwards each request to your server address, with the same method, path, query and body.
+
+**It adds these headers:**
+
+| Header | Value |
+| --- | --- |
+| `X-Gearbox-Gateway` | Your app's gateway secret |
+| `X-Gearbox-Team` | Your team's id: `frc1648`, `ftc12345` |
+| `X-Forwarded-Host` | The app's Gearbox host: `stats-external-1648.<platform>` |
+| `X-Forwarded-Proto` | `https` (`http` only in local dev) |
+
+**Your server must refuse a request without the right `X-Gearbox-Gateway`** (compare it in constant time). Anyone can find your server's address, and only the gateway knows the secret.
+
+**It never sends:** Gearbox's cookies (any whose name starts with `g3_`, `__Host-g3_` or `__Secure-g3_`), or any `X-Gearbox-*`, `X-User-*`, `X-Team-Id`, `X-Session-Type` or `X-Forwarded-*` header a browser sent. No header says who's signed in: your app learns that from ID (below).
+
+**On the way back:**
+- A `Set-Cookie` with a `Domain` attribute, or a cookie named like Gearbox's, is dropped. Set host-only cookies (no `Domain`), `HttpOnly`, `Secure` and `SameSite=Lax`.
+- `Clear-Site-Data` is dropped.
+- Redirects are passed to the browser, not followed.
+
+**Limits:** your server has 30 seconds to start answering. Each response can be up to 25 MB, and a bigger one is cut off: serve big files from your own address or storage. Each app gets 600 requests a minute, on top of Gearbox's limits per visitor. WebSockets pass through.
+
+**Paths under `/.well-known/gearbox/`** are the gateway's: your server never gets them.
+
+**The first visit:** the first time a member opens your app, Gearbox shows its own page first, saying your team made and runs the app, and that they should never enter their Gearbox password in it. Members continue from there, and see it again after 30 days.
+
+**Other teams' apps are on the same site** (the platform's domain), so a `SameSite=Lax` cookie doesn't stop their pages from sending a form to yours. Check the `Origin` of every request that changes something: it must be your app's Gearbox address.
+
+**Never ask for a Gearbox password**, or show a page that looks like Gearbox's sign-in. Sign members in with ID.
+
+## Signing members in (OpenID Connect)
+
+ID is a standard OpenID Connect provider. Use your language's OpenID Connect library, with discovery:
+
+| | |
+| --- | --- |
+| Issuer | `https://id.<platform>/api/oidc` |
+| Discovery | `https://id.<platform>/api/oidc/.well-known/openid-configuration` |
+| Flow | Authorization code, with PKCE (`S256` only) |
+| Client authentication | `client_secret_basic` or `client_secret_post` |
+| ID token | RS256, keys at `/jwks` |
+| Redirect URI | Any address on your app's Gearbox address (`https://stats-external-1648.<platform>/callback`); nothing else |
+
+**Scopes:** `openid` (required), `profile` (their name), `email`, and any of your app's Gearbox scopes (below). ID cuts a request down to the scopes your team's admins gave the app.
+
+**Claims**, in the ID token and from `/userinfo`:
+
+| Claim | Value |
+| --- | --- |
+| `sub` | The member's id: stable, and the id the platform API uses |
+| `team` | Their team: `frc1648` |
+| `roles` | `["admin"]`, `["mentor"]`, both or `[]` |
+| `name` | Their name (with `profile`) |
+| `email` | Their email (with `email`, when they have one) |
+| `session_type` | `oauth` |
+
+**What members see:** the first time, ID asks them to allow your app, listing what it gets. After that, signing in goes straight back to your app. Only your team's active members who may open the app get in, never from a kiosk. They can take back their yes on their Account page, which ends your app's tokens for them. A member who says no comes back with `error=access_denied`.
+
+**Tokens:**
+- Codes last a minute and work once.
+- Access tokens last an hour and are opaque: send them to the platform API, don't read them.
+- Refresh tokens last 30 days, and each works once: a refresh gives a new access token and a new refresh token.
+- A member's tokens stop working when they leave the team, can no longer open the app or take back their yes, or when the app is removed.
+
+**Sign-out:** clear your app's own session. It doesn't sign them out of Gearbox.
+
+## The platform API
+
+`https://id.<platform>/api/connect`, called by **your server** with an access token in `Authorization: Bearer <token>`. The token says which team, so the address is the same for every team. Answers are JSON, never cached.
+
+**Two kinds of token:**
+- A **member token**, from a member's sign-in, acts as them. It has the scopes they allowed.
+- An **app token** acts as your app, for work without a member (a nightly job, a webhook). Get one from the token endpoint with `grant_type=client_credentials` and your client credentials, optionally with `scope`. It has every scope the admins gave the app, or those you ask for. It has no refresh token: ask for a new one.
+
+**Scopes:**
+
+| Scope | What it allows |
+| --- | --- |
+| `members:read` | The team's active members |
+| `chat:dm` | Direct messages to members, from your team's Slack or Discord bot |
+| `chat:post` | Posts in the channel your team's admins chose |
+| `edge:shop:print` | Your team's printers, through Shop's printing on its boxes |
+| `edge:orders:lookup` | Part lookup, through Orders' lookup on your team's boxes |
+| `edge:own`, `edge:boxes` | Your app's own services on your team's boxes. Not available yet |
+
+**Routes:**
+
+| Route | Scope | Send | Answer |
+| --- | --- | --- | --- |
+| `GET /me` | any | | `{ app: { id, slug, name }, team, member: { id, name, roles } \| null, scopes }` (`member` is null for an app token) |
+| `GET /members` | `members:read` | | `{ members: [{ id, name, roles }] }`, by name |
+| `POST /chat/dm` | `chat:dm` | `{ userIds, text }`: 1 to 50 member ids, up to 1,800 characters | `{ sent, reachable }`: members who got it, and members with the team's chat linked |
+| `POST /chat/post` | `chat:post` | `{ text }`, up to 1,800 characters | `{ ok: true }` |
+| `GET /edge/printers` | `edge:shop:print` | | `{ boxes, printers: [{ name, …, box, boxName }], unavailable }` |
+| `POST /edge/print` | `edge:shop:print` | The file as the body (`Content-Type` `application/pdf`, `text/plain`, `image/jpeg` or `image/png`, up to 50 MB). Query: `printer`, `title`, `copies` (1 to 50), `sides`, `color`, `media`, `box` (all optional: without them, the first connected box's default printer) | `{ ok: true, jobId, printer, box, alerts }` |
+| `POST /edge/lookup` | `edge:orders:lookup` | `{ url }`: a part's page | The part's name, price and number, as Orders shows them |
+
+Messages are written in Gearbox's chat format, Discord's Markdown (`**bold**`, `[label](https://…)`). They start with your app's name in bold, so members can tell who sent them. Only your team's members get a DM. A print with a member token is sent as that member, and with an app token as `app-<web address>`.
+
+**Errors** are `{ error, code }`, with `error` a sentence you can show:
+
+| Status | `code` | Meaning |
+| --- | --- | --- |
+| 400 | `invalid_request` | Something sent is missing or wrong |
+| 401 | `invalid_token` | The token is wrong or has run out: refresh it, or sign the member in again |
+| 403 | `insufficient_scope` | The token doesn't have this route's scope |
+| 409 | `no_chat`, `no_channel`, `no_box` | Your team hasn't connected Slack or Discord, the admins haven't chosen a channel, or no box runs the service |
+| 413, 415 | `too_large`, `invalid_request` | The file is too big, or a kind that can't be printed |
+| 429 | `rate_limited` | Too many calls: wait a minute (`Retry-After`) |
+| 501 | `not_yet` | A route that isn't available yet |
+| 422, 502 | `not_posted`, `not_printed`, `not_found` | Slack, Discord or the box didn't do it, or the part's page couldn't be read |
+
+**Limits**, for each app: 300 calls a minute, and 30 messages a minute (DMs and posts together).
+
+## Trying it locally
+
+Run Gearbox (`pnpm dev`), with `OIDC_SIGNING_KEYS` in `workers/g3id/.dev.vars` (`pnpm --filter @g3/worker-g3id oidc:key`) and `SECRETS_KEY` in `workers/platform/.dev.vars` (`openssl rand -base64 32`). Then:
+
+1. Sign in as an admin at `http://1648.gearbox.localhost:8796` and add the app, with server address `http://localhost:<port>` (only local dev takes `http` and `localhost`).
+2. Run your server with the three values, the issuer `http://id.gearbox.localhost:8796/api/oidc`, and its address `http://<web address>-external-1648.gearbox.localhost:8796`.
+3. Open that address. The gateway keeps the team's apps for a minute, so a new app can answer "No such app" until then.
+
+Local dev is plain `http`, so your OpenID Connect library may need telling to allow it (`allowInsecureRequests` in `openid-client`). Never allow it in production.
+
+## What your team is responsible for
+
+Your app is your team's: Gearbox doesn't check its code or what it does with what it's given. What it keeps about members, how long and who sees it is up to your team, and members should be told.
