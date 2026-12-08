@@ -7,6 +7,17 @@ name = "gateway"
 main = "src/index.ts"
 compatibility_date = "2026-05-17"
 
+# The team bar's script and its wordmark font, served as they are (src/team-bar.ts).
+[[rules]]
+type = "Text"
+globs = ["**/*.client.js"]
+fallthrough = false
+
+[[rules]]
+type = "Data"
+globs = ["**/*.ttf"]
+fallthrough = false
+
 # Local dev (`pnpm dev`): one port for everything, with gearbox.localhost standing for the
 # platform's domain (http://gearbox.localhost:8796, http://<app>-<number>.gearbox.localhost:8796). Each binding reaches that
 # worker's own `wrangler dev`; pages come from the apps' Vite dev servers.

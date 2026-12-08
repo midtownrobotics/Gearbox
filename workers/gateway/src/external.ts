@@ -7,7 +7,7 @@ import {
   teamOriginVia,
   teamUiDefaults,
 } from "@g3/site-config";
-import { TEAM_BAR_SCRIPT } from "./team-bar";
+import { TEAM_BAR_FONT, TEAM_BAR_SCRIPT } from "./team-bar";
 
 // A team's own app on its own server (docs/roadmap/connections.md, C.3), at
 // <slug>-external-<team>.<platform>. The gateway forwards each request to the server the team
@@ -20,7 +20,7 @@ import { TEAM_BAR_SCRIPT } from "./team-bar";
 // - each app has its own request limit, a time limit and a size limit on each response;
 // - one a Gearbox operator switched off (C.9) gets a page saying so, and no request reaches it.
 // Paths under /.well-known/gearbox/ are the gateway's, never the app's: the notice's continue
-// link, and the team bar (`bar.js`, src/team-bar.ts) with the team's look (`team.json`).
+// link, and the team bar (`bar.js`, src/team-bar.client.js) with its font and the team's look (`team.json`).
 
 export type ExternalEnv = {
   /** The platform's registry of a team's external apps. */
@@ -62,6 +62,7 @@ export const CONTINUE_PATH = `${RESERVED_PREFIX}continue`;
 /** The team bar (`<gearbox-bar>`, src/team-bar.ts) and the team's look it shows. */
 export const BAR_PATH = `${RESERVED_PREFIX}bar.js`;
 export const TEAM_LOOK_PATH = `${RESERVED_PREFIX}team.json`;
+export const BAR_FONT_PATH = `${RESERVED_PREFIX}agency-fb.ttf`;
 
 /**
  * The team's look for the team bar: what its pages show a signed-out visitor (G3ID's public
@@ -221,6 +222,11 @@ async function reserved(
         "Cache-Control": "public, max-age=300",
         "X-Content-Type-Options": "nosniff",
       },
+    });
+  }
+  if (request.method === "GET" && url.pathname === BAR_FONT_PATH) {
+    return new Response(TEAM_BAR_FONT, {
+      headers: { "Content-Type": "font/ttf", "Cache-Control": "public, max-age=86400" },
     });
   }
   if (request.method === "GET" && url.pathname === TEAM_LOOK_PATH) {

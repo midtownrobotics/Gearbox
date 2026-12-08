@@ -693,7 +693,13 @@ describe("a team's own apps (docs/roadmap/connections.md)", () => {
     expect(bar.status).toBe(200);
     expect(bar.headers.get("Content-Type")).toContain("text/javascript");
     expect(bar.headers.get("X-Content-Type-Options")).toBe("nosniff");
-    expect(await bar.text()).toContain('customElements.define("gearbox-bar"');
+    const script = await bar.text();
+    expect(script).toContain('customElements.define("gearbox-bar"');
+    expect(script).toContain(JSON.stringify(site.sourceUrl));
+    expect(script).not.toContain("__GEARBOX_SOURCE_URL__");
+    const font = await gateway(`${stats}/.well-known/gearbox/agency-fb.ttf`);
+    expect(font.headers.get("Content-Type")).toBe("font/ttf");
+    expect((await font.arrayBuffer()).byteLength).toBeGreaterThan(10_000);
     const look = await gateway(`${stats}/.well-known/gearbox/team.json`);
     expect(look.status).toBe(200);
     const body = (await look.json()) as {

@@ -28,6 +28,8 @@ export type TeamLook = {
   home: string;
   avatar: string | null;
   font: TeamUiSettings["displayFont"];
+  /** Put the short name in front of an app's name in the bar ("G3 STATS"); off: "STATS". */
+  prefixAppNames: boolean;
   defaultTheme: TeamUiSettings["defaultTheme"];
   colors: { light: TeamLookColors; dark: TeamLookColors };
   links: { key: string; name: string; url: string }[];
@@ -54,6 +56,7 @@ export function teamLook(
     home: `${teamAppUrlVia(gateway, teamId, "portal")}/`,
     avatar: settings.useAvatar && team?.program === "frc" ? teamAvatarUrl(team.number) : null,
     font: settings.displayFont,
+    prefixAppNames: settings.prefixAppNames !== false,
     defaultTheme: settings.defaultTheme,
     colors: { light: palette("light"), dark: palette("dark") },
     links: [
