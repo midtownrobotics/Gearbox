@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import { exports } from "cloudflare:workers";
-import { site } from "@g3/site-config";
+import { site, teamKey } from "@g3/site-config";
 import { describe, expect, it } from "vitest";
 import { toHttps } from "../src/index";
 
@@ -686,6 +686,30 @@ describe("a team's own apps (docs/roadmap/connections.md)", () => {
     }
     // The rest of /.well-known/gearbox/ is the gateway's, never the app's.
     expect((await gateway(`${stats}/.well-known/gearbox/other`)).status).toBe(404);
+  });
+
+  it("serves the team bar and the team's look on the app's own address, never from its server", async () => {
+    const bar = await gateway(`${stats}/.well-known/gearbox/bar.js`);
+    expect(bar.status).toBe(200);
+    expect(bar.headers.get("Content-Type")).toContain("text/javascript");
+    expect(bar.headers.get("X-Content-Type-Options")).toBe("nosniff");
+    expect(await bar.text()).toContain('customElements.define("gearbox-bar"');
+    const look = await gateway(`${stats}/.well-known/gearbox/team.json`);
+    expect(look.status).toBe(200);
+    const body = (await look.json()) as {
+      id: string;
+      home: string;
+      apps: unknown;
+      colors: { light: { fill: string }; dark: { onFill: string } };
+      links: unknown[];
+    };
+    expect(body).toMatchObject({ id: teamKey, home: `${team(ours)}/`, apps: null });
+    expect(body.colors.light.fill).toMatch(/^#[0-9a-f]{6}$/);
+    expect(Array.isArray(body.links)).toBe(true);
+    // Not for an app an operator switched off.
+    expect(
+      (await gateway(`${team(`off-external-${ours}`)}/.well-known/gearbox/bar.js`)).status,
+    ).toBe(403);
   });
 
   it("forwards to the team's server once they've seen it, and API calls never get the notice", async () => {

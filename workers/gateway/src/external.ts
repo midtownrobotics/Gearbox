@@ -1,5 +1,13 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-import { externalServerUrl, teamLabel, teamOriginVia } from "@g3/site-config";
+import {
+  type TeamUiSettings,
+  externalServerUrl,
+  teamLabel,
+  teamLook,
+  teamOriginVia,
+  teamUiDefaults,
+} from "@g3/site-config";
+import { TEAM_BAR_SCRIPT } from "./team-bar";
 
 // A team's own app on its own server (docs/roadmap/connections.md, C.3), at
 // <slug>-external-<team>.<platform>. The gateway forwards each request to the server the team
@@ -11,11 +19,14 @@ import { externalServerUrl, teamLabel, teamOriginVia } from "@g3/site-config";
 // - a member opening its pages is told first that the team runs it, not Gearbox;
 // - each app has its own request limit, a time limit and a size limit on each response;
 // - one a Gearbox operator switched off (C.9) gets a page saying so, and no request reaches it.
-// Paths under /.well-known/gearbox/ are the gateway's, never the app's.
+// Paths under /.well-known/gearbox/ are the gateway's, never the app's: the notice's continue
+// link, and the team bar (`bar.js`, src/team-bar.ts) with the team's look (`team.json`).
 
 export type ExternalEnv = {
   /** The platform's registry of a team's external apps. */
   PLATFORM: Fetcher;
+  /** The team's appearance, for the team bar's team.json. */
+  G3ID: Fetcher;
   /** Requests a minute per external app (wrangler.toml). */
   EXTERNAL_APP_LIMITER: RateLimit;
 };
@@ -43,6 +54,40 @@ export const EXTERNAL_HEADERS = {
 export const RESERVED_PREFIX = "/.well-known/gearbox/";
 /** Continue on the first-visit notice: sets the notice's cookie, then goes to `to`. */
 export const CONTINUE_PATH = `${RESERVED_PREFIX}continue`;
+/** The team bar (`<gearbox-bar>`, src/team-bar.ts) and the team's look it shows. */
+export const BAR_PATH = `${RESERVED_PREFIX}bar.js`;
+export const TEAM_LOOK_PATH = `${RESERVED_PREFIX}team.json`;
+
+/**
+ * The team's look for the team bar: what its pages show a signed-out visitor (G3ID's public
+ * `/team/ui`), in the shape of ID's `GET /connect/team`, without the apps (they depend on the
+ * member, and only the app's server knows who that is).
+ */
+async function teamLookJson(env: ExternalEnv, team: string, gateway: string | undefined) {
+  const defaults = teamUiDefaults(team);
+  let saved: Partial<TeamUiSettings> = {};
+  try {
+    const res = await env.G3ID.fetch(
+      new Request("http://g3id/api/team/ui", { headers: { "X-Team-Id": team } }),
+    );
+    if (res.ok) saved = (await res.json()) as Partial<TeamUiSettings>;
+  } catch (error) {
+    console.error("[gateway] team look", error);
+  }
+  const settings: TeamUiSettings = {
+    ...defaults,
+    ...saved,
+    light: { ...defaults.light, ...saved.light },
+    dark: { ...defaults.dark, ...saved.dark },
+    links: { ...defaults.links, ...saved.links },
+    hiddenLinks: Array.isArray(saved.hiddenLinks) ? saved.hiddenLinks : defaults.hiddenLinks,
+    customLinks: Array.isArray(saved.customLinks) ? saved.customLinks : defaults.customLinks,
+  };
+  return Response.json(
+    { ...teamLook(team, settings, gateway), apps: null },
+    { headers: { "Cache-Control": "public, max-age=60" } },
+  );
+}
 
 /** The notice's cookie, host-only on the app's address: `__Host-` needs https (local dev isn't). */
 export const noticeCookie = (local: boolean) =>
@@ -157,7 +202,25 @@ function notice(app: ExternalApp, team: string, url: URL, home: string): Respons
 }
 
 /** The gateway's own paths on the app's host: Continue on the notice, and nothing else yet. */
-function reserved(request: Request, url: URL, local: boolean): Response {
+async function reserved(
+  request: Request,
+  url: URL,
+  env: ExternalEnv,
+  team: string,
+  local: boolean,
+): Promise<Response> {
+  if (request.method === "GET" && url.pathname === BAR_PATH) {
+    return new Response(TEAM_BAR_SCRIPT, {
+      headers: {
+        "Content-Type": "text/javascript; charset=utf-8",
+        "Cache-Control": "public, max-age=300",
+        "X-Content-Type-Options": "nosniff",
+      },
+    });
+  }
+  if (request.method === "GET" && url.pathname === TEAM_LOOK_PATH) {
+    return teamLookJson(env, team, local ? url.origin : undefined);
+  }
   if (url.pathname !== CONTINUE_PATH || request.method !== "GET") {
     return Response.json({ error: "Not found." }, { status: 404 });
   }
@@ -229,7 +292,7 @@ export async function serveExternal(
 ): Promise<Response> {
   const home = teamOriginVia(local ? url.origin : undefined, team);
   if (app.switchedOff) return switchedOff(request, app, team, home);
-  if (url.pathname.startsWith(RESERVED_PREFIX)) return reserved(request, url, local);
+  if (url.pathname.startsWith(RESERVED_PREFIX)) return reserved(request, url, env, team, local);
 
   if (!local) {
     try {

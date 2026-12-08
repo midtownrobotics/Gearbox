@@ -26,7 +26,7 @@ Settings (environment): `PORT` (3000), `ISSUER` (`http://id.gearbox.localhost:87
 
 ## API
 
-The **API** page (linked from the app's page) has a form for each endpoint: ID's token endpoint (an app token, refreshing yours), userinfo, and the platform API (`/connect/me`, the team, members, DMs, a post in the app's channel, printers, printing, part lookup). **Run** shows the answer right under the endpoint (status, time, what was sent, and the JSON with a Copy button). The search box (press `/`) filters endpoints by name, path or scope. Signed in, the page has a basic team bar built from `/connect/team`. Calls go as you (your sign-in's token) or as the app (run **App token** first). **Sign in asking for every scope** gets a member token with the scopes the admin gave the app.
+The **API** page (linked from the app's page) has a form for each endpoint: ID's token endpoint (an app token, refreshing yours), userinfo, and the platform API (`/connect/me`, the team, members, DMs, a post in the app's channel, printers, printing, part lookup). **Run** shows the answer right under the endpoint (status, time, what was sent, and the JSON with a Copy button). The search box (press `/`) filters endpoints by name, path or scope. Every page has Gearbox's team bar (`/.well-known/gearbox/bar.js`, from the gateway), given the member's `/connect/team` answer once you're signed in. Calls go as you (your sign-in's token) or as the app (run **App token** first). **Sign in asking for every scope** gets a member token with the scopes the admin gave the app.
 
 ## Things to try
 

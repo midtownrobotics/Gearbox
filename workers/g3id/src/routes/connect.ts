@@ -3,18 +3,12 @@ import { edgeService } from "@g3/auth";
 import {
   type AppName,
   type ExternalAppScope,
-  buttonTextColor,
   completeAppOrder,
-  customTileKey,
   externalTileKey,
-  fillColor,
   isExternalAppScope,
-  parseTeamId,
   portalAppLabels,
   teamAppUrlVia,
-  teamAvatarUrl,
-  teamLabel,
-  teamUiLinkLabels,
+  teamLook,
 } from "@g3/site-config";
 import { and, eq, inArray } from "drizzle-orm";
 import { Hono } from "hono";
@@ -168,22 +162,6 @@ export const connectRouter = new Hono<ConnectEnv>()
       teamMenu(c.env, teamId, role),
     ]);
     const gateway = c.env.LOCAL_GATEWAY_URL || undefined;
-    const team = parseTeamId(teamId);
-    const palette = (mode: "light" | "dark") => ({
-      ...settings[mode],
-      fill: fillColor(settings, mode),
-      onFill: buttonTextColor(settings, mode),
-    });
-    const links = [
-      ...(Object.keys(teamUiLinkLabels) as (keyof typeof teamUiLinkLabels)[])
-        .filter((key) => settings.links[key] && !settings.hiddenLinks.includes(key))
-        .map((key) => ({ key, name: teamUiLinkLabels[key], url: settings.links[key] })),
-      ...settings.customLinks.map((link) => ({
-        key: customTileKey(link.id),
-        name: link.label,
-        url: link.url,
-      })),
-    ];
     let apps: { key: string; name: string; url: string; external: boolean }[] | null = null;
     if (menu) {
       const order = completeAppOrder(
@@ -210,17 +188,7 @@ export const connectRouter = new Hono<ConnectEnv>()
     }
     return c.json(
       {
-        id: teamId,
-        label: teamLabel(teamId),
-        number: team?.number ?? null,
-        name: settings.name,
-        shortName: settings.shortName,
-        home: `${teamAppUrlVia(gateway, teamId, "portal")}/`,
-        avatar: settings.useAvatar && team?.program === "frc" ? teamAvatarUrl(team.number) : null,
-        font: settings.displayFont,
-        defaultTheme: settings.defaultTheme,
-        colors: { light: palette("light"), dark: palette("dark") },
-        links,
+        ...teamLook(teamId, settings, gateway),
         // Null when the platform didn't answer: the bar can still link to the team's home.
         apps,
       },

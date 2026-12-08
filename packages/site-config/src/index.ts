@@ -533,6 +533,7 @@ export const wordmark = (app: string) => `${site.team.shortName} ${app}`.toUpper
 export const appTitle = (app: string) => `${site.team.shortName} ${app}`;
 
 export { teamLinks, teamLinksFor } from "./team-links.ts";
+export { type TeamLook, type TeamLookColors, teamLook } from "./team-look.ts";
 export {
   ACCEPT_OLD_SESSION_COOKIE,
   PLAIN_SESSION_COOKIE,

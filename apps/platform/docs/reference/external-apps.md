@@ -167,6 +167,32 @@ Messages are written in Gearbox's chat format, Discord's Markdown (`**bold**`, `
 
 **Limits**, for each app: 300 calls a minute, and 30 messages a minute (DMs and posts together).
 
+## The team bar
+
+Gearbox serves a bar for the top of your pages on your app's own address, so your app looks like the team's other apps: the team's logo and short name, your app's name, an **All apps** menu (the team's home, its apps and links) and who's signed in. Your server doesn't host it, and it works with any framework or none:
+
+```html
+<script src="/.well-known/gearbox/bar.js" defer></script>
+
+<gearbox-bar app-name="Robot Stats" member="Ada Lovelace" sign-out="/logout">
+  <script type="application/json">{ …your GET /connect/team answer… }</script>
+</gearbox-bar>
+```
+
+- `app-name`: your app's name, after the team's short name.
+- `member` and `sign-out`: who's signed in, and your own sign-out address. Leave them out on pages for signed-out visitors.
+- The JSON inside is `GET /connect/team` with the member's token, so the menu lists the apps they can open. In script you can set it instead: `document.querySelector("gearbox-bar").team = answer`. Without it, the bar loads the team's look from `/.well-known/gearbox/team.json` (the same answer, with `apps` null) and its menu has the team's home and links.
+- `theme`: `light` or `dark` to choose; without it, the team's default (or the device's).
+- Anything you put inside the element (other than the JSON) shows in the middle of the bar: your own page links or a search box.
+
+The bar also sets the team's colors for the theme it shows on your page, as CSS variables, so your styles can use them: `--gearbox-page`, `--gearbox-surface`, `--gearbox-inset`, `--gearbox-line`, `--gearbox-text`, `--gearbox-muted`, `--gearbox-accent`, `--gearbox-fill` and `--gearbox-on-fill`. For example `body { background: var(--gearbox-page); color: var(--gearbox-text) }` and `button { background: var(--gearbox-fill); color: var(--gearbox-on-fill) }`. Add `no-page-colors` to the element to leave your page's styles alone.
+
+**Fitting in with the team's apps:**
+- Use the team's colors from the variables, never your own brand color: red only for errors and deleting, green for done.
+- Cards on `--gearbox-surface` with a `--gearbox-line` border and rounded corners, on a `--gearbox-page` background.
+- Say "Sign in" and "Sign out", never "Log in". Keep page text short and about what the member does.
+- Your pages must work on a phone without scrolling sideways.
+
 ## Box services
 
 Your app can bring its own services for your team's edge boxes: code that runs on a box, such as reading a scale or a sensor. Gearbox doesn't review them, so a team admin approves what each may do before it runs, on the box's page in Portal. A box runs them once its agent is up to date (**Update** on the Boxes page); until then, they're listed but don't start.
