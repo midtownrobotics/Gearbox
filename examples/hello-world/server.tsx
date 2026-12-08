@@ -23,8 +23,9 @@ import { HomePage, type Member, MessagePage, type Team } from "./pages.tsx";
 
 // Addresses on local Gearbox (`pnpm dev`), for an app added with the web address `hello-world`.
 // On the real Gearbox they start with https:// and end in your platform's domain.
-const APP_URL = "http://hello-world-external-1648.gearbox.localhost:8796"; // this app
-const CALLBACK_URL = "http://hello-world-external-1648.gearbox.localhost:8796/callback";
+const TEAM_NUMBER = 1648; // your team's number
+const APP_URL = `http://hello-world-external-${TEAM_NUMBER}.gearbox.localhost:8796`; // this app
+const CALLBACK_URL = `http://hello-world-external-${TEAM_NUMBER}.gearbox.localhost:8796/callback`;
 const ID_URL = "http://id.gearbox.localhost:8796/api/oidc"; // ID, which signs members in
 const TEAM_API_URL = "http://id.gearbox.localhost:8796/api/connect/team"; // the team, for the bar
 

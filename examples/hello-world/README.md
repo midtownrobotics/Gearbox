@@ -8,7 +8,7 @@ The contract it follows is [Building an external app](../../apps/platform/docs/r
 
 1. Set up and start Gearbox: `pnpm dev`, with the two local secrets in [Building an external app](../../apps/platform/docs/reference/external-apps.md#trying-it-locally).
 2. Sign in as an admin at `http://1648.gearbox.localhost:8796`, then **Admin → Manage Apps → External apps → Add an external app**:
-   - Web address: `hello-world` (for another, change `APP_URL` and `CALLBACK_URL` at the top of `server.tsx`)
+   - Web address: `hello-world` (for another, change `APP_URL` and `CALLBACK_URL` at the top of `server.tsx`; for another team, `TEAM_NUMBER`)
    - Server address: `http://localhost:3002`
 3. Here:
    ```bash
