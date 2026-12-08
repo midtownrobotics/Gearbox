@@ -33,6 +33,7 @@ Members open your app at its Gearbox address. Gearbox's gateway forwards each re
 | --- | --- |
 | `X-Gearbox-Gateway` | Your app's gateway secret |
 | `X-Gearbox-Team` | Your team's id: `frc1648`, `ftc12345` |
+| `X-Gearbox-Theme` | `light` or `dark`: the member's choice in Gearbox, so your server can send the page in it. Missing when they haven't chosen: follow the team's `defaultTheme` |
 | `X-Forwarded-Host` | The app's Gearbox host: `stats-external-1648.<platform>` |
 | `X-Forwarded-Proto` | `https` (`http` only in local dev) |
 
@@ -182,7 +183,8 @@ Gearbox serves a bar for the top of your pages on your app's own address, so you
 - `app-name`: your app's name, after the team's short name.
 - `member` and `sign-out`: who's signed in, and your own sign-out address. Leave them out on pages for signed-out visitors.
 - The JSON inside is `GET /connect/team` with the member's token, so the menu lists the apps they can open. In script you can set it instead: `document.querySelector("gearbox-bar").team = answer`. Without it, the bar loads the team's look from `/.well-known/gearbox/team.json` (the same answer, with `apps` null) and its menu has the team's home and links.
-- `theme`: `light` or `dark` to choose; without it, the team's default (or the device's).
+- Light and dark: the bar follows the member's choice in Gearbox (the team's default, or the device's, until they choose) and has a button to switch. Switching there switches every Gearbox app too, and the other way round. In script, `bar.setTheme("dark")` does the same, and the page gets a `gearbox-theme` event (`event.detail.theme`) whenever it changes. The choice is kept in the member's browser, so your server can't change it, but it reads it in `X-Gearbox-Theme`.
+- `theme`: `light` or `dark` keeps your app in one theme whatever the member chose (no switch button). `no-theme-toggle` hides the switch button but still follows their choice.
 - Anything you put inside the element (other than the JSON) shows in the middle of the bar: your own page links or a search box.
 
 The bar also sets the team's colors for the theme it shows on your page, as CSS variables, so your styles can use them: `--gearbox-page`, `--gearbox-surface`, `--gearbox-inset`, `--gearbox-line`, `--gearbox-text`, `--gearbox-muted`, `--gearbox-accent`, `--gearbox-fill` and `--gearbox-on-fill`. For example `body { background: var(--gearbox-page); color: var(--gearbox-text) }` and `button { background: var(--gearbox-fill); color: var(--gearbox-on-fill) }`. Add `no-page-colors` to the element to leave your page's styles alone.

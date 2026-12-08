@@ -737,10 +737,19 @@ describe("a team's own apps (docs/roadmap/connections.md)", () => {
     expect(headers.cookie).toBe("own=1");
     expect(headers["x-gearbox-gateway"]).toBe("secret-stats");
     expect(headers["x-gearbox-team"]).toBe("frc1648");
+    // The member's light/dark choice, as a header of its own.
+    expect(headers["x-gearbox-theme"]).toBe("dark");
     expect(headers["x-forwarded-host"]).toBe(`stats-external-${ours}.${site.platformDomain}`);
     for (const name of ["x-team-id", "x-user-id", "x-user-roles"]) {
       expect(headers[name]).toBeUndefined();
     }
+  });
+
+  it("sends no theme when the member hasn't chosen one, and never one the browser made up", async () => {
+    const { headers } = await forwarded(`${stats}/api/x`, {
+      headers: { Cookie: "g3_theme=purple", "X-Gearbox-Theme": "light" },
+    });
+    expect(headers["x-gearbox-theme"]).toBeUndefined();
   });
 
   it("drops cookies it sets for the whole domain or by Gearbox's names, and Clear-Site-Data", async () => {

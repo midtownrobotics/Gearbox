@@ -48,6 +48,11 @@ export const EXTERNAL_HEADERS = {
   gateway: "X-Gearbox-Gateway",
   /** The team the app belongs to: "frc1648". */
   team: "X-Gearbox-Team",
+  /**
+   * The member's light or dark choice, from Gearbox's shared `g3_theme` cookie (never the cookie
+   * itself); absent when they haven't chosen (the device's setting decides).
+   */
+  theme: "X-Gearbox-Theme",
 } as const;
 
 /** Where the gateway keeps its own paths on an external app's host. */
@@ -329,6 +334,8 @@ export async function serveExternal(
   if (kept) headers.set("Cookie", kept);
   headers.set(EXTERNAL_HEADERS.gateway, app.gatewaySecret);
   headers.set(EXTERNAL_HEADERS.team, team);
+  const theme = cookie.match(/(?:^|;\s*)g3_theme=(light|dark)(?:;|$)/)?.[1];
+  if (theme) headers.set(EXTERNAL_HEADERS.theme, theme);
   headers.set("X-Forwarded-Host", url.host);
   headers.set("X-Forwarded-Proto", url.protocol.slice(0, -1));
 

@@ -186,6 +186,10 @@ function gatewayFacts(req) {
             : no("X-Gearbox-Gateway doesn't match GATEWAY_SECRET"),
     ],
     ["Team (X-Gearbox-Team)", html(req.headers["x-gearbox-team"] ?? "—")],
+    [
+      "Theme (X-Gearbox-Theme)",
+      html(req.headers["x-gearbox-theme"] ?? "— (not chosen: the team's default)"),
+    ],
     ["Address (X-Forwarded-Host)", html(req.headers["x-forwarded-host"] ?? "—")],
     [
       "Gearbox cookies reached it",
