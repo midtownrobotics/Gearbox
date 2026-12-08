@@ -17,6 +17,8 @@ import {
 } from "node:fs";
 import { basename, join } from "node:path";
 import { workerUrlOf } from "./config";
+import { sandboxInstalled } from "./sandbox";
+import { installSandbox } from "./sandbox-apply";
 import { AGENT_VERSION } from "./version";
 
 // Updating the agent from the Edge app's Boxes page (docs/roadmap/edge.md, E.3):
@@ -155,6 +157,13 @@ export async function runUpdate(): Promise<number> {
   const to = release.version;
   if (!/^[0-9A-Za-z.+-]{1,40}$/.test(to)) return fail("The worker sent a version that isn't one.");
   if (to === from) {
+    // Updated to this version by an updater from before the sandbox (which didn't install it):
+    // the agent asks once, and it's installed now, then the agent restarts to get its folder.
+    if (!sandboxInstalled() && installSandbox() === 0) {
+      try {
+        restartAgent();
+      } catch {}
+    }
     writeStatus({ state: "current", from, to, error: null });
     return 0;
   }

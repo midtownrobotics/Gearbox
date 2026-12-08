@@ -1,14 +1,14 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import { loadConfig } from "./core/config";
-import { getMeta, openDb } from "./core/db";
+import { getMeta, openDb, setMeta } from "./core/db";
 import { hardwareReport } from "./core/hardware";
 import { WorkerLink } from "./core/link";
 import { pair } from "./core/pair";
-import { SystemdSandbox } from "./core/sandbox";
+import { SystemdSandbox, sandboxInstalled } from "./core/sandbox";
 import { installSandbox, runSandboxApply } from "./core/sandbox-apply";
 import { createAgentApp, startServer } from "./core/server";
 import { Supervisor } from "./core/supervisor";
-import { runUpdate } from "./core/update";
+import { requestUpdate, runUpdate } from "./core/update";
 import { AGENT_VERSION } from "./core/version";
 import { agentHeaders } from "./core/worker-client";
 
@@ -39,6 +39,12 @@ const headers = () => agentHeaders(config, startedAt, sync);
 // External apps' services run in the sandbox (core/sandbox.ts), never in the agent's process.
 const sandbox = config.mock ? null : new SystemdSandbox(config.workerUrl, headers);
 const supervisor = new Supervisor(config, db, headers, 1000, sandbox);
+// Updated by an updater from before the sandbox, which didn't install it: ask the root updater
+// (once per version), which installs it when there's nothing newer (core/update.ts).
+if (sandbox && !sandboxInstalled() && getMeta(db, "sandbox_asked") !== AGENT_VERSION) {
+  setMeta(db, "sandbox_asked", AGENT_VERSION);
+  if (requestUpdate()) console.log("[agent] asked the updater to install the sandbox");
+}
 let link: WorkerLink | null = null;
 const app = createAgentApp(supervisor, startedAt, config.agentKey, () => ({
   link: link?.status() ?? null,
