@@ -601,7 +601,8 @@ export function AppNavBar({
             {/* The AGPL's offer of the source to everyone using it over the network (section 13): a
                 copy run by anyone else points `site.sourceUrl` at its own code. */}
             <a className="g3-nav-text-link" href={site.sourceUrl} target="_blank" rel="noreferrer">
-              Source code
+              {/* On an external app, so it isn't taken for the app's own code. */}
+              {outside ? "Gearbox source code" : "Source code"}
             </a>
             {version && <span className="g3-nav-version">{version}</span>}
             {/* On a team's own app: whose it is, under the menu's links. */}
