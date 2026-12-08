@@ -8,7 +8,7 @@ The contract it follows is [Building an external app](../../apps/platform/docs/r
 
 1. Set up and start Gearbox: `pnpm dev`, with the two local secrets in [Building an external app](../../apps/platform/docs/reference/external-apps.md#trying-it-locally).
 2. Sign in as an admin at `http://1648.gearbox.localhost:8796`, then **Admin → Manage Apps → External apps → Add an external app**:
-   - Web address: `hello`
+   - Web address: `hello-world` (for another, change `APP_URL` and `CALLBACK_URL` at the top of `server.tsx`)
    - Server address: `http://localhost:3002`
 3. Here:
    ```bash
@@ -17,7 +17,7 @@ The contract it follows is [Building an external app](../../apps/platform/docs/r
    cp example.env .env   # then fill in the client ID, client secret and gateway secret
    npm start
    ```
-4. Open `http://hello-external-1648.gearbox.localhost:8796` and **Continue** past Gearbox's notice. The first time, ID asks you to allow the app; after that you're signed in without a click.
+4. Open `http://hello-world-external-1648.gearbox.localhost:8796` and **Continue** past Gearbox's notice. The first time, ID asks you to allow the app; after that you're signed in without a click.
 
 ## What's where
 

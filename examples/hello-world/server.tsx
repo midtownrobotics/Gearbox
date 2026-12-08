@@ -18,28 +18,33 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { HomePage, type Member, MessagePage, type Team } from "./pages.tsx";
 
 // ---------------------------------------------------------------------------------------------
-// Settings, from .env (see example.env)
+// Settings
 // ---------------------------------------------------------------------------------------------
 
-for (const name of ["APP_URL", "ISSUER", "CLIENT_ID", "CLIENT_SECRET", "GATEWAY_SECRET"]) {
-  if (!process.env[name]) throw new Error(`Set ${name} in .env (see example.env).`);
-}
-const env = process.env as Record<string, string>;
-const APP_URL = new URL(env.APP_URL); // this app's address on Gearbox
-const ISSUER = new URL(env.ISSUER); // ID's OpenID Connect address
-const PORT = Number(env.PORT ?? 3002);
+// Addresses on local Gearbox (`pnpm dev`), for an app added with the web address `hello-world`.
+// On the real Gearbox they start with https:// and end in your platform's domain.
+const APP_URL = "http://hello-world-external-1648.gearbox.localhost:8796"; // this app
+const CALLBACK_URL = "http://hello-world-external-1648.gearbox.localhost:8796/callback";
+const ID_URL = "http://id.gearbox.localhost:8796/api/oidc"; // ID, which signs members in
+const TEAM_API_URL = "http://id.gearbox.localhost:8796/api/connect/team"; // the team, for the bar
 
-const CALLBACK_URL = new URL("/callback", APP_URL).href;
-const PLATFORM_API = ISSUER.href.replace(/\/oidc\/?$/, "/connect"); // beside the issuer
-const IS_LOCAL = APP_URL.protocol === "http:"; // only local dev runs without https
+// Where this server listens: the server address you gave Manage Apps.
+const PORT = 3002;
+
+// The secrets Manage Apps showed when you added the app, from .env (kept out of git).
+const CLIENT_ID = process.env.CLIENT_ID ?? "";
+const CLIENT_SECRET = process.env.CLIENT_SECRET ?? "";
+const GATEWAY_SECRET = process.env.GATEWAY_SECRET ?? "";
+if (!CLIENT_ID || !CLIENT_SECRET || !GATEWAY_SECRET)
+  throw new Error("Fill in .env (see example.env).");
 
 // ---------------------------------------------------------------------------------------------
 // Signing in with ID (OpenID Connect)
 // ---------------------------------------------------------------------------------------------
 
 // Reads ID's settings (its addresses and keys) once, when the app starts.
-const id = await oidc.discovery(ISSUER, env.CLIENT_ID, env.CLIENT_SECRET, undefined, {
-  execute: IS_LOCAL ? [oidc.allowInsecureRequests] : [],
+const id = await oidc.discovery(new URL(ID_URL), CLIENT_ID, CLIENT_SECRET, undefined, {
+  execute: [oidc.allowInsecureRequests], // local Gearbox is plain http: leave this out on https
 });
 
 /** A signed-in member and their tokens. */
@@ -75,9 +80,9 @@ async function startSignIn(res: Res) {
 
 /** ID sends the member back here: trade the code for their tokens and start a session. */
 async function finishSignIn(req: Req, res: Res, url: URL) {
-  const state = readCookies(req).sign_in;
-  const signIn = signIns.get(state ?? "");
-  signIns.delete(state ?? "");
+  const state = readCookies(req).sign_in ?? "";
+  const signIn = signIns.get(state);
+  signIns.delete(state);
 
   // Stop here instead of sending them to ID again, or a refusal would go round in a loop.
   if (!signIn || url.searchParams.has("error")) {
@@ -86,7 +91,7 @@ async function finishSignIn(req: Req, res: Res, url: URL) {
 
   const tokens = await oidc.authorizationCodeGrant(
     id,
-    new URL(url.pathname + url.search, APP_URL),
+    url, // the address ID sent them back to, with its code
     {
       pkceCodeVerifier: signIn.verifier,
       expectedState: state,
@@ -127,7 +132,7 @@ function keepTokens(session: Session, tokens: Tokens) {
 // ---------------------------------------------------------------------------------------------
 
 async function teamOf(session: Session): Promise<Team | null> {
-  const res = await fetch(`${PLATFORM_API}/team`, {
+  const res = await fetch(TEAM_API_URL, {
     headers: { Authorization: `Bearer ${await accessTokenOf(session)}` },
   });
   return res.ok ? await res.json() : null;
@@ -159,7 +164,7 @@ async function home(req: Req, res: Res) {
 /** Whether a request came through Gearbox's gateway: only it knows the gateway secret. */
 function cameThroughGateway(req: Req) {
   const sent = Buffer.from(String(req.headers["x-gearbox-gateway"] ?? ""));
-  const secret = Buffer.from(env.GATEWAY_SECRET);
+  const secret = Buffer.from(GATEWAY_SECRET);
   return sent.length === secret.length && timingSafeEqual(sent, secret);
 }
 
@@ -182,10 +187,9 @@ function readCookies(req: Req) {
   return cookies;
 }
 
-/** A cookie for this app's address only. */
+/** A cookie for this app's address only. On https, add "; Secure" to the end. */
 function setCookie(name: string, value: string, maxAgeSeconds: number) {
-  const secure = IS_LOCAL ? "" : "; Secure";
-  return `${name}=${encodeURIComponent(value)}; Path=/; Max-Age=${maxAgeSeconds}; HttpOnly; SameSite=Lax${secure}`;
+  return `${name}=${encodeURIComponent(value)}; Path=/; Max-Age=${maxAgeSeconds}; HttpOnly; SameSite=Lax`;
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -215,4 +219,4 @@ createServer(async (req, res) => {
     console.error(err);
     render(res, <MessagePage>Something went wrong.</MessagePage>, 500);
   }
-}).listen(PORT, () => console.log(`Hello World on port ${PORT}: open ${APP_URL.href}`));
+}).listen(PORT, () => console.log(`Hello World on port ${PORT}: open ${APP_URL}`));
