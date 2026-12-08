@@ -170,7 +170,7 @@ Messages are written in Gearbox's chat format, Discord's Markdown (`**bold**`, `
 
 ## The team bar
 
-Gearbox serves its own apps' bar, the very same one, for the top of your pages on your app's own address, so your app looks like the team's other apps and changes with them. It has the menu (the team's home and apps), the wordmark (the team's short name and your app's name, in the team's font), your pages across the bar, "Hello, name!" and the light/dark switch. On a phone your pages move into the menu. The menu ends with a small note that your app is an external app, not endorsed by, hosted by or affiliated with Gearbox. Your server doesn't host it, and it works with any framework or none:
+Gearbox serves its own apps' bar, the very same one, for the top of your pages on your app's own address, so your app looks like the team's other apps and changes with them. It has the menu (the team's home and apps), the wordmark (the team's short name and your app's name, in the team's font), your pages across the bar, "Hello, name!" and the light/dark switch. On a phone your pages move into the menu. The menu ends with a small note that your app is an external app, not endorsed by, hosted by, or affiliated with Gearbox. Your server doesn't host it, and it works with any framework or none:
 
 ```html
 <script src="/.well-known/gearbox/bar.js" defer></script>

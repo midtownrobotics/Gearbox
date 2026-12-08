@@ -607,7 +607,8 @@ export function AppNavBar({
             {/* On a team's own app: whose it is, under the menu's links. */}
             {outside && (
               <p className="g3-nav-note">
-                This is an external app. It isn't endorsed by, hosted by or affiliated with Gearbox.
+                This is an external app. It isn't endorsed by, hosted by, or affiliated with
+                Gearbox.
               </p>
             )}
           </div>
