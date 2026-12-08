@@ -1,6 +1,21 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import { edgeService } from "@g3/auth";
-import { type ExternalAppScope, isExternalAppScope } from "@g3/site-config";
+import {
+  type AppName,
+  type ExternalAppScope,
+  buttonTextColor,
+  completeAppOrder,
+  customTileKey,
+  externalTileKey,
+  fillColor,
+  isExternalAppScope,
+  parseTeamId,
+  portalAppLabels,
+  teamAppUrlVia,
+  teamAvatarUrl,
+  teamLabel,
+  teamUiLinkLabels,
+} from "@g3/site-config";
 import { and, eq, inArray } from "drizzle-orm";
 import { Hono } from "hono";
 import { createMiddleware } from "hono/factory";
@@ -9,6 +24,7 @@ import { coreUsers } from "../db/schema";
 import { chatForTeam, postError, postToChannel } from "../lib/chat";
 import { dmMembers } from "../lib/member-dm";
 import { type Member, type OidcClient, tokenHolder } from "../lib/oidc";
+import { loadTeamUi } from "../lib/team-ui";
 import type { AppEnv } from "../types";
 
 // The platform API for a team's external apps (docs/roadmap/connections.md, C.6), at
@@ -17,6 +33,8 @@ import type { AppEnv } from "../types";
 // (client credentials: it acts as the app). The token names the team; each route needs one of the
 // scopes the team's admin gave the app.
 //   GET  /connect/me                   who the token is: the app, its team, the member, its scopes
+//   GET  /connect/team                 the team's names, colors and links, and the apps the
+//                                      token's member (an app's own token: anyone) can open
 //   GET  /connect/members              members:read      the team's active members
 //   POST /connect/chat/dm              chat:dm           DMs members on the team's chat
 //   POST /connect/chat/post            chat:post         posts in the channel the admin chose
@@ -103,6 +121,22 @@ const noBox = (what: string) =>
     `None of your team's boxes runs ${what}. An admin chooses one on its app's page.`,
   );
 
+/** The team's apps that are on and the external apps this role can open, from the platform. */
+async function teamMenu(
+  env: ConnectEnv["Bindings"],
+  teamId: string,
+  role: "admin" | "mentor" | "member",
+): Promise<{ apps: string[]; external: { slug: string; name: string; url: string }[] } | null> {
+  if (!env.PLATFORM) return null;
+  const res = await env.PLATFORM.fetch(
+    new Request(
+      `http://platform/api/internal/teams/${encodeURIComponent(teamId)}/menu?role=${role}`,
+    ),
+  ).catch(() => null);
+  if (!res?.ok) return null;
+  return (await res.json().catch(() => null)) as Awaited<ReturnType<typeof teamMenu>>;
+}
+
 export const connectRouter = new Hono<ConnectEnv>()
   .use("*", withToken)
   .get("/me", (c) => {
@@ -119,6 +153,76 @@ export const connectRouter = new Hono<ConnectEnv>()
             }
           : null,
         scopes: scope.split(" ").filter(isExternalAppScope),
+      },
+      200,
+      noStore,
+    );
+  })
+  // The team as its pages show it, for an app's own bar and colors: no scope needed (any member
+  // sees it). Its apps are the ones on the team's home, in its grid order, with their addresses.
+  .get("/team", async (c) => {
+    const { teamId, member } = c.get("holder");
+    const role = member?.isAdmin ? "admin" : member?.isMentor ? "mentor" : "member";
+    const [{ settings }, menu] = await Promise.all([
+      loadTeamUi(createDb(c.env.DB), teamId),
+      teamMenu(c.env, teamId, role),
+    ]);
+    const gateway = c.env.LOCAL_GATEWAY_URL || undefined;
+    const team = parseTeamId(teamId);
+    const palette = (mode: "light" | "dark") => ({
+      ...settings[mode],
+      fill: fillColor(settings, mode),
+      onFill: buttonTextColor(settings, mode),
+    });
+    const links = [
+      ...(Object.keys(teamUiLinkLabels) as (keyof typeof teamUiLinkLabels)[])
+        .filter((key) => settings.links[key] && !settings.hiddenLinks.includes(key))
+        .map((key) => ({ key, name: teamUiLinkLabels[key], url: settings.links[key] })),
+      ...settings.customLinks.map((link) => ({
+        key: customTileKey(link.id),
+        name: link.label,
+        url: link.url,
+      })),
+    ];
+    let apps: { key: string; name: string; url: string; external: boolean }[] | null = null;
+    if (menu) {
+      const order = completeAppOrder(
+        settings.appOrder,
+        settings.customLinks,
+        menu.external.map((app) => app.slug),
+      );
+      const builtIn = menu.apps
+        .filter((slug): slug is keyof typeof portalAppLabels => slug in portalAppLabels)
+        .map((slug) => ({
+          key: slug as string,
+          name: portalAppLabels[slug],
+          url: teamAppUrlVia(gateway, teamId, slug as AppName),
+          external: false,
+        }));
+      const external = menu.external.map((app) => ({
+        key: externalTileKey(app.slug) as string,
+        name: app.name,
+        url: app.url,
+        external: true,
+      }));
+      const rank = (key: string) => order.indexOf(key as (typeof order)[number]);
+      apps = [...builtIn, ...external].sort((a, b) => rank(a.key) - rank(b.key));
+    }
+    return c.json(
+      {
+        id: teamId,
+        label: teamLabel(teamId),
+        number: team?.number ?? null,
+        name: settings.name,
+        shortName: settings.shortName,
+        home: `${teamAppUrlVia(gateway, teamId, "portal")}/`,
+        avatar: settings.useAvatar && team?.program === "frc" ? teamAvatarUrl(team.number) : null,
+        font: settings.displayFont,
+        defaultTheme: settings.defaultTheme,
+        colors: { light: palette("light"), dark: palette("dark") },
+        links,
+        // Null when the platform didn't answer: the bar can still link to the team's home.
+        apps,
       },
       200,
       noStore,

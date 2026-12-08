@@ -147,6 +147,33 @@ describe("the platform API", () => {
     expect(me.member).toEqual({ id: member, name: "Ada Member", roles: ["mentor"] });
   });
 
+  it("describes the team, with the apps the token's member can open in the team's order", async () => {
+    const client = await newClient();
+    const team = (await (await connect("/team", (await appToken(client)).access_token)).json()) as {
+      id: string;
+      name: string;
+      home: string;
+      colors: { light: { fill: string; onFill: string; page: string } };
+      links: { key: string; url: string }[];
+      apps: { key: string; name: string; url: string; external: boolean }[];
+    };
+    expect(team.id).toBe(siteTeamId);
+    expect(team.home).toMatch(/^https?:\/\//);
+    expect(team.colors.light.fill).toMatch(/^#[0-9a-f]{6}$/);
+    expect(team.colors.light.onFill).toMatch(/^#[0-9a-f]{6}$/i);
+    expect(team.links.length).toBeGreaterThan(0);
+    // Only the home's apps (no Edge), and only the external apps open to everyone.
+    expect(team.apps.map((app) => app.key)).toEqual(["shop", "orders", "external:stats"]);
+    expect(team.apps[0].url).toMatch(/\/shop$/);
+    expect(team.apps[2]).toMatchObject({ name: "Robot Stats", external: true });
+    // An admin's token sees the apps only admins open.
+    const admin = await createUser({ isAdmin: true });
+    const adminTeam = (await (
+      await connect("/team", (await memberTokens(client, admin)).access_token)
+    ).json()) as { apps: { key: string }[] };
+    expect(adminTeam.apps.map((app) => app.key)).toContain("external:keys");
+  });
+
   it("lists only the token's team's active members", async () => {
     const other = await createTeam();
     const outsider = await createUser({ teamId: other, displayName: "Other Team Person" });

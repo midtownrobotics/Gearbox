@@ -111,6 +111,20 @@ const logged = new Map<string, unknown[]>();
 const names = new Map<string, unknown>();
 const platform = async (request: Request) => {
   const path = new URL(request.url).pathname;
+  // The team's apps for /connect/team: Orders and Shop on (and Edge, which isn't on the home);
+  // an external app open to everyone and one only admins open.
+  const menu = path.match(/^\/api\/internal\/teams\/([^/]+)\/menu$/);
+  if (menu) {
+    const admin = new URL(request.url).searchParams.get("role") === "admin";
+    const at = (slug: string) => `https://${slug}-external-1648.example.test/`;
+    return Response.json({
+      apps: ["orders", "edge", "shop"],
+      external: [
+        { slug: "stats", name: "Robot Stats", summary: "", url: at("stats") },
+        ...(admin ? [{ slug: "keys", name: "Keys", summary: "", url: at("keys") }] : []),
+      ],
+    });
+  }
   const named = path.match(/^\/api\/internal\/teams\/([^/]+)\/name$/);
   if (named) {
     const id = decodeURIComponent(named[1]);

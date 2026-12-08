@@ -138,17 +138,40 @@ const html = (text) =>
     (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[ch],
   );
 
-function page(res, title, body, status = 200, headers = {}) {
+/**
+ * A basic team bar from GET /connect/team: the team's short name and color, a menu of its apps
+ * and links, and who's signed in. Its colors are the team's light theme.
+ */
+function teamBar(team, session) {
+  const c = team.colors.light;
+  const item = (name, url) =>
+    `<a href="${html(url)}" style="display:block;padding:.35rem .75rem;color:${c.text};text-decoration:none">${html(name)}</a>`;
+  const menu = [
+    item("Home", team.home),
+    ...(team.apps ?? []).map((app) => item(app.name, app.url)),
+    ...(team.links.length ? [`<hr style="border:0;border-top:1px solid ${c.line}">`] : []),
+    ...team.links.map((link) => item(link.name, link.url)),
+  ].join("");
+  return `<header style="position:sticky;top:0;display:flex;align-items:center;gap:.75rem;padding:.5rem 1rem;background:${c.surface};border-bottom:1px solid ${c.line};color:${c.text};font-family:${html(team.font)},system-ui,sans-serif">
+${team.avatar ? `<img src="${html(team.avatar)}" alt="" width="28" height="28" style="border-radius:4px">` : ""}
+<a href="${html(team.home)}" style="font-weight:700;letter-spacing:.05em;color:${c.accent};text-decoration:none">${html(team.shortName)} TEST APP</a>
+<details style="position:relative;margin-left:auto"><summary style="cursor:pointer;list-style:none;padding:.3rem .7rem;border-radius:.4rem;background:${c.fill};color:${c.onFill}">All apps</summary>
+<nav style="position:absolute;right:0;margin-top:.25rem;min-width:12rem;background:${c.surface};border:1px solid ${c.line};border-radius:.5rem;box-shadow:0 4px 12px #0002;z-index:1">${menu}</nav></details>
+<span style="color:${c.muted};font-size:.9rem">${html(session.claims.name ?? "")}</span>
+<a href="/logout" style="color:${c.accent};font-size:.9rem">Sign out</a></header>`;
+}
+
+function page(res, title, body, status = 200, headers = {}, bar = "") {
   res.writeHead(status, { "Content-Type": "text/html; charset=utf-8", ...headers });
   res.end(`<!doctype html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1"><title>${html(title)}</title>
 <style>
-  body{font-family:system-ui,sans-serif;max-width:46rem;margin:2rem auto;padding:0 1rem;line-height:1.5;color:#1a1a1a}
+  body{font-family:system-ui,sans-serif;margin:0;line-height:1.5;color:#1a1a1a} main{max-width:46rem;margin:2rem auto;padding:0 1rem}
   h1{margin-bottom:.25rem} .muted{color:#666} .ok{color:#15803d} .bad{color:#b91c1c}
   table{border-collapse:collapse;width:100%;margin:.5rem 0 1.5rem} td,th{border-bottom:1px solid #ddd;padding:.35rem .5rem;text-align:left;vertical-align:top;word-break:break-all}
   th{width:12rem;font-weight:600} a.button,button{display:inline-block;padding:.5rem 1rem;border-radius:.5rem;border:1px solid #1a1a1a;background:#1a1a1a;color:#fff;text-decoration:none;font:inherit;cursor:pointer}
   a.secondary{background:#fff;color:#1a1a1a} form.endpoint{border:1px solid #ddd;border-radius:.5rem;padding:.75rem;margin:.75rem 0;display:grid;gap:.4rem} label{display:grid;font-size:.9rem;color:#444} input,select{font:inherit;padding:.35rem .5rem;border:1px solid #bbb;border-radius:.35rem} #result{border:2px solid #1a1a1a;border-radius:.5rem;padding:0 .75rem;margin:1rem 0} pre{background:#f4f4f5;padding:.75rem;border-radius:.5rem;overflow-x:auto;font-size:.85rem}
-</style></head><body>${body}</body></html>`);
+</style></head><body>${bar}<main>${body}</main></body></html>`);
 }
 
 const rows = (entries) =>
@@ -226,7 +249,15 @@ async function home(req, res) {
   } else {
     body += `<h2>Not signed in</h2><p><a class="button" href="/login">Sign in with Gearbox</a> <a class="button secondary" href="/api">API</a></p>`;
   }
-  page(res, "Test external app", body);
+  // The team's bar, from the platform API (any member token can ask).
+  let bar = "";
+  if (session) {
+    const team = await call(`${CONNECT}/team`, {
+      headers: { Authorization: `Bearer ${session.accessToken}` },
+    }).catch(() => null);
+    if (team?.status === 200) bar = teamBar(team.json, session);
+  }
+  page(res, "Test external app", body, 200, {}, bar);
 }
 
 async function login(req, res, here) {
@@ -412,6 +443,13 @@ const ENDPOINTS = [
     as: "member",
   },
   { id: "me", method: "GET", path: () => "/connect/me", title: "Who the token is", as: "either" },
+  {
+    id: "team",
+    method: "GET",
+    path: () => "/connect/team",
+    title: "The team: names, colors, links and apps",
+    as: "either",
+  },
   {
     id: "members",
     method: "GET",

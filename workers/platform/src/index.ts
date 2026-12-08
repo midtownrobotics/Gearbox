@@ -19,7 +19,7 @@ import packageJson from "../package.json";
 import { consoleRouter, tellOperators } from "./console";
 import { numberReports, teams } from "./db/schema";
 import { maybeResetDemo, resetDemo } from "./demo";
-import { externalAppRoutes, externalAppsRouter } from "./external-apps";
+import { externalAppRoutes, externalAppsRouter, openableExternalApps } from "./external-apps";
 import { db, g3id, now } from "./lib";
 import { movedTo, retryMoves, unfinishedMove } from "./moves";
 import { reportsRouter, syncReports } from "./reports";
@@ -508,6 +508,21 @@ const routes = app
   .get("/internal/teams/:id/external-apps", async (c) => {
     c.header("Cache-Control", "no-store");
     return c.json({ apps: await externalAppRoutes(c.env, c.req.param("id")) });
+  })
+  // The team's apps that are on and its external apps someone with this role can open (`?role=`
+  // admin, mentor or member), for ID's `GET /connect/team` (an external app's own menu). Only over
+  // the service binding.
+  .get("/internal/teams/:id/menu", async (c) => {
+    const teamId = c.req.param("id");
+    const role = c.req.query("role");
+    c.header("Cache-Control", "no-store");
+    return c.json({
+      apps: await enabledApps(db(c.env), teamId),
+      external: await openableExternalApps(c.env, teamId, {
+        isAdmin: role === "admin",
+        isMentor: role === "admin" || role === "mentor",
+      }),
+    });
   })
   // Resets the public demo now (local dev, and operators by hand): the gateway never answers it.
   .post("/internal/demo/reset", async (c) => c.json({ failed: await resetDemo(c.env) }))

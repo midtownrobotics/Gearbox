@@ -116,6 +116,7 @@ ID is a standard OpenID Connect provider. Use your language's OpenID Connect lib
 | Route | Scope | Send | Answer |
 | --- | --- | --- | --- |
 | `GET /me` | any | | `{ app: { id, slug, name }, team, member: { id, name, roles } \| null, scopes }` (`member` is null for an app token) |
+| `GET /team` | any | | Your team as its pages show it, for your app's own bar and colors (below) |
 | `GET /members` | `members:read` | | `{ members: [{ id, name, roles }] }`, by name |
 | `POST /chat/dm` | `chat:dm` | `{ userIds, text }`: 1 to 50 member ids, up to 1,800 characters | `{ sent, reachable }`: members who got it, and members with the team's chat linked |
 | `POST /chat/post` | `chat:post` | `{ text }`, up to 1,800 characters | `{ ok: true }` |
@@ -125,6 +126,29 @@ ID is a standard OpenID Connect provider. Use your language's OpenID Connect lib
 | `GET /edge/boxes` | `edge:boxes` | | `{ boxes: [{ id, name, connected }], services: [{ id, name, label, external: { version, running, permissions }, assigned: [{ boxId, options }] }] }` |
 | `PUT /edge/boxes/:name` | `edge:boxes` | `{ boxIds, options }`: options by box id, then by option key | `{ ok: true }`, or 409 `needs_approval` until an admin approves what the service asks for |
 | `ANY /edge/own/:name/…` | `edge:own` | Anything, up to 10 MB; `?box=` for one box of several | Your service's own answer. `X-Gearbox-Member` tells it who it's for (empty for an app token) |
+
+`GET /team` answers:
+
+```json
+{
+  "id": "frc1648", "label": "Team 1648", "number": 1648,
+  "name": "Gearheads", "shortName": "G3",
+  "home": "https://1648.<platform>/",
+  "avatar": "https://www.thebluealliance.com/avatar/2026/frc1648.png",
+  "font": "Agency FB", "defaultTheme": "system",
+  "colors": {
+    "light": { "page": "#…", "surface": "#…", "inset": "#…", "line": "#…", "text": "#…", "muted": "#…", "accent": "#…", "fill": "#…", "onFill": "#…" },
+    "dark": { "…": "the same keys" }
+  },
+  "links": [{ "key": "publicSite", "name": "Public site", "url": "https://…" }],
+  "apps": [{ "key": "orders", "name": "Orders", "url": "https://1648.<platform>/orders", "external": false }]
+}
+```
+
+- `colors`: each theme's page, card (`surface`), inset, border (`line`), text and muted text colors, the team's color (`accent`), the fill of buttons in it (`fill`) and the text on that fill (`onFill`). Follow `defaultTheme` (`system`, `light` or `dark`) unless your app lets members choose.
+- `avatar` is null unless the team shows its avatar as its logo.
+- `links`: the links on the team's home that it shows, its own ones too.
+- `apps`: the apps on the team's home, in its order, with your team's other external apps (`external: true`, `key` `external:<web address>`) that the token's member can open. An app token gets only those open to everyone. `apps` is null if Gearbox couldn't say just then; link to `home` instead.
 
 Messages are written in Gearbox's chat format, Discord's Markdown (`**bold**`, `[label](https://…)`). Gearbox puts a small line on top saying they come from an external app. Only your team's members get a DM. A print with a member token is sent as that member, and with an app token as `app-<web address>`.
 
