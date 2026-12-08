@@ -693,6 +693,12 @@ describe("a team's own apps (docs/roadmap/connections.md)", () => {
     expect(bar.status).toBe(200);
     expect(bar.headers.get("Content-Type")).toContain("text/javascript");
     expect(bar.headers.get("X-Content-Type-Options")).toBe("nosniff");
+    // Checked on every page: unchanged, nothing to download again.
+    expect(bar.headers.get("Cache-Control")).toBe("no-cache");
+    const again = await gateway(`${stats}/.well-known/gearbox/bar.js`, {
+      headers: { "If-None-Match": bar.headers.get("ETag") ?? "" },
+    });
+    expect(again.status).toBe(304);
     const script = await bar.text();
     // @g3/ui's own bar, built (packages/team-bar).
     expect(script).toContain("gearbox-bar");

@@ -7,7 +7,7 @@ import {
   teamOriginVia,
   teamUiDefaults,
 } from "@g3/site-config";
-import { TEAM_BAR_FONT, TEAM_BAR_SCRIPT } from "./team-bar";
+import { TEAM_BAR_ETAG, TEAM_BAR_FONT, TEAM_BAR_SCRIPT } from "./team-bar";
 
 // A team's own app on its own server (docs/roadmap/connections.md, C.3), at
 // <slug>-external-<team>.<platform>. The gateway forwards each request to the server the team
@@ -218,13 +218,18 @@ async function reserved(
   local: boolean,
 ): Promise<Response> {
   if (request.method === "GET" && url.pathname === BAR_PATH) {
-    return new Response(TEAM_BAR_SCRIPT, {
-      headers: {
-        "Content-Type": "text/javascript; charset=utf-8",
-        "Cache-Control": "public, max-age=300",
-        "X-Content-Type-Options": "nosniff",
-      },
-    });
+    // Checked on every page, so a new bar (a change to @g3/ui's) shows at once; an unchanged one
+    // is a 304 with nothing to download.
+    const headers = {
+      "Content-Type": "text/javascript; charset=utf-8",
+      "Cache-Control": "no-cache",
+      ETag: TEAM_BAR_ETAG,
+      "X-Content-Type-Options": "nosniff",
+    };
+    if (request.headers.get("If-None-Match") === TEAM_BAR_ETAG) {
+      return new Response(null, { status: 304, headers });
+    }
+    return new Response(TEAM_BAR_SCRIPT, { headers });
   }
   if (request.method === "GET" && url.pathname === TEAM_UI_PATH) {
     try {
