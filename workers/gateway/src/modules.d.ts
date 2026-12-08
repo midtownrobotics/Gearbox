@@ -1,10 +1,12 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Files the gateway serves as they are (wrangler.toml's [[rules]]).
-declare module "*.client.js" {
-  const text: string;
-  export default text;
+// The team bar's build (packages/team-bar's dist, built by the gateway's scripts).
+declare module "@g3/team-bar/bar" {
+  /** The bar's script. */
+  const script: string;
+  export default script;
 }
-declare module "*.ttf" {
-  const data: ArrayBuffer;
-  export default data;
+declare module "@g3/team-bar/font" {
+  /** Agency FB, as base64. */
+  const font: string;
+  export default font;
 }

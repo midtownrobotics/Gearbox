@@ -5,10 +5,10 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "wrangler dev --port 8796 --inspector-port 9238",
-    "deploy": "wrangler deploy --env production",
-    "deploy:staging": "wrangler deploy --env staging",
-    "build": "wrangler deploy --env production --dry-run",
+    "dev": "pnpm --filter @g3/team-bar build && wrangler dev --port 8796 --inspector-port 9238",
+    "deploy": "pnpm --filter @g3/team-bar build && wrangler deploy --env production",
+    "deploy:staging": "pnpm --filter @g3/team-bar build && wrangler deploy --env staging",
+    "build": "pnpm --filter @g3/team-bar build && wrangler deploy --env production --dry-run",
     "typecheck": "tsc --noEmit",
     "test": "vitest run"
   },
@@ -19,6 +19,7 @@
   "devDependencies": {
     "@cloudflare/vitest-pool-workers": "catalog:",
     "@cloudflare/workers-types": "catalog:",
+    "@g3/team-bar": "workspace:*",
     "@g3/testing": "workspace:*",
     "typescript": "^5.8.0",
     "vitest": "catalog:",

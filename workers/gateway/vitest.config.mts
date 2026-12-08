@@ -1,6 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-only
+import { execSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { workerTestConfig } from "@g3/testing/config";
+
+// The team bar the gateway serves is built from @g3/ui (packages/team-bar), as wrangler's [build]
+// does before dev and deploy: the tests don't run that, so it's built here.
+execSync("pnpm --filter @g3/team-bar build", { stdio: "ignore" });
 
 // Each app's worker is a stub that says which app got the request, at what path, and with which
 // cookie and identity headers.

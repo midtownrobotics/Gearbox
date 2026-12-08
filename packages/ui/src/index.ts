@@ -53,6 +53,7 @@ export {
   useTutorial,
 } from "./tutorial";
 export {
+  loadTeamUiFrom,
   refreshTeamUiSettings,
   teamHasAvatar,
   usePageTeamAvatar,

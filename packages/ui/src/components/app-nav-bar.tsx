@@ -50,6 +50,25 @@ export type AppNavItem = {
   group?: string;
 };
 
+/**
+ * The bar on a page outside Gearbox: a team's own app (an external app), as `<gearbox-bar>`
+ * (packages/team-bar), which the gateway serves on the app's address. That page has no Gearbox
+ * session and no Gearbox API, so who's signed in and their apps come from the app (ID's
+ * `GET /connect/team`), and every address is given, never worked out from the page's.
+ */
+export type OutsideBar = {
+  /** The team's home (Portal), from /connect/team or team.json: "https://1648.<platform>/". */
+  home: string;
+  /** The team's logo, when it shows one. */
+  avatar: string | null;
+  /** Who's signed in to the app; null for a signed-out visitor. */
+  member: { name: string } | null;
+  /** The apps the member can open (/connect/team's `apps`), in the team's order; null: none known. */
+  apps: { key: string; name: string; url: string }[] | null;
+  /** The app's own help, as "Need help?". */
+  help?: string;
+};
+
 /** Renders an in-app link (e.g. react-router's `Link`); plain `<a>` when not given. */
 export type AppNavLink = (props: {
   href: string;
@@ -59,6 +78,15 @@ export type AppNavLink = (props: {
   "aria-current"?: "page";
   children: ReactNode;
 }) => ReactNode;
+
+/** Whether an address is on this page's origin. */
+function sameOrigin(url: string): boolean {
+  try {
+    return new URL(url, window.location.href).origin === window.location.origin;
+  } catch {
+    return false;
+  }
+}
 
 /** An AppNavLink from a router's link component, e.g. `linkWith(Link)` for react-router. */
 export function linkWith(
@@ -167,6 +195,7 @@ export function AppNavBar({
   version,
   team = true,
   iconIsLogo = false,
+  outside,
 }: {
   /** The app's wordmark, e.g. wordmark("Shop") from @g3/site-config. */
   title: string;
@@ -198,6 +227,8 @@ export function AppNavBar({
    * colors and icon, no team name, no app list and no greeting, and nothing is asked of ID.
    */
   team?: boolean;
+  /** On a team's own app's page (`<gearbox-bar>`): what Gearbox's own pages ask for themselves. */
+  outside?: OutsideBar;
 }) {
   const [open, setOpen] = useState(false);
   const [reporting, setReporting] = useState(false);
@@ -217,14 +248,25 @@ export function AppNavBar({
         teamUi.prefixAppNames === false ? "" : `${teamUi.shortName} `,
       )
     : title;
-  const user = useSignedInUser(team ? signedIn : false);
-  const enabled = useTeamApps(allApps && !!user);
+  // Outside Gearbox nothing is asked of its API: the app said who's signed in.
+  const signedInHere = useSignedInUser(team && !outside ? signedIn : false);
+  const user = outside
+    ? outside.member && {
+        id: "",
+        displayName: outside.member.name,
+        isAdmin: false,
+        isMentor: false,
+        kiosk: false,
+      }
+    : signedInHere;
+  const enabled = useTeamApps(allApps && !!user && !outside);
   // The team's own apps, after its built-in ones.
-  const external = useExternalApps(allApps && !!user);
+  const external = useExternalApps(allApps && !!user && !outside);
   // The app's icon, with its accent in the team's color.
   const teamIcon = useTeamIcon(team ? icon : undefined);
   // The team's avatar in its place, when the team shows it (Team Appearance) and has one.
-  const avatar = usePageTeamAvatar(team);
+  const pageAvatar = usePageTeamAvatar(team && !outside);
+  const avatar = outside ? (outside.avatar ?? undefined) : pageAvatar;
   const shownIcon = team ? avatar || teamIcon : icon;
   const shownLogo = team ? !!avatar : iconIsLogo;
   // Which logo has loaded wider than it is tall: only a wide one narrows when the bar is short of
@@ -235,9 +277,20 @@ export function AppNavBar({
     : "g3-nav-icon";
 
   // The team's home, then its apps that are on, in the order of the home's grid.
-  const here = typeof window === "undefined" ? null : pageApp();
-  const appLinks: { key: string; label: string; href: string }[] =
-    allApps && user
+  const here =
+    typeof window === "undefined"
+      ? null
+      : outside
+        ? (outside.apps?.find((app) => sameOrigin(app.url))?.key ?? null)
+        : pageApp();
+  const appLinks: { key: string; label: string; href: string }[] = outside
+    ? allApps && user && outside.apps
+      ? [
+          { key: "portal", label: "Portal", href: outside.home },
+          ...outside.apps.map((app) => ({ key: app.key, label: app.name, href: app.url })),
+        ]
+      : []
+    : allApps && user
       ? [
           { key: "portal", label: "Portal", href: allAppsUrl },
           // Its built-in and external apps together, in the grid's order.
@@ -260,12 +313,16 @@ export function AppNavBar({
   // "Need help?": the doc about this page, else the app's front page in the docs
   // (`helpUrl`, from each doc's `pages:`). Worked out as the bar draws, so it follows the page.
   const thisApp = appLinks.find((app) => app.key === here);
-  const help = team ? helpUrl(pagePathname(), thisApp?.key as AppName | undefined) : null;
+  const help = outside
+    ? (outside.help ?? null)
+    : team
+      ? helpUrl(pagePathname(), thisApp?.key as AppName | undefined)
+      : null;
   // Tutorial mode: the same docs page beside the app, on a wide enough window, never on a
   // screen that keeps people in one app (a kiosk).
   const tutorialOn = useTutorial();
   const tutorialFits = useTutorialFits();
-  const canTutorial = !!help && allApps && tutorialFits;
+  const canTutorial = !outside && !!help && allApps && tutorialFits;
   // A page the reader opens in the panel: go to the app page it's about, unless this page is one
   // it's about already. Another app's page opens that app (where tutorial mode stays on); an app
   // the team has off, or a doc about no app page (Getting started), leaves the app as it is.
@@ -284,15 +341,20 @@ export function AppNavBar({
   // Reports go to Gearbox's public GitHub. A team's signed-in member sends one through the
   // platform; anyone else (signed out, the demo, a page that's no team's) opens GitHub's own form,
   // so nothing they write goes through Gearbox. Not while it isn't known who's signed in.
-  const canReport = user !== undefined;
+  const canReport = user !== undefined && !outside;
   const reportOnGitHub = !team || !user || isDemoPage;
   // Whether the bar has an app list to offer (or may, while it's being asked).
-  const hasApps = allApps && user !== null;
+  const hasApps = outside ? appLinks.length > 0 : allApps && user !== null;
   // With no pages and no apps there's nothing for a menu; the bar keeps its controls on phones too.
   const flat = items.length === 0 && !hasApps;
   const hello =
     account && user && !user.kiosk ? (
-      <a className="g3-nav-text-link g3-nav-hello" href={`${appUrl("portal")}/account`}>
+      <a
+        className="g3-nav-text-link g3-nav-hello"
+        href={
+          outside ? `${outside.home.replace(/\/$/, "")}/account` : `${appUrl("portal")}/account`
+        }
+      >
         Hello, {user.displayName}!
       </a>
     ) : null;
@@ -378,7 +440,7 @@ export function AppNavBar({
 
   return (
     <>
-      {isDemoPage && (
+      {isDemoPage && !outside && (
         <div className="g3-demo-banner" role="note">
           <span>
             This is the public demo. Everything resets at midnight Eastern, and anyone can see what

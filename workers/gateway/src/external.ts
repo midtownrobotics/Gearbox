@@ -20,7 +20,7 @@ import { TEAM_BAR_FONT, TEAM_BAR_SCRIPT } from "./team-bar";
 // - each app has its own request limit, a time limit and a size limit on each response;
 // - one a Gearbox operator switched off (C.9) gets a page saying so, and no request reaches it.
 // Paths under /.well-known/gearbox/ are the gateway's, never the app's: the notice's continue
-// link, and the team bar (`bar.js`, src/team-bar.client.js) with its font and the team's look (`team.json`).
+// link, and the team bar (`bar.js`, src/team-bar.ts) with its font, the team's appearance (`team-ui`) and its look (`team.json`).
 
 export type ExternalEnv = {
   /** The platform's registry of a team's external apps. */
@@ -63,6 +63,8 @@ export const CONTINUE_PATH = `${RESERVED_PREFIX}continue`;
 export const BAR_PATH = `${RESERVED_PREFIX}bar.js`;
 export const TEAM_LOOK_PATH = `${RESERVED_PREFIX}team.json`;
 export const BAR_FONT_PATH = `${RESERVED_PREFIX}agency-fb.ttf`;
+/** The team's appearance as Gearbox's pages load it (G3ID's `/team/ui`), for the bar's colors. */
+export const TEAM_UI_PATH = `${RESERVED_PREFIX}team-ui`;
 
 /**
  * The team's look for the team bar: what its pages show a signed-out visitor (G3ID's public
@@ -223,6 +225,23 @@ async function reserved(
         "X-Content-Type-Options": "nosniff",
       },
     });
+  }
+  if (request.method === "GET" && url.pathname === TEAM_UI_PATH) {
+    try {
+      const res = await env.G3ID.fetch(
+        new Request("http://g3id/api/team/ui", { headers: { "X-Team-Id": team } }),
+      );
+      return new Response(res.body, {
+        status: res.status,
+        headers: {
+          "Content-Type": "application/json",
+          "Cache-Control": res.ok ? "public, max-age=60" : "no-store",
+        },
+      });
+    } catch (error) {
+      console.error("[gateway] team appearance", error);
+      return Response.json({ error: "Please try again in a minute." }, { status: 503 });
+    }
   }
   if (request.method === "GET" && url.pathname === BAR_FONT_PATH) {
     return new Response(TEAM_BAR_FONT, {

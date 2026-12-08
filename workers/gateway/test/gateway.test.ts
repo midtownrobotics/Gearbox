@@ -694,9 +694,17 @@ describe("a team's own apps (docs/roadmap/connections.md)", () => {
     expect(bar.headers.get("Content-Type")).toContain("text/javascript");
     expect(bar.headers.get("X-Content-Type-Options")).toBe("nosniff");
     const script = await bar.text();
-    expect(script).toContain('customElements.define("gearbox-bar"');
-    expect(script).toContain(JSON.stringify(site.sourceUrl));
-    expect(script).not.toContain("__GEARBOX_SOURCE_URL__");
+    // @g3/ui's own bar, built (packages/team-bar).
+    expect(script).toContain("gearbox-bar");
+    expect(script).toContain("g3-nav-drawer");
+    expect(script).toContain(site.sourceUrl);
+    // The team's appearance, as Gearbox's pages load it, for that team.
+    const ui = await gateway(`${stats}/.well-known/gearbox/team-ui`);
+    expect(ui.status).toBe(200);
+    expect((await ui.json()) as { app: string; team: string }).toMatchObject({
+      app: "G3ID",
+      team: teamKey,
+    });
     const font = await gateway(`${stats}/.well-known/gearbox/agency-fb.ttf`);
     expect(font.headers.get("Content-Type")).toBe("font/ttf");
     expect((await font.arrayBuffer()).byteLength).toBeGreaterThan(10_000);

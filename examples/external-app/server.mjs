@@ -143,6 +143,15 @@ const html = (text) =>
  * Given the member's `GET /connect/team` answer it lists the apps they can open; without it, it
  * shows the team's look and links (the gateway's `team.json`).
  */
+/** The bar for a signed-in member: with their GET /connect/team answer, so it lists their apps. */
+async function barFor(session) {
+  if (!session) return teamBar(null, null);
+  const answer = await call(`${CONNECT}/team`, {
+    headers: { Authorization: `Bearer ${session.accessToken}` },
+  }).catch(() => null);
+  return teamBar(answer?.status === 200 ? answer.json : null, session);
+}
+
 function teamBar(team, session) {
   const data = team
     ? `<script type="application/json">${JSON.stringify(team).replace(/</g, "\\u003c")}</script>`
@@ -166,7 +175,6 @@ body{margin:0;font:15px/1.55 system-ui,-apple-system,"Segoe UI",sans-serif;backg
 main{max-width:48rem;margin:1.5rem auto 4rem;padding:0 1rem}
 a{color:var(--accent)} h1{font-size:1.75rem;line-height:1.2;margin:0 0 .35rem} h2{font-size:1.1rem;margin:2rem 0 .6rem} h3{font-size:1rem;margin:1.5rem 0 .5rem}
 p{margin:.5rem 0} .muted{color:var(--muted)} .ok{color:var(--good)} .bad{color:var(--bad)}
-.tools{float:right;margin-left:1rem}
 table{width:100%;border-collapse:separate;border-spacing:0;margin:.5rem 0 1.25rem;background:var(--surface);border:1px solid var(--line);border-radius:.6rem}
 td,th{padding:.55rem .8rem;border-bottom:1px solid var(--line);text-align:left;vertical-align:top;overflow-wrap:anywhere} tr:last-child>*{border-bottom:0}
 th{width:13rem;font-weight:600;font-size:.9rem;color:var(--muted)}
@@ -195,45 +203,13 @@ form.endpoint{display:grid;gap:.55rem;background:var(--surface);border:1px solid
 /** Before the page draws: the member's saved choice (Gearbox's shared cookie), else the device's. */
 const THEME_FIRST = `document.documentElement.dataset.theme=(document.cookie.match(/(?:^|; *)g3_theme=(light|dark)/)||[])[1]||(matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light");`;
 
-/** The page's theme button: switches through the team bar, so every Gearbox app follows. */
-const THEME_BUTTON = `
-const root = document.documentElement;
-const themeButton = document.getElementById("theme-button");
-const shown = () => root.dataset.gearboxTheme || root.dataset.theme;
-const label = () => {
-  const next = shown() === "dark" ? "light" : "dark";
-  themeButton.textContent = next === "dark" ? "☾ Dark theme" : "☀ Light theme";
-  themeButton.title = "Switch to the " + next + " theme";
-};
-themeButton.addEventListener("click", () => {
-  const next = shown() === "dark" ? "light" : "dark";
-  const bar = document.querySelector("gearbox-bar");
-  if (bar && bar.setTheme) bar.setTheme(next);
-  else {
-    root.dataset.theme = next;
-    label();
-  }
-});
-window.addEventListener("gearbox-theme", (event) => {
-  root.dataset.theme = event.detail.theme;
-  label();
-});
-// The bar puts the theme it shows in data-gearbox-theme (the team's default, before a choice).
-new MutationObserver(() => {
-  if (root.dataset.gearboxTheme) root.dataset.theme = root.dataset.gearboxTheme;
-  label();
-}).observe(root, { attributes: true, attributeFilter: ["data-gearbox-theme"] });
-label();
-`;
-
 function page(res, title, body, status = 200, headers = {}, bar = "") {
   res.writeHead(status, { "Content-Type": "text/html; charset=utf-8", ...headers });
   res.end(`<!doctype html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1"><title>${html(title)}</title>
 <script>${THEME_FIRST}</script><style>${STYLES}</style>
 <script src="/.well-known/gearbox/bar.js" defer></script></head>
-<body>${bar || teamBar(null, null)}<main><div class="tools"><button type="button" id="theme-button" class="secondary small">Theme</button></div>${body}</main>
-<script>${THEME_BUTTON}</script></body></html>`);
+<body>${bar || teamBar(null, null)}<main>${body}</main></body></html>`);
 }
 
 const rows = (entries) =>
@@ -316,15 +292,7 @@ async function home(req, res) {
     body += `<h2>Not signed in</h2><p><a class="button" href="/login">Sign in with Gearbox</a> <a class="button secondary" href="/api">API</a></p>`;
   }
   // The team's bar, from the platform API (any member token can ask).
-  let team = null;
-  if (session) {
-    const answer = await call(`${CONNECT}/team`, {
-      headers: { Authorization: `Bearer ${session.accessToken}` },
-    }).catch(() => null);
-    if (answer?.status === 200) team = answer.json;
-  }
-  const bar = teamBar(team, session);
-  page(res, "Test external app", body, 200, {}, bar);
+  page(res, "Test external app", body, 200, {}, await barFor(session));
 }
 
 async function login(req, res, here) {
@@ -773,7 +741,7 @@ async function apiPage(req, res) {
     body += "</section>";
   }
   body += `<script>${API_SCRIPT}</script>`;
-  page(res, "API", body);
+  page(res, "API", body, 200, {}, await barFor(session));
 
   function endpointForm(e) {
     let out = "";

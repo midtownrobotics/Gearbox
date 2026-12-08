@@ -1,16 +1,14 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-import { site } from "@g3/site-config";
-import agencyFont from "../../../packages/ui/src/fonts/agency-fb.ttf";
-import barSource from "./team-bar.client.js";
+import barScript from "@g3/team-bar/bar";
+import fontBase64 from "@g3/team-bar/font";
 
-// The team bar for a team's external apps (docs/roadmap/connections.md): `<gearbox-bar>`, written
-// in src/team-bar.client.js and served as it is at /.well-known/gearbox/bar.js on each app's own
-// address, with Gearbox's source address filled in. Its wordmark font (Agency FB, as on Gearbox's
-// own pages) is beside it at /.well-known/gearbox/agency-fb.ttf.
+// The team bar for a team's external apps (docs/roadmap/connections.md): `<gearbox-bar>`, which is
+// @g3/ui's own AppNavBar built into one script by packages/team-bar (the gateway's scripts make it
+// first), served as it is at /.well-known/gearbox/bar.js on each app's own address. Its wordmark
+// font (Agency FB, packages/ui's) is beside it at /.well-known/gearbox/agency-fb.ttf.
 
-export const TEAM_BAR_SCRIPT = barSource.replace(
-  '"__GEARBOX_SOURCE_URL__"',
-  JSON.stringify(site.sourceUrl),
+export const TEAM_BAR_SCRIPT: string = barScript;
+
+export const TEAM_BAR_FONT: Uint8Array = Uint8Array.from(atob(fontBase64), (ch) =>
+  ch.charCodeAt(0),
 );
-
-export const TEAM_BAR_FONT = agencyFont;

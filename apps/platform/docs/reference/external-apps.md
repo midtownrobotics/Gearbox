@@ -170,7 +170,7 @@ Messages are written in Gearbox's chat format, Discord's Markdown (`**bold**`, `
 
 ## The team bar
 
-Gearbox serves the same bar its own apps have, for the top of your pages on your app's own address, so your app looks like the team's other apps. It has the menu (the team's home, its apps and links), the wordmark (the team's short name and your app's name, in the team's font), your pages across the bar, "Hello, name!" and the light/dark switch. On a phone your pages move into the menu. Your server doesn't host it, and it works with any framework or none:
+Gearbox serves its own apps' bar, the very same one, for the top of your pages on your app's own address, so your app looks like the team's other apps and changes with them. It has the menu (the team's home and apps), the wordmark (the team's short name and your app's name, in the team's font), your pages across the bar, "Hello, name!" and the light/dark switch. On a phone your pages move into the menu. Your server doesn't host it, and it works with any framework or none:
 
 ```html
 <script src="/.well-known/gearbox/bar.js" defer></script>
@@ -185,14 +185,13 @@ Gearbox serves the same bar its own apps have, for the top of your pages on your
 
 - `app-name`: your app's name, after the team's short name (unless the team turned that off in Appearance).
 - The `<a>` links inside are your pages. The bar marks the one the address is under. Mark it yourself with `aria-current="page"` if that guesses wrong, and change the links any time.
-- `icon`: your app's icon (an image address); without it, the team's logo when it shows one, else your app's first letter.
-- `member` and `sign-out`: who's signed in, and your own sign-out address (in the menu). Leave them out on pages for signed-out visitors.
+- `icon`: your app's icon (an image address, square). The team's logo takes its place when the team shows one.
+- `member` and `sign-out`: who's signed in ("Hello, name!") and your own sign-out address (**Sign out**, in the bar, or the menu on a phone). Leave them out on pages for signed-out visitors.
 - `help`: where your own help is, as **Need help?** in the menu.
-- The JSON inside is `GET /connect/team` with the member's token, so the menu lists the apps they can open. In script you can set it instead: `document.querySelector("gearbox-bar").team = answer`. Without it, the bar loads the team's look from `/.well-known/gearbox/team.json` (the same answer, with `apps` null) and its menu has the team's home and links.
-- Light and dark: the bar follows the member's choice in Gearbox (the team's default, or the device's, until they choose) and has a button to switch. Switching there switches every Gearbox app too, and the other way round. In script, `bar.setTheme("dark")` does the same, and the page gets a `gearbox-theme` event (`event.detail.theme`) whenever it changes. The choice is kept in the member's browser, so your server can't change it, but it reads it in `X-Gearbox-Theme`.
-- `theme`: `light` or `dark` keeps your app in one theme whatever the member chose (no switch button). `no-theme-toggle` hides the switch button but still follows their choice.
+- The JSON inside is `GET /connect/team` with the member's token, so the menu lists the apps they can open. In script you can set it instead: `document.querySelector("gearbox-bar").team = answer`. Without it, the bar loads the team's look from `/.well-known/gearbox/team.json` (the same answer, with `apps` null) and has no app list, as for a signed-out visitor on Gearbox.
+- Light and dark: the bar follows the member's choice in Gearbox (the team's default, or the device's, until they choose) and has a button to switch. Switching there switches every Gearbox app too, and the other way round. In script, `bar.setTheme("dark")` does the same. The theme showing is `<html data-theme="light|dark">`, and the page gets a `g3-theme-changed` event whenever it changes. The choice is kept in the member's browser, so your server can't change it, but it reads it in `X-Gearbox-Theme`.
 
-The bar also sets the team's colors for the theme it shows on your page, as CSS variables, so your styles can use them: `--gearbox-page`, `--gearbox-surface`, `--gearbox-inset`, `--gearbox-line`, `--gearbox-text`, `--gearbox-muted`, `--gearbox-accent`, `--gearbox-fill` and `--gearbox-on-fill`. For example `body { background: var(--gearbox-page); color: var(--gearbox-text) }` and `button { background: var(--gearbox-fill); color: var(--gearbox-on-fill) }`. Add `no-page-colors` to the element to leave your page's styles alone.
+The bar also puts the team's colors for the theme it shows on your page, as CSS variables, so your styles can use them: `--gearbox-page`, `--gearbox-surface`, `--gearbox-inset`, `--gearbox-line`, `--gearbox-text`, `--gearbox-muted`, `--gearbox-accent`, `--gearbox-fill` and `--gearbox-on-fill`. For example `body { background: var(--gearbox-page); color: var(--gearbox-text) }` and `button { background: var(--gearbox-fill); color: var(--gearbox-on-fill) }`. The bar's own styles are all named `g3-…`, and your page's title and icon are left alone.
 
 **Fitting in with the team's apps:**
 - Use the team's colors from the variables, never your own brand color: red only for errors and deleting, green for done.
