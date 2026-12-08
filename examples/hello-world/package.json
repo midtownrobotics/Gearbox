@@ -9,9 +9,19 @@
     "node": ">=22"
   },
   "scripts": {
-    "start": "node --env-file-if-exists=.env server.mjs"
+    "start": "tsx --env-file-if-exists=.env server.tsx",
+    "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "openid-client": "^6.9.1"
+    "openid-client": "^6.9.1",
+    "react": "^19.1.0",
+    "react-dom": "^19.1.0",
+    "tsx": "^4.20.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "@types/react": "^19.1.0",
+    "@types/react-dom": "^19.1.0",
+    "typescript": "^5.8.0"
   }
 }

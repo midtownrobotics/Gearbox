@@ -29,4 +29,4 @@ Red, green and amber are never your team's color in the apps: they always mean a
 
 Your home page shows links beside the apps: your public site, Slack or Discord, GitHub, Instagram, FRC Events, The Blue Alliance, Statbotics and more. An FRC team's FRC Events, The Blue Alliance and Statbotics links are filled in for it; an FTC team's start empty. Give each its address, hide one without losing it, or clear it.
 
-To link any other site or app, choose **Another site or app…** under **+ Add a link**, then give it a name and an `https://` address. Its tile shows the site's own icon, or a globe when the site has none. Drag the tiles to put the apps and links in the order you want. Your team's external apps are in the list too, and a new one starts at the end.
+To link any other site or app, choose **Another site or app…** under **+ Add a link**, then give it a name and an `https://` address. Its tile shows the site's own icon, or a globe when the site has none. Drag the tiles to put the apps and links in the order you want. <!-- hidden -->Your team's external apps are in the list too, and a new one starts at the end.<!-- /hidden -->

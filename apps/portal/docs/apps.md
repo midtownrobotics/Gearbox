@@ -23,6 +23,7 @@ Every admin who has linked the team's chat gets a message when an app is switche
 
 Features that need another app hide while that app is off. For example, Inventory's links to the parts catalog need Orders, and Shop's Print buttons need Edge.
 
+<!-- hidden -->
 ## External apps
 
 Your team can add apps it builds and runs on its own server. Under **External apps** at the end of Manage Apps, choose **Add an external app** and fill in:
@@ -38,3 +39,4 @@ After you add it, the page shows its sign-in address, client ID, **client secret
 Gearbox doesn't check external apps. The first time someone opens one, they're told your team runs it and never to enter their Gearbox password there.
 
 **Remove** takes the app off everyone's home page, and members can no longer open it or sign in to it. Every admin who has linked the team's chat gets a message when an app is added, has a secret replaced or is removed, and each change is in the team's Log.
+<!-- /hidden -->

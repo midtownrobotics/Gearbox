@@ -1,6 +1,6 @@
 # Test external app
 
-For starting an app of your own, see `examples/hello-world` (or `examples/hello-gearbox`) and `apps/platform/docs/reference/external-apps.md`. This one is for trying Gearbox's side: every endpoint, by hand.
+For starting an app of your own, see `examples/hello-world` and `apps/platform/docs/reference/external-apps.md`. This one is for trying Gearbox's side: every endpoint, by hand.
 
 A small app for trying a team's external apps locally (`docs/roadmap/connections.md`): Gearbox's dev gateway forwards to it, and members sign in to it through ID's OpenID Connect. One file, no dependencies, Node 22 or later.
 
