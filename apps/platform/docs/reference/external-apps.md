@@ -6,7 +6,7 @@ order: 3
 
 An external app is your team's own app, on your own server, that your team's members open from Gearbox like a built-in app. Gearbox gives it an address on the platform, signs your members in to it, and lets it use your team's members, chat and edge boxes, as far as your team's admins allow. Gearbox doesn't host, review or store it.
 
-This is the contract between Gearbox and your app: what your server gets, what it must do, and what it can call. Version 1 (December 2026). To start from an example, see [Hello Gearbox](https://github.com/midtownrobotics/Gearbox/tree/public/examples/hello-gearbox), a small app in Node.
+This is the contract between Gearbox and your app: what your server gets, what it must do, and what it can call. Version 1 (December 2026). To start from an example, see [Hello World](https://github.com/midtownrobotics/Gearbox/tree/public/examples/hello-world), the smallest app in Node (the team bar and signing in), then [Hello Gearbox](https://github.com/midtownrobotics/Gearbox/tree/public/examples/hello-gearbox) (the platform API too).
 
 ## What you need
 

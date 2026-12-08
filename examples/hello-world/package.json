@@ -1,0 +1,17 @@
+{
+  "name": "hello-world-gearbox",
+  "version": "1.0.0",
+  "private": true,
+  "description": "The smallest external app for Gearbox: the team bar and automatic sign-in",
+  "license": "AGPL-3.0-only",
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "start": "node --env-file-if-exists=.env server.mjs"
+  },
+  "dependencies": {
+    "openid-client": "^6.9.1"
+  }
+}
