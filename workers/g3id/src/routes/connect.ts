@@ -90,9 +90,8 @@ async function messageAllowed(c: { env: ConnectEnv["Bindings"] }, holder: Holder
   return !limiter || (await limiter.limit({ key: holder.client.id })).success;
 }
 
-/** A message as members see it: the app's name first, so they can tell who sent it. */
-const fromApp = (holder: Holder, text: string) =>
-  `**${holder.client.name}** (your team's app): ${text}`;
+/** A message as members see it: a small line on top, so they can tell an external app sent it. */
+const fromApp = (text: string) => `ᵀʰⁱˢ ᵐᵉˢˢᵃᵍᵉ ᶜᵒᵐᵉˢ ᶠʳᵒᵐ ᵃⁿ ᵉˣᵗᵉʳⁿᵃˡ ᵃᵖᵖ\n${text}`;
 
 const rolesOf = (user: { isAdmin: number; isMentor: number }) =>
   [user.isAdmin === 1 && "admin", user.isMentor === 1 && "mentor"].filter((r): r is string => !!r);
@@ -171,7 +170,7 @@ export const connectRouter = new Hono<ConnectEnv>()
     const result = await dmMembers(
       c.env,
       holder.teamId,
-      fromApp(holder, text),
+      fromApp(text),
       inArray(coreUsers.id, userIds),
     );
     if (!result) return problem(409, "no_chat", "Your team hasn't connected Slack or Discord.");
@@ -200,7 +199,7 @@ export const connectRouter = new Hono<ConnectEnv>()
     const chat = await chatForTeam(c.env, holder.teamId);
     if (!chat) return problem(409, "no_chat", "Your team hasn't connected Slack or Discord.");
     try {
-      await postToChannel(c.env, holder.teamId, chat, channel, fromApp(holder, text));
+      await postToChannel(c.env, holder.teamId, chat, channel, fromApp(text));
     } catch (err) {
       return problem(502, "not_posted", `The post wasn't sent: ${postError(err)}.`);
     }

@@ -164,7 +164,7 @@ describe("the platform API", () => {
     expect(members.find((m) => m.id === admin)?.roles).toEqual(["admin"]);
   });
 
-  it("DMs the team's members with the app's name, and never another team's", async () => {
+  it("DMs the team's members with a line saying an external app sent it, and never another team's", async () => {
     const client = await newClient({ scopes: ["chat:dm"] });
     const { access_token } = await appToken(client);
     const member = await slackMember();
@@ -179,7 +179,7 @@ describe("the platform API", () => {
     expect(await res.json()).toEqual({ sent: 1, reachable: 1 });
     const messages = await sent();
     const dm = messages.find((m) => m.channel === `D-${member.slackId}`);
-    expect(dm?.text).toContain("Robot Stats");
+    expect(dm?.text).toMatch(/^ᵀʰⁱˢ ᵐᵉˢˢᵃᵍᵉ ᶜᵒᵐᵉˢ ᶠʳᵒᵐ ᵃⁿ ᵉˣᵗᵉʳⁿᵃˡ ᵃᵖᵖ\n/);
     expect(dm?.text).toContain("Your part arrived");
     expect(messages.some((m) => m.channel === `D-${outsider.slackId}`)).toBe(false);
 

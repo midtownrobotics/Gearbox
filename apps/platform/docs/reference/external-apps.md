@@ -126,7 +126,7 @@ ID is a standard OpenID Connect provider. Use your language's OpenID Connect lib
 | `PUT /edge/boxes/:name` | `edge:boxes` | `{ boxIds, options }`: options by box id, then by option key | `{ ok: true }`, or 409 `needs_approval` until an admin approves what the service asks for |
 | `ANY /edge/own/:name/…` | `edge:own` | Anything, up to 10 MB; `?box=` for one box of several | Your service's own answer. `X-Gearbox-Member` tells it who it's for (empty for an app token) |
 
-Messages are written in Gearbox's chat format, Discord's Markdown (`**bold**`, `[label](https://…)`). They start with your app's name in bold, so members can tell who sent them. Only your team's members get a DM. A print with a member token is sent as that member, and with an app token as `app-<web address>`.
+Messages are written in Gearbox's chat format, Discord's Markdown (`**bold**`, `[label](https://…)`). Gearbox puts a small line on top saying they come from an external app. Only your team's members get a DM. A print with a member token is sent as that member, and with an app token as `app-<web address>`.
 
 **Errors** are `{ error, code }`, with `error` a sentence you can show:
 
