@@ -16,6 +16,7 @@ import {
   writeSync,
 } from "node:fs";
 import { basename, join } from "node:path";
+import { workerUrlOf } from "./config";
 import { AGENT_VERSION } from "./version";
 
 // Updating the agent from the Edge app's Boxes page (docs/roadmap/edge.md, E.3):
@@ -132,7 +133,11 @@ export async function runUpdate(): Promise<number> {
     return 1;
   };
   rmSync(join(UPDATE_DIR, REQUEST), { force: true });
-  const workerUrl = process.env.EDGE_WORKER_URL?.replace(/\/$/, "");
+  // At its current address, like the agent's own (config.ts): a box set up with the old
+  // one-host-per-app address would be redirected to another host, which drops the key.
+  const workerUrl = process.env.EDGE_WORKER_URL
+    ? workerUrlOf(process.env.EDGE_WORKER_URL)
+    : undefined;
   const key = process.env.EDGE_AGENT_KEY;
   if (!workerUrl || !key) return fail("agent.env has no EDGE_WORKER_URL or EDGE_AGENT_KEY.");
   const arch = buildArch();

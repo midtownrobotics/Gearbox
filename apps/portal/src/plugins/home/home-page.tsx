@@ -5,6 +5,7 @@ import {
   appUrl,
   completeAppOrder,
   customTileKey,
+  externalTileKey,
   faviconUrl,
   pageTeamId,
   portalAppLabels,
@@ -52,7 +53,9 @@ type App = {
   href: string;
   external?: boolean;
   linkKey?: TeamUiLinkKey;
-} & ({ tile: string } | { icon?: IconType; logoSrc?: string; favicon?: string });
+  /** Shown on hover: an external app's summary. */
+  title?: string;
+} & ({ tile: string } | { icon?: IconType; logoSrc?: string; favicon?: string; initial?: string });
 
 const APPS: App[] = [
   {
@@ -242,7 +245,7 @@ export function HomePage() {
   const avatar = usePageTeamAvatar();
   const me = useMe();
   const teamApps = useTeamApps(!!me);
-  // The team's own apps this member can open, after the rest (docs/roadmap/connections.md).
+  // The team's own apps this member can open (docs/roadmap/connections.md), in the grid's order.
   const externalApps = useExternalApps(!!me);
   const authState = me === undefined ? "checking" : me ? "authenticated" : "unauthenticated";
   // A member signed in on their team's home: the platform's site offers it as "My team".
@@ -252,7 +255,11 @@ export function HomePage() {
   // In the team's order; a tile its saved order doesn't name keeps its default place.
   // From a G3ID older than custom links: none.
   const customLinks = teamUi.customLinks ?? [];
-  const order = completeAppOrder(teamUi.appOrder ?? [], customLinks);
+  const order = completeAppOrder(
+    teamUi.appOrder ?? [],
+    customLinks,
+    externalApps.map((app) => app.slug),
+  );
   const rank = (app: App) => order.indexOf(app.key);
   const custom: App[] = customLinks.map((link) => ({
     key: customTileKey(link.id),
@@ -261,7 +268,15 @@ export function HomePage() {
     favicon: faviconUrl(link.url),
     external: true,
   }));
-  const apps = [...APPS, ...custom]
+  // The app's initial on a black tile, opened in the same tab like the team's built-in apps.
+  const external: App[] = externalApps.map((app) => ({
+    key: externalTileKey(app.slug),
+    label: app.name,
+    href: app.url,
+    title: app.summary || undefined,
+    initial: [...app.name][0]?.toUpperCase(),
+  }));
+  const apps = [...APPS, ...custom, ...external]
     .sort((a, b) => rank(a) - rank(b))
     .map((app) => {
       if (!app.linkKey) return app;
@@ -318,6 +333,7 @@ export function HomePage() {
                 <a
                   key={app.key}
                   href={app.href}
+                  title={app.title}
                   target={app.external ? "_blank" : undefined}
                   rel={app.external ? "noopener noreferrer" : undefined}
                   className="flex flex-col items-center gap-2 group"
@@ -345,6 +361,13 @@ export function HomePage() {
                         <span className="text-white text-[34px]">
                           <app.icon />
                         </span>
+                      ) : "initial" in app && app.initial ? (
+                        <span
+                          className="text-white text-[30px] font-semibold leading-none"
+                          aria-hidden
+                        >
+                          {app.initial}
+                        </span>
                       ) : null}
                       {app.external && (
                         <span
@@ -362,24 +385,6 @@ export function HomePage() {
                 </a>
               );
             })}
-          {externalApps.map((app) => (
-            <a
-              key={`external:${app.slug}`}
-              href={app.url}
-              title={app.summary || undefined}
-              className="flex flex-col items-center gap-2 group"
-            >
-              {/* The app's initial on a black tile, like the team's other links. */}
-              <div className="w-16 h-16 rounded-[14px] bg-black flex items-center justify-center shadow-lg transition-transform duration-150 group-hover:scale-110">
-                <span className="text-white text-[30px] font-semibold leading-none" aria-hidden>
-                  {[...app.name][0]?.toUpperCase()}
-                </span>
-              </div>
-              <span className="w-full min-w-0 break-words text-xs text-center leading-tight transition-colors text-secondary-600 group-hover:text-secondary-900">
-                {app.name}
-              </span>
-            </a>
-          ))}
         </div>
 
         <HomeNotifications />

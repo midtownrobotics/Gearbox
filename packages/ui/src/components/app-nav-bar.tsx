@@ -240,21 +240,21 @@ export function AppNavBar({
     allApps && user
       ? [
           { key: "portal", label: "Portal", href: allAppsUrl },
+          // Its built-in and external apps together, in the grid's order.
           ...(enabled
-            ? completeAppOrder(teamUi.appOrder ?? [])
-                .filter((key): key is keyof typeof portalAppLabels => key in portalAppLabels)
-                .filter((key) => enabled === "all" || enabled.has(key))
-                .map((key) => ({
-                  key,
-                  label: portalAppLabels[key],
-                  href: appUrl(key),
-                }))
+            ? completeAppOrder(
+                teamUi.appOrder ?? [],
+                [],
+                external.map((app) => app.slug),
+              ).flatMap((key) => {
+                const app = external.find((a) => `external:${a.slug}` === key);
+                if (app) return [{ key, label: app.name, href: app.url }];
+                if (!(key in portalAppLabels)) return [];
+                const builtIn = key as keyof typeof portalAppLabels;
+                if (enabled !== "all" && !enabled.has(builtIn)) return [];
+                return [{ key, label: portalAppLabels[builtIn], href: appUrl(builtIn) }];
+              })
             : []),
-          ...external.map((app) => ({
-            key: `external:${app.slug}`,
-            label: app.name,
-            href: app.url,
-          })),
         ]
       : [];
   // "Need help?": the doc about this page, else the app's front page in the docs
