@@ -111,10 +111,35 @@ async function verifyIdToken(idToken, nonce) {
   return claims;
 }
 
-// ---- The app's own sessions (in memory: restarting signs everyone out) ----
+// ---- The app's own sessions (kept in .sessions.json beside this file, out of git, so restarting
+// the app doesn't sign everyone out) ----
 
-/** Signed-in browsers: session id → { claims, accessToken, signedInAt }. */
-const sessions = new Map();
+const SESSIONS_FILE = new URL("./.sessions.json", import.meta.url);
+
+/** Signed-in browsers: session id → { claims, accessToken, refreshToken, scope, signedInAt }. */
+class SavedSessions extends Map {
+  set(id, session) {
+    super.set(id, session);
+    this.save();
+    return this;
+  }
+  delete(id) {
+    const had = super.delete(id);
+    this.save();
+    return had;
+  }
+  save() {
+    if (!this.loaded) return;
+    writeFileSync(SESSIONS_FILE, JSON.stringify(Object.fromEntries(this)), { mode: 0o600 });
+  }
+}
+const sessions = new SavedSessions();
+if (existsSync(SESSIONS_FILE)) {
+  for (const [id, session] of Object.entries(JSON.parse(readFileSync(SESSIONS_FILE, "utf8")))) {
+    sessions.set(id, session);
+  }
+}
+sessions.loaded = true;
 /** Sign-ins under way: state → { verifier, nonce, redirectUri }. */
 const pending = new Map();
 
@@ -146,10 +171,33 @@ const html = (text) =>
 /** The bar for a signed-in member: with their GET /connect/team answer, so it lists their apps. */
 async function barFor(session) {
   if (!session) return teamBar(null, null);
-  const answer = await call(`${CONNECT}/team`, {
-    headers: { Authorization: `Bearer ${session.accessToken}` },
-  }).catch(() => null);
+  const ask = () =>
+    call(`${CONNECT}/team`, {
+      headers: { Authorization: `Bearer ${session.accessToken}` },
+    }).catch(() => null);
+  let answer = await ask();
+  // The access token lasts an hour: trade the refresh token for a new one, once.
+  if (answer?.status === 401 && (await refreshSession(session))) answer = await ask();
   return teamBar(answer?.status === 200 ? answer.json : null, session);
+}
+
+/** A member's new tokens for their refresh token; false if it didn't work (sign in again). */
+async function refreshSession(session) {
+  if (!session.refreshToken || !CLIENT_ID || !CLIENT_SECRET) return false;
+  const { token_endpoint } = await config();
+  const res = await call(token_endpoint, {
+    method: "POST",
+    headers: { Authorization: basic(), "Content-Type": "application/x-www-form-urlencoded" },
+    body: new URLSearchParams({
+      grant_type: "refresh_token",
+      refresh_token: session.refreshToken,
+    }).toString(),
+  }).catch(() => null);
+  if (res?.status !== 200) return false;
+  session.accessToken = res.json.access_token;
+  session.refreshToken = res.json.refresh_token ?? session.refreshToken;
+  sessions.save();
+  return true;
 }
 
 function teamBar(team, session) {
@@ -376,7 +424,7 @@ async function callback(req, res, url) {
   });
   res.writeHead(302, {
     Location: "/",
-    "Set-Cookie": [cookie("testapp_session", id, 3600), cookie("testapp_state", "", 0)],
+    "Set-Cookie": [cookie("testapp_session", id, 30 * 86400), cookie("testapp_state", "", 0)],
   });
   res.end();
 }
@@ -595,6 +643,7 @@ async function runEndpoint(endpoint, fields, as, session) {
   if (res.status === 200 && endpoint.id === "refresh") {
     session.accessToken = res.json.access_token;
     session.refreshToken = res.json.refresh_token;
+    sessions.save();
   }
   return {
     url,
