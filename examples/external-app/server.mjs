@@ -170,7 +170,7 @@ function page(res, title, body, status = 200, headers = {}, bar = "") {
   h1{margin-bottom:.25rem} .muted{color:#666} .ok{color:#15803d} .bad{color:#b91c1c}
   table{border-collapse:collapse;width:100%;margin:.5rem 0 1.5rem} td,th{border-bottom:1px solid #ddd;padding:.35rem .5rem;text-align:left;vertical-align:top;word-break:break-all}
   th{width:12rem;font-weight:600} a.button,button{display:inline-block;padding:.5rem 1rem;border-radius:.5rem;border:1px solid #1a1a1a;background:#1a1a1a;color:#fff;text-decoration:none;font:inherit;cursor:pointer}
-  a.secondary{background:#fff;color:#1a1a1a} form.endpoint{border:1px solid #ddd;border-radius:.5rem;padding:.75rem;margin:.75rem 0;display:grid;gap:.4rem} label{display:grid;font-size:.9rem;color:#444} input,select{font:inherit;padding:.35rem .5rem;border:1px solid #bbb;border-radius:.35rem} #result{border:2px solid #1a1a1a;border-radius:.5rem;padding:0 .75rem;margin:1rem 0} pre{background:#f4f4f5;padding:.75rem;border-radius:.5rem;overflow-x:auto;font-size:.85rem}
+  a.secondary{background:#fff;color:#1a1a1a} form.endpoint{border:1px solid #ddd;border-radius:.5rem;padding:.75rem;margin:.75rem 0;display:grid;gap:.4rem} label{display:grid;font-size:.9rem;color:#444} input,select{font:inherit;padding:.35rem .5rem;border:1px solid #bbb;border-radius:.35rem} section.group h2{margin:1.5rem 0 .25rem} .head{display:flex;flex-wrap:wrap;align-items:center;gap:.4rem} .method{font:600 .75rem ui-monospace,monospace;padding:.1rem .4rem;border-radius:.3rem;background:#e4e4e7} .method.get{background:#dbeafe;color:#1e40af} .method.post{background:#dcfce7;color:#166534} .method.put{background:#fef3c7;color:#92400e} .method.delete{background:#fee2e2;color:#991b1b} .scope{font-size:.8rem;color:#555;border:1px solid #ddd;border-radius:999px;padding:0 .5rem} .out{border-top:1px solid #ddd;margin-top:.25rem;padding-top:.5rem} .status{display:flex;flex-wrap:wrap;align-items:center;gap:.5rem;word-break:break-all} .badge{font-weight:700;padding:.05rem .45rem;border-radius:.3rem;color:#fff} .badge.good{background:#15803d} .badge.fail{background:#b91c1c} .answer{display:flex;align-items:center;gap:.5rem;margin-top:.5rem} button.small{padding:.15rem .6rem;font-size:.85rem} button.secondary{background:#fff;color:#1a1a1a} button:disabled{opacity:.5;cursor:wait} .searchbar{position:sticky;top:0;background:#fff;padding:.5rem 0;z-index:1} #search{width:100%;box-sizing:border-box} pre{max-height:28rem} pre{background:#f4f4f5;padding:.75rem;border-radius:.5rem;overflow-x:auto;font-size:.85rem}
 </style></head><body>${bar}<main>${body}</main></body></html>`);
 }
 
@@ -552,23 +552,126 @@ async function runEndpoint(endpoint, fields, as, session) {
       body = endpoint.text(fields);
     }
   }
+  const started = Date.now();
   const res = await call(url, { method: endpoint.method, headers, body });
+  const ms = Date.now() - started;
   // Keep what the token endpoint gave, for the calls after.
   if (res.status === 200 && endpoint.id === "app-token") appTokenNow = res.json.access_token;
   if (res.status === 200 && endpoint.id === "refresh") {
     session.accessToken = res.json.access_token;
     session.refreshToken = res.json.refresh_token;
   }
-  return { url, method: endpoint.method, body, status: res.status, answer: res.json ?? res.text };
+  return {
+    url,
+    method: endpoint.method,
+    body,
+    status: res.status,
+    ms,
+    answer: res.json ?? res.text,
+  };
 }
 
 const pretty = (value) => (typeof value === "string" ? value : JSON.stringify(value, null, 2));
 
+/** What a run sent and got, shown under its endpoint. */
+function resultHtml(out) {
+  if (out.error) return `<p class="bad">${html(out.error)}</p>`;
+  const answer = pretty(out.answer);
+  return `<div class="status"><span class="badge ${out.status < 300 ? "good" : "fail"}">${out.status}</span>
+<code>${html(out.method)} ${html(out.url)}</code> <span class="muted">${out.ms} ms</span></div>${
+    out.body
+      ? `<details><summary class="muted">Sent</summary><pre>${html(prettyBody(out.body))}</pre></details>`
+      : ""
+  }<div class="answer"><span class="muted">Answer</span> <button type="button" class="small copy">Copy</button></div><pre>${html(answer)}</pre>`;
+}
+
+/** Which part of the page an endpoint goes in. */
+const groupOf = (e) =>
+  e.path({}).startsWith("/oidc")
+    ? "Sign-in (OpenID Connect)"
+    : e.path({}).startsWith("/connect/edge")
+      ? "Box services"
+      : "Platform API";
+
+/** The page's script: runs an endpoint in place, filters by the search box. */
+const API_SCRIPT = `
+const search = document.getElementById("search");
+function filter() {
+  const words = search.value.toLowerCase().split(/\\s+/).filter(Boolean);
+  for (const form of document.querySelectorAll("form.endpoint")) {
+    const text = form.dataset.search;
+    form.hidden = !words.every((w) => text.includes(w));
+  }
+  for (const group of document.querySelectorAll("section.group")) {
+    group.hidden = !group.querySelector("form.endpoint:not([hidden])");
+  }
+  document.getElementById("none").hidden = !!document.querySelector("form.endpoint:not([hidden])");
+}
+search.addEventListener("input", filter);
+document.addEventListener("keydown", (event) => {
+  if (event.key === "/" && document.activeElement?.tagName !== "INPUT") {
+    event.preventDefault();
+    search.focus();
+  }
+  if (event.key === "Escape" && document.activeElement === search) {
+    search.value = "";
+    filter();
+  }
+});
+for (const form of document.querySelectorAll("form.endpoint")) {
+  form.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const out = form.querySelector(".out");
+    const button = form.querySelector("button[type=submit]");
+    button.disabled = true;
+    out.hidden = false;
+    out.innerHTML = '<p class="muted">Running…</p>';
+    try {
+      const res = await fetch("api/run", { method: "POST", body: new URLSearchParams(new FormData(form)) });
+      out.innerHTML = (await res.json()).html;
+    } catch (err) {
+      out.innerHTML = '<p class="bad">The example app didn’t answer.</p>';
+    }
+    button.disabled = false;
+  });
+}
+document.addEventListener("click", async (event) => {
+  const copy = event.target.closest?.("button.copy");
+  if (copy) {
+    await navigator.clipboard.writeText(copy.parentElement.nextElementSibling.textContent);
+    copy.textContent = "Copied";
+    setTimeout(() => (copy.textContent = "Copy"), 1200);
+  }
+  const clear = event.target.closest?.("button.clear");
+  if (clear) {
+    const out = clear.closest("form").querySelector(".out");
+    out.hidden = true;
+    out.innerHTML = "";
+  }
+});
+filter();
+`;
+
+/** POST /api/run: runs one endpoint for the page's script, answering the result's HTML. */
+async function apiRun(req, res) {
+  const session = sessions.get(cookies(req).testapp_session);
+  let text = "";
+  for await (const chunk of req) text += chunk;
+  const form = Object.fromEntries(new URLSearchParams(text));
+  const endpoint = ENDPOINTS.find((e) => e.id === form.endpoint);
+  const out = endpoint
+    ? await runEndpoint(endpoint, form, form.as, session)
+    : { error: "No such endpoint." };
+  res.writeHead(200, { "Content-Type": "application/json" });
+  res.end(JSON.stringify({ html: resultHtml(out) }));
+}
+
 async function apiPage(req, res) {
   const session = sessions.get(cookies(req).testapp_session);
-  let result = "";
+  // Without the script, a form posts here and its result shows under it.
   let ran = "";
   let sent = {};
+  let result = "";
   if (req.method === "POST") {
     let text = "";
     for await (const chunk of req) text += chunk;
@@ -577,15 +680,7 @@ async function apiPage(req, res) {
     if (endpoint) {
       ran = endpoint.id;
       sent = form;
-      const out = await runEndpoint(endpoint, form, form.as, session);
-      result = out.error
-        ? `<p class="bad">${html(out.error)}</p>`
-        : `<p><strong>${html(out.method)}</strong> <code>${html(out.url)}</code> → <strong class="${
-            out.status < 300 ? "ok" : "bad"
-          }">${out.status}</strong></p>${
-            out.body ? `<p class="muted">Sent:</p><pre>${html(prettyBody(out.body))}</pre>` : ""
-          }<p class="muted">Answer:</p><pre>${html(pretty(out.answer))}</pre>`;
-      result = `<div id="result"><h2>${html(endpoint.title)}</h2>${result}</div>`;
+      result = resultHtml(await runEndpoint(endpoint, form, form.as, session));
     }
   }
   const who = session
@@ -596,8 +691,19 @@ async function apiPage(req, res) {
 <p><a class="button secondary" href="/login?scope=${encodeURIComponent(
     "openid profile email members:read chat:dm chat:post edge:shop:print edge:orders:lookup",
   )}">Sign in asking for every scope</a> <span class="muted">(you get only those the admin gave the app)</span></p>
-${result}`;
-  for (const e of ENDPOINTS) {
+<div class="searchbar"><input id="search" type="search" placeholder="Search endpoints (press /)" autocomplete="off"></div>
+<p id="none" class="muted" hidden>No endpoint matches.</p>`;
+  const groups = [...new Set(ENDPOINTS.map(groupOf))];
+  for (const group of groups) {
+    body += `<section class="group"><h2>${html(group)}</h2>`;
+    for (const e of ENDPOINTS.filter((x) => groupOf(x) === group)) body += endpointForm(e);
+    body += "</section>";
+  }
+  body += `<script>${API_SCRIPT}</script>`;
+  page(res, "API", body);
+
+  function endpointForm(e) {
+    let out = "";
     const value = (f) => (ran === e.id && sent[f.name] !== undefined ? sent[f.name] : f.value);
     const choose =
       e.as === "either"
@@ -607,19 +713,24 @@ ${result}`;
             ran === e.id && sent.as === "app" ? " selected" : ""
           }>as the app</option></select>`
         : `<span class="muted">${e.as === "member" ? "as you" : "with the client secret"}</span>`;
-    body += `<form method="post" action="/api#result" class="endpoint">
+    const path = e.path({}).split("?")[0];
+    const search = [e.title, e.method, path, e.scope ?? "", e.note ?? "", groupOf(e)]
+      .join(" ")
+      .toLowerCase();
+    out += `<form method="post" action="api#${e.id}" class="endpoint" id="${e.id}" data-search="${html(search)}">
 <input type="hidden" name="endpoint" value="${e.id}">
-<div><strong>${html(e.title)}</strong> <code>${e.method} ${html(e.path({}).split("?")[0])}</code>${
-      e.scope ? ` <span class="muted">${html(e.scope)}</span>` : ""
+<div class="head"><span class="method ${e.method.toLowerCase()}">${e.method}</span> <code>${html(path)}</code> <strong>${html(e.title)}</strong>${
+      e.scope ? ` <span class="scope">${html(e.scope)}</span>` : ""
     }</div>
 ${e.note ? `<div class="muted">${html(e.note)}</div>` : ""}
 ${(e.fields ?? [])
   .map((f) => `<label>${html(f.label)}<input name="${f.name}" value="${html(value(f))}"></label>`)
   .join("")}
-<div>${choose} <button type="submit">Run</button></div>
+<div>${choose} <button type="submit">Run</button> <button type="button" class="small secondary clear">Clear</button></div>
+<div class="out"${ran === e.id ? "" : " hidden"}>${ran === e.id ? result : ""}</div>
 </form>`;
+    return out;
   }
-  page(res, "API", body);
 }
 
 /** A form body as its fields, a JSON body formatted; anything else as it is. */
@@ -644,6 +755,7 @@ createServer(async (req, res) => {
     if (url.pathname === "/userinfo") return await userinfo(req, res);
     if (url.pathname === "/logout") return logout(req, res);
     if (url.pathname === "/setup" && req.method === "POST") return await setupForm(req, res);
+    if (url.pathname === "/api/run" && req.method === "POST") return await apiRun(req, res);
     if (url.pathname === "/api") return await apiPage(req, res);
     page(res, "Not found", '<h1>Not found</h1><a href="/">Home</a>', 404);
   } catch (err) {
