@@ -145,7 +145,7 @@ Messages are written in Gearbox's chat format, Discord's Markdown (`**bold**`, `
 
 ## Box services
 
-Your app can bring its own services for your team's edge boxes: code that runs on a box, such as reading a scale or a sensor. Gearbox doesn't review them, so a team admin approves what each may do before it runs, on the box's page in Portal. Boxes run them once their agent supports keeping them apart from the rest of the box; until then, they're listed but don't start.
+Your app can bring its own services for your team's edge boxes: code that runs on a box, such as reading a scale or a sensor. Gearbox doesn't review them, so a team admin approves what each may do before it runs, on the box's page in Portal. A box runs them once its agent is up to date (**Update** on the Boxes page); until then, they're listed but don't start.
 
 **The list.** Your server answers `GET /.well-known/gearbox/services.json` (with the gateway secret, from Gearbox, not through the gateway) with:
 
@@ -180,7 +180,7 @@ Your app can bring its own services for your team's edge boxes: code that runs o
 
 Gearbox reads the list again every few minutes. A new version that asks for nothing new goes to the boxes by itself; one that asks for a new permission waits for an admin, and the version approved before keeps running.
 
-**What a bundle is.** One JavaScript file the box runs with Bun, as a user of its own. It serves HTTP on the Unix socket named in `EDGE_SERVICE_SOCKET`, and answers `GET /__status` with JSON. If `EDGE_SERVICE_API` isn't the API it was built for, it exits with code 3, and the box says to update its agent. It gets its options and nothing else of the box's: not its key, not other services' files. It sends calls out through the socket named in `EDGE_AGENT_SOCKET`, at `/out/<path>`.
+**What a bundle is.** One JavaScript file the box runs with Bun, as a user of its own. It serves HTTP on the Unix socket named in `EDGE_SERVICE_SOCKET`, and answers `GET /__status` with JSON. If `EDGE_SERVICE_API` isn't the API it was built for, it exits with code 3, and the box says to update its agent. It gets its options and nothing else of the box's: not its key, not other services' files. It can keep files in the folder named in `STATE_DIRECTORY`, which is removed with the service. It sends calls out through the socket named in `EDGE_AGENT_SOCKET`, at `/out/<path>`. If it stops, the box starts it again; a new version that keeps stopping goes back to the one before, and that version isn't tried again on that box.
 
 **Calls in.** Your server calls a service with `edge:own`: `/connect/edge/own/<name>/<path>` reaches it on its box.
 

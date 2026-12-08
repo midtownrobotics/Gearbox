@@ -159,6 +159,8 @@ UNIT
   systemctl daemon-reload
   systemctl enable --quiet g3-edge-agent
   systemctl enable --quiet --now g3-edge-update.path
+  # External apps' services run apart from the agent, each as a user of its own.
+  "$BASE/current/g3-edge-agent" ext-install >/dev/null || note "Couldn't set up external apps' services."
   systemctl restart g3-edge-agent
   sleep 3
   if systemctl is-active --quiet g3-edge-agent; then

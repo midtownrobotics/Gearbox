@@ -4,6 +4,8 @@ import { getMeta, openDb } from "./core/db";
 import { hardwareReport } from "./core/hardware";
 import { WorkerLink } from "./core/link";
 import { pair } from "./core/pair";
+import { SystemdSandbox } from "./core/sandbox";
+import { installSandbox, runSandboxApply } from "./core/sandbox-apply";
 import { createAgentApp, startServer } from "./core/server";
 import { Supervisor } from "./core/supervisor";
 import { runUpdate } from "./core/update";
@@ -17,6 +19,10 @@ import { agentHeaders } from "./core/worker-client";
 if (process.argv[2] === "pair") process.exit(await pair(process.argv.slice(3)));
 // `g3-edge-agent update`, as root from g3-edge-update.service (core/update.ts).
 if (process.argv[2] === "update") process.exit(await runUpdate());
+// `g3-edge-agent ext-apply`, as root from g3-edge-ext-apply.service (core/sandbox-apply.ts).
+if (process.argv[2] === "ext-apply") process.exit(runSandboxApply());
+// `g3-edge-agent ext-install`, as root from the installers and the updater: the sandbox's units.
+if (process.argv[2] === "ext-install") process.exit(installSandbox());
 
 const config = loadConfig();
 const startedAt = Math.floor(Date.now() / 1000);
@@ -30,7 +36,9 @@ const sync = {
 };
 const headers = () => agentHeaders(config, startedAt, sync);
 
-const supervisor = new Supervisor(config, db, headers);
+// External apps' services run in the sandbox (core/sandbox.ts), never in the agent's process.
+const sandbox = config.mock ? null : new SystemdSandbox(config.workerUrl, headers);
+const supervisor = new Supervisor(config, db, headers, 1000, sandbox);
 let link: WorkerLink | null = null;
 const app = createAgentApp(supervisor, startedAt, config.agentKey, () => ({
   link: link?.status() ?? null,

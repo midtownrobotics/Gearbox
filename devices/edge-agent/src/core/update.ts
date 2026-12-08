@@ -186,6 +186,10 @@ export async function runUpdate(): Promise<number> {
   writeStatus({ state: "installing", from, to, error: null });
   const previous = basename(readlinkSync(join(BASE, "current")));
   pointCurrentAt(to);
+  // The new version's units for external apps' services (core/sandbox-apply.ts), so boxes get
+  // them with an update. Not fatal: without them the box just runs no external services.
+  const sandbox = Bun.spawnSync([file, "ext-install"]);
+  if (sandbox.exitCode !== 0) console.error(`ext-install failed: ${sandbox.stderr}`);
   Bun.spawnSync(["sync"]);
 
   writeStatus({ state: "restarting", from, to, error: null });
