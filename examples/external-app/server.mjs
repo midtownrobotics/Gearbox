@@ -170,7 +170,7 @@ function page(res, title, body, status = 200, headers = {}, bar = "") {
   h1{margin-bottom:.25rem} .muted{color:#666} .ok{color:#15803d} .bad{color:#b91c1c}
   table{border-collapse:collapse;width:100%;margin:.5rem 0 1.5rem} td,th{border-bottom:1px solid #ddd;padding:.35rem .5rem;text-align:left;vertical-align:top;word-break:break-all}
   th{width:12rem;font-weight:600} a.button,button{display:inline-block;padding:.5rem 1rem;border-radius:.5rem;border:1px solid #1a1a1a;background:#1a1a1a;color:#fff;text-decoration:none;font:inherit;cursor:pointer}
-  a.secondary{background:#fff;color:#1a1a1a} form.endpoint{border:1px solid #ddd;border-radius:.5rem;padding:.75rem;margin:.75rem 0;display:grid;gap:.4rem} label{display:grid;font-size:.9rem;color:#444} input,select{font:inherit;padding:.35rem .5rem;border:1px solid #bbb;border-radius:.35rem} section.group h2{margin:1.5rem 0 .25rem} .head{display:flex;flex-wrap:wrap;align-items:center;gap:.4rem} .method{font:600 .75rem ui-monospace,monospace;padding:.1rem .4rem;border-radius:.3rem;background:#e4e4e7} .method.get{background:#dbeafe;color:#1e40af} .method.post{background:#dcfce7;color:#166534} .method.put{background:#fef3c7;color:#92400e} .method.delete{background:#fee2e2;color:#991b1b} .scope{font-size:.8rem;color:#555;border:1px solid #ddd;border-radius:999px;padding:0 .5rem} .out{border-top:1px solid #ddd;margin-top:.25rem;padding-top:.5rem} .status{display:flex;flex-wrap:wrap;align-items:center;gap:.5rem;word-break:break-all} .badge{font-weight:700;padding:.05rem .45rem;border-radius:.3rem;color:#fff} .badge.good{background:#15803d} .badge.fail{background:#b91c1c} .answer{display:flex;align-items:center;gap:.5rem;margin-top:.5rem} button.small{padding:.15rem .6rem;font-size:.85rem} button.secondary{background:#fff;color:#1a1a1a} button:disabled{opacity:.5;cursor:wait} .searchbar{position:sticky;top:0;background:#fff;padding:.5rem 0;z-index:1} #search{width:100%;box-sizing:border-box} pre{max-height:28rem} pre{background:#f4f4f5;padding:.75rem;border-radius:.5rem;overflow-x:auto;font-size:.85rem}
+  a.secondary{background:#fff;color:#1a1a1a} form.endpoint{border:1px solid #ddd;border-radius:.5rem;padding:.75rem;margin:.75rem 0;display:grid;gap:.4rem} label{display:grid;font-size:.9rem;color:#444} input,select{font:inherit;padding:.35rem .5rem;border:1px solid #bbb;border-radius:.35rem} [hidden]{display:none!important} #count{font-size:.85rem;color:#666;margin:.25rem 0 0} section.group h2{margin:1.5rem 0 .25rem} .head{display:flex;flex-wrap:wrap;align-items:center;gap:.4rem} .method{font:600 .75rem ui-monospace,monospace;padding:.1rem .4rem;border-radius:.3rem;background:#e4e4e7} .method.get{background:#dbeafe;color:#1e40af} .method.post{background:#dcfce7;color:#166534} .method.put{background:#fef3c7;color:#92400e} .method.delete{background:#fee2e2;color:#991b1b} .scope{font-size:.8rem;color:#555;border:1px solid #ddd;border-radius:999px;padding:0 .5rem} .out{border-top:1px solid #ddd;margin-top:.25rem;padding-top:.5rem} .status{display:flex;flex-wrap:wrap;align-items:center;gap:.5rem;word-break:break-all} .badge{font-weight:700;padding:.05rem .45rem;border-radius:.3rem;color:#fff} .badge.good{background:#15803d} .badge.fail{background:#b91c1c} .answer{display:flex;align-items:center;gap:.5rem;margin-top:.5rem} button.small{padding:.15rem .6rem;font-size:.85rem} button.secondary{background:#fff;color:#1a1a1a} button:disabled{opacity:.5;cursor:wait} .searchbar{position:sticky;top:0;background:#fff;padding:.5rem 0;z-index:1} #search{width:100%;box-sizing:border-box} pre{max-height:28rem} pre{background:#f4f4f5;padding:.75rem;border-radius:.5rem;overflow-x:auto;font-size:.85rem}
 </style></head><body>${bar}<main>${body}</main></body></html>`);
 }
 
@@ -597,11 +597,17 @@ const groupOf = (e) =>
 const API_SCRIPT = `
 const search = document.getElementById("search");
 function filter() {
-  const words = search.value.toLowerCase().split(/\\s+/).filter(Boolean);
-  for (const form of document.querySelectorAll("form.endpoint")) {
+  const words = search.value.toLowerCase().split(/[\\s/]+/).filter(Boolean);
+  const forms = [...document.querySelectorAll("form.endpoint")];
+  let shown = 0;
+  for (const form of forms) {
     const text = form.dataset.search;
     form.hidden = !words.every((w) => text.includes(w));
+    if (!form.hidden) shown++;
   }
+  document.getElementById("count").textContent = words.length
+    ? shown + " of " + forms.length + " endpoints"
+    : "";
   for (const group of document.querySelectorAll("section.group")) {
     group.hidden = !group.querySelector("form.endpoint:not([hidden])");
   }
@@ -691,7 +697,7 @@ async function apiPage(req, res) {
 <p><a class="button secondary" href="/login?scope=${encodeURIComponent(
     "openid profile email members:read chat:dm chat:post edge:shop:print edge:orders:lookup",
   )}">Sign in asking for every scope</a> <span class="muted">(you get only those the admin gave the app)</span></p>
-<div class="searchbar"><input id="search" type="search" placeholder="Search endpoints (press /)" autocomplete="off"></div>
+<div class="searchbar"><input id="search" type="search" placeholder="Search endpoints by name, path or scope (press /)" autocomplete="off"><p id="count"></p></div>
 <p id="none" class="muted" hidden>No endpoint matches.</p>`;
   const groups = [...new Set(ENDPOINTS.map(groupOf))];
   for (const group of groups) {
@@ -714,7 +720,9 @@ async function apiPage(req, res) {
           }>as the app</option></select>`
         : `<span class="muted">${e.as === "member" ? "as you" : "with the client secret"}</span>`;
     const path = e.path({}).split("?")[0];
-    const search = [e.title, e.method, path, e.scope ?? "", e.note ?? "", groupOf(e)]
+    // What the search box matches: its name, method, path and scope (not its note: common words
+    // there would match nearly everything).
+    const search = [e.title, e.method, path, path.replaceAll("/", " "), e.scope ?? ""]
       .join(" ")
       .toLowerCase();
     out += `<form method="post" action="api#${e.id}" class="endpoint" id="${e.id}" data-search="${html(search)}">
