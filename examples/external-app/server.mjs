@@ -151,17 +151,87 @@ function teamBar(team, session) {
   return `<gearbox-bar app-name="Test app"${member}>${data}</gearbox-bar>`;
 }
 
+/**
+ * The page's styles: every color is the team's, from the `--gearbox-*` variables the team bar sets
+ * for the theme it shows (with a neutral look in each theme until it has loaded, or on plain
+ * localhost, where there's no bar). Red and green only for errors and for things that worked.
+ */
+const STYLES = `
+:root{color-scheme:light;--page:var(--gearbox-page,#f7f7f8);--surface:var(--gearbox-surface,#fff);--inset:var(--gearbox-inset,#f0f0f2);--line:var(--gearbox-line,#e3e3e7);--text:var(--gearbox-text,#18181b);--muted:var(--gearbox-muted,#6b6b74);--accent:var(--gearbox-accent,#3f3f46);--fill:var(--gearbox-fill,#27272a);--on-fill:var(--gearbox-on-fill,#fff);--good:#15803d;--bad:#b91c1c}
+html[data-theme=dark]{color-scheme:dark;--page:var(--gearbox-page,#121214);--surface:var(--gearbox-surface,#1c1c20);--inset:var(--gearbox-inset,#26262b);--line:var(--gearbox-line,#33333a);--text:var(--gearbox-text,#ececef);--muted:var(--gearbox-muted,#a1a1aa);--accent:var(--gearbox-accent,#d4d4d8);--fill:var(--gearbox-fill,#e4e4e7);--on-fill:var(--gearbox-on-fill,#18181b);--good:#4ade80;--bad:#f87171}
+*{box-sizing:border-box} [hidden]{display:none!important}
+body{margin:0;font:15px/1.55 system-ui,-apple-system,"Segoe UI",sans-serif;background:var(--page);color:var(--text)}
+main{max-width:48rem;margin:1.5rem auto 4rem;padding:0 1rem}
+a{color:var(--accent)} h1{font-size:1.75rem;line-height:1.2;margin:0 0 .35rem} h2{font-size:1.1rem;margin:2rem 0 .6rem} h3{font-size:1rem;margin:1.5rem 0 .5rem}
+p{margin:.5rem 0} .muted{color:var(--muted)} .ok{color:var(--good)} .bad{color:var(--bad)}
+.tools{float:right;margin-left:1rem}
+table{width:100%;border-collapse:separate;border-spacing:0;margin:.5rem 0 1.25rem;background:var(--surface);border:1px solid var(--line);border-radius:.6rem}
+td,th{padding:.55rem .8rem;border-bottom:1px solid var(--line);text-align:left;vertical-align:top;overflow-wrap:anywhere} tr:last-child>*{border-bottom:0}
+th{width:13rem;font-weight:600;font-size:.9rem;color:var(--muted)}
+a.button,button{display:inline-flex;align-items:center;gap:.4rem;padding:.5rem 1rem;border-radius:.5rem;border:1px solid var(--fill);background:var(--fill);color:var(--on-fill);text-decoration:none;font:inherit;font-weight:600;cursor:pointer}
+a.button:hover,button:hover{filter:brightness(1.08)} a.button.secondary,button.secondary{background:var(--surface);color:var(--text);border-color:var(--line)}
+button.small{padding:.2rem .65rem;font-size:.85rem} button:disabled{opacity:.5;cursor:wait}
+label{display:grid;gap:.2rem;font-size:.9rem;color:var(--muted)}
+input,select{font:inherit;color:var(--text);background:var(--surface);padding:.45rem .6rem;border:1px solid var(--line);border-radius:.4rem;max-width:100%}
+input:focus,select:focus,button:focus-visible,a:focus-visible,summary:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+details{background:var(--surface);border:1px solid var(--line);border-radius:.6rem;padding:.6rem .8rem;margin:.75rem 0} summary{cursor:pointer;font-weight:600}
+.out details{background:none;border:0;padding:0;margin:.25rem 0} .out summary{font-weight:400}
+code{font:.88em ui-monospace,SFMono-Regular,Menlo,monospace}
+pre{background:var(--inset);color:var(--text);padding:.75rem;border-radius:.5rem;overflow:auto;max-height:28rem;font-size:.85rem;margin:.25rem 0}
+form.endpoint{display:grid;gap:.55rem;background:var(--surface);border:1px solid var(--line);border-radius:.6rem;padding:.9rem;margin:.75rem 0}
+.head{display:flex;flex-wrap:wrap;align-items:center;gap:.45rem}
+.method{font:700 .72rem ui-monospace,monospace;padding:.12rem .45rem;border-radius:.3rem;background:var(--inset);color:var(--muted)}
+.method.get{background:rgba(59,130,246,.15);color:#3b82f6} .method.post{background:rgba(34,197,94,.15);color:#16a34a}
+.method.put{background:rgba(245,158,11,.18);color:#d97706} .method.delete{background:rgba(239,68,68,.15);color:#ef4444}
+.scope{font-size:.78rem;color:var(--muted);border:1px solid var(--line);border-radius:999px;padding:0 .55rem}
+.out{border-top:1px solid var(--line);padding-top:.6rem} .status{display:flex;flex-wrap:wrap;align-items:center;gap:.5rem;overflow-wrap:anywhere}
+.badge{font-weight:700;padding:.05rem .5rem;border-radius:.3rem;color:#fff} .badge.good{background:#15803d} .badge.fail{background:#b91c1c}
+.answer{display:flex;align-items:center;gap:.5rem;margin-top:.5rem}
+.searchbar{position:sticky;top:3.5rem;z-index:1;background:var(--page);padding:.6rem 0} #search{width:100%} #count{font-size:.85rem;color:var(--muted);margin:.25rem 0 0}
+`;
+
+/** Before the page draws: the member's saved choice (Gearbox's shared cookie), else the device's. */
+const THEME_FIRST = `document.documentElement.dataset.theme=(document.cookie.match(/(?:^|; *)g3_theme=(light|dark)/)||[])[1]||(matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light");`;
+
+/** The page's theme button: switches through the team bar, so every Gearbox app follows. */
+const THEME_BUTTON = `
+const root = document.documentElement;
+const themeButton = document.getElementById("theme-button");
+const shown = () => root.dataset.gearboxTheme || root.dataset.theme;
+const label = () => {
+  const next = shown() === "dark" ? "light" : "dark";
+  themeButton.textContent = next === "dark" ? "☾ Dark theme" : "☀ Light theme";
+  themeButton.title = "Switch to the " + next + " theme";
+};
+themeButton.addEventListener("click", () => {
+  const next = shown() === "dark" ? "light" : "dark";
+  const bar = document.querySelector("gearbox-bar");
+  if (bar && bar.setTheme) bar.setTheme(next);
+  else {
+    root.dataset.theme = next;
+    label();
+  }
+});
+window.addEventListener("gearbox-theme", (event) => {
+  root.dataset.theme = event.detail.theme;
+  label();
+});
+// The bar puts the theme it shows in data-gearbox-theme (the team's default, before a choice).
+new MutationObserver(() => {
+  if (root.dataset.gearboxTheme) root.dataset.theme = root.dataset.gearboxTheme;
+  label();
+}).observe(root, { attributes: true, attributeFilter: ["data-gearbox-theme"] });
+label();
+`;
+
 function page(res, title, body, status = 200, headers = {}, bar = "") {
   res.writeHead(status, { "Content-Type": "text/html; charset=utf-8", ...headers });
   res.end(`<!doctype html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1"><title>${html(title)}</title>
-<style>
-  body{font-family:system-ui,sans-serif;margin:0;line-height:1.5;background:var(--gearbox-page,#fff);color:var(--gearbox-text,#1a1a1a)} a{color:var(--gearbox-accent,inherit)} main{max-width:46rem;margin:2rem auto;padding:0 1rem}
-  h1{margin-bottom:.25rem} .muted{color:#666} .ok{color:#15803d} .bad{color:#b91c1c}
-  table{border-collapse:collapse;width:100%;margin:.5rem 0 1.5rem} td,th{border-bottom:1px solid #ddd;padding:.35rem .5rem;text-align:left;vertical-align:top;word-break:break-all}
-  th{width:12rem;font-weight:600} a.button,button{display:inline-block;padding:.5rem 1rem;border-radius:.5rem;border:1px solid #1a1a1a;background:#1a1a1a;color:#fff;text-decoration:none;font:inherit;cursor:pointer}
-  a.secondary{background:#fff;color:#1a1a1a} form.endpoint{border:1px solid #ddd;border-radius:.5rem;padding:.75rem;margin:.75rem 0;display:grid;gap:.4rem} label{display:grid;font-size:.9rem;color:#444} input,select{font:inherit;padding:.35rem .5rem;border:1px solid #bbb;border-radius:.35rem} [hidden]{display:none!important} #count{font-size:.85rem;color:#666;margin:.25rem 0 0} section.group h2{margin:1.5rem 0 .25rem} .head{display:flex;flex-wrap:wrap;align-items:center;gap:.4rem} .method{font:600 .75rem ui-monospace,monospace;padding:.1rem .4rem;border-radius:.3rem;background:#e4e4e7} .method.get{background:#dbeafe;color:#1e40af} .method.post{background:#dcfce7;color:#166534} .method.put{background:#fef3c7;color:#92400e} .method.delete{background:#fee2e2;color:#991b1b} .scope{font-size:.8rem;color:#555;border:1px solid #ddd;border-radius:999px;padding:0 .5rem} .out{border-top:1px solid #ddd;margin-top:.25rem;padding-top:.5rem} .status{display:flex;flex-wrap:wrap;align-items:center;gap:.5rem;word-break:break-all} .badge{font-weight:700;padding:.05rem .45rem;border-radius:.3rem;color:#fff} .badge.good{background:#15803d} .badge.fail{background:#b91c1c} .answer{display:flex;align-items:center;gap:.5rem;margin-top:.5rem} button.small{padding:.15rem .6rem;font-size:.85rem} button.secondary{background:#fff;color:#1a1a1a} button:disabled{opacity:.5;cursor:wait} .searchbar{position:sticky;top:0;background:#fff;padding:.5rem 0;z-index:1} #search{width:100%;box-sizing:border-box} pre{max-height:28rem} pre{background:#f4f4f5;padding:.75rem;border-radius:.5rem;overflow-x:auto;font-size:.85rem}
-</style><script src="/.well-known/gearbox/bar.js" defer></script></head><body>${bar || teamBar(null, null)}<main>${body}</main></body></html>`);
+<script>${THEME_FIRST}</script><style>${STYLES}</style>
+<script src="/.well-known/gearbox/bar.js" defer></script></head>
+<body>${bar || teamBar(null, null)}<main><div class="tools"><button type="button" id="theme-button" class="secondary small">Theme</button></div>${body}</main>
+<script>${THEME_BUTTON}</script></body></html>`);
 }
 
 const rows = (entries) =>
