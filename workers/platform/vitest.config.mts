@@ -490,6 +490,10 @@ function teamApp() {
         tables: { rows: [{ marker: "exported" }] },
       });
     }
+    // Edge forgetting a removed external app's services on boxes.
+    if (/^\/api\/internal\/teams\/[^/]+\/external\/[^/]+$/.test(path)) {
+      return Response.json({ ok: true });
+    }
     const team = path.match(/^\/api\/internal\/teams\/(.+)$/);
     if (team && request.method === "DELETE") {
       const id = decodeURIComponent(team[1]);

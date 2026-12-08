@@ -26,12 +26,12 @@ const post = (path: string, accessToken: string, body: unknown) =>
 const basic = (client: Client) => ({ id: client.clientId, secret: client.clientSecret });
 
 /** A member's tokens for the app, asking for every scope (they agree). */
-async function memberTokens(client: Client, userId: string) {
-  const res = await signIn(
-    client,
-    userId,
-    "openid profile members:read chat:dm chat:post edge:shop:print edge:orders:lookup",
-  );
+async function memberTokens(
+  client: Client,
+  userId: string,
+  scope = "openid profile members:read chat:dm chat:post edge:shop:print edge:orders:lookup",
+) {
+  const res = await signIn(client, userId, scope);
   expect(res.status).toBe(200);
   return (await res.json()) as { access_token: string; refresh_token: string; scope: string };
 }
@@ -290,5 +290,61 @@ describe("the platform API", () => {
       ).status,
     ).toBe(200);
     expect((await connect("/me", app)).status).toBe(401);
+  });
+});
+
+describe("the app's own box services", () => {
+  it("calls its own services, and only its own", async () => {
+    const client = await newClient({ scopes: ["edge:own"] });
+    const member = await createUser();
+    const { access_token } = await memberTokens(client, member, "openid edge:own");
+    const res = await connect("/edge/own/scale/weight?unit=g", access_token, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: '{"tare":true}',
+    });
+    expect(await res.json()).toEqual({
+      service: `external:${client.slug}:scale`,
+      path: "/weight?unit=g",
+      member,
+      body: '{"tare":true}',
+    });
+    // The app token calls as the app: no member.
+    const app = (await appToken(client)).access_token;
+    expect(await (await connect("/edge/own/scale/weight", app)).json()).toMatchObject({
+      member: "",
+    });
+    const without = await newClient();
+    expect(
+      (await connect("/edge/own/scale/weight", (await appToken(without)).access_token)).status,
+    ).toBe(403);
+  });
+
+  it("chooses boxes for its services: an admin's member token or the app's token, never a member's", async () => {
+    const client = await newClient({ scopes: ["edge:boxes"] });
+    const app = (await appToken(client)).access_token;
+    expect(await (await connect("/edge/boxes", app)).json()).toMatchObject({
+      team: siteTeamId,
+      slug: client.slug,
+      method: "GET",
+    });
+    const put = (accessToken: string) =>
+      connect("/edge/boxes/scale", accessToken, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ boxIds: ["box1"] }),
+      });
+    expect(await (await put(app)).json()).toMatchObject({
+      rest: "/services/scale",
+      body: { boxIds: ["box1"], options: {}, by: null },
+    });
+    const admin = await createUser({ isAdmin: true, displayName: "Box Admin" });
+    const asAdmin = (await memberTokens(client, admin, "openid edge:boxes")).access_token;
+    expect(await (await put(asAdmin)).json()).toMatchObject({
+      body: { by: { id: admin, name: "Box Admin" } },
+    });
+    const student = await createUser();
+    const asStudent = (await memberTokens(client, student, "openid edge:boxes")).access_token;
+    expect((await put(asStudent)).status).toBe(403);
   });
 });

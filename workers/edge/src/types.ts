@@ -6,6 +6,8 @@ export type AppEnv = {
   Bindings: {
     EDGE_DB: D1Database;
     G3ID: Fetcher;
+    /** The platform: the team's external apps, whose own services boxes run (C.8). */
+    PLATFORM?: Fetcher;
     /** Network's worker: what its services on boxes send it (calls out). */
     NETWORK: Fetcher;
     /** Holds each box's WebSocket (lib/agent-link.ts), one instance per box. */

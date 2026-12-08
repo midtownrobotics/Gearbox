@@ -51,6 +51,14 @@ The box starts or stops it within a minute. A service that runs on one box at a 
 - Some services have options for each box, such as which network ports Network uses or which speaker plays door sounds. Leave one blank to use the box's own setting.
 - Network runs on the box that's your shop's router.
 
+### Your team's own apps' services
+
+An external app your team added on Manage Apps can bring its own services for your boxes. They're listed on a box's page with the app's name. Gearbox doesn't check them, so before one runs for the first time, the page lists what it asks to do on the box (use USB devices, GPIO pins, sound, printers, or the shop network's firewall) and you choose **Approve and run**. It runs as its own user on the box, with only what you approved.
+
+When the app brings a new version that asks for something more, the version you approved keeps running, and the box's page asks you to **Approve** the new one. Removing the app on Manage Apps stops its services on every box.
+
+The app's own pages may also choose which of your boxes run its services, but only an admin can approve what a service asks for. Boxes run these services once their agent supports keeping them apart from the rest of the box; until then, they're listed but don't start.
+
 On a box's page, **Re-pair** gives it a new key, and its old key stops working once it's paired again. **Remove** stops a box's key right away.
 
 ## Keep boxes up to date

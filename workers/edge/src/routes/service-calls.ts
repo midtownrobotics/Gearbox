@@ -3,14 +3,9 @@ import { type Context, Hono } from "hono";
 import { createEdgeDb } from "../db";
 import { AgentError, boxFetch, linkStatus } from "../lib/agent";
 import { teamBoxes } from "../lib/box-key";
-import {
-  NoServiceBox,
-  SERVICES,
-  boxRuns,
-  pokeBoxes,
-  serviceBox,
-  serviceBoxes,
-} from "../lib/services";
+import { readLimited, serverRequest } from "../lib/external-services";
+import { NoServiceBox, boxRuns, pokeBoxes, serviceBox, serviceBoxes } from "../lib/services";
+import { teamService } from "../lib/team-services";
 import { recordAgentContact, requireAgentKey } from "../middleware/auth";
 import type { AppEnv } from "../types";
 
@@ -29,7 +24,7 @@ const json = (body: unknown, status: number) => Response.json(body, { status });
 export const serviceCallsRouter = new Hono<AppEnv>()
   .get("/teams/:teamId/services/:service/boxes", async (c) => {
     const teamId = c.req.param("teamId");
-    const service = SERVICES.get(c.req.param("service"));
+    const service = await teamService(c.env, teamId, c.req.param("service"));
     if (!service) return c.json({ error: "Service not found." }, 404);
     const db = createEdgeDb(c.env.EDGE_DB);
     const [running, boxes] = await Promise.all([
@@ -55,7 +50,7 @@ export const serviceCallsRouter = new Hono<AppEnv>()
   })
   .post("/teams/:teamId/services/:service/poke", async (c) => {
     const teamId = c.req.param("teamId");
-    const service = SERVICES.get(c.req.param("service"));
+    const service = await teamService(c.env, teamId, c.req.param("service"));
     if (!service) return c.json({ error: "Service not found." }, 404);
     const running = await serviceBoxes(createEdgeDb(c.env.EDGE_DB), teamId, service.id);
     c.executionCtx.waitUntil(
@@ -68,8 +63,15 @@ export const serviceCallsRouter = new Hono<AppEnv>()
   })
   .all("/teams/:teamId/services/:service/call/*", async (c) => {
     const teamId = c.req.param("teamId");
-    const service = SERVICES.get(c.req.param("service"));
+    const service = await teamService(c.env, teamId, c.req.param("service"));
     if (!service) return json({ error: "Service not found." }, 404);
+    // An external service with no version approved runs nowhere yet.
+    if (service.external && !service.external.runs) {
+      return json(
+        { error: new NoServiceBox(service.id, service.label).message, code: "no_box" },
+        503,
+      );
+    }
     const url = new URL(c.req.url);
     // What follows /call: the service's own path. The service's name may come encoded
     // (shop%3Aprint), so it's matched by position, not by its text.
@@ -90,7 +92,7 @@ export const serviceCallsRouter = new Hono<AppEnv>()
         }
         boxId = asked;
       } else {
-        boxId = await serviceBox(c.env, teamId, service.id);
+        boxId = await serviceBox(c.env, teamId, service.id, service.label);
       }
       const timeoutMs = Number(c.req.header("X-G3-Timeout")) || 15_000;
       const headers = new Headers(c.req.raw.headers);
@@ -111,32 +113,59 @@ export const serviceCallsRouter = new Hono<AppEnv>()
 /** Each app with services on boxes, and its worker's binding here. */
 const APP_BINDINGS: Partial<Record<string, "NETWORK">> = { network: "NETWORK" };
 
+/** The most an external app's server may answer a box with. */
+const MAX_OUT_ANSWER = 1024 * 1024;
+
 /**
  * Passes a box's call for one of its services on to the app that owns it (docs/roadmap/edge.md,
  * E.7): the box signs in here with its key, and the app's worker gets it at
  * /api/internal/edge/<service's name>/<rest> with the team (X-Team-Id) and box (X-Edge-Box-Id),
- * and the box's own X-G3-Agent-* headers. A box that doesn't run the service gets 409.
+ * and the box's own X-G3-Agent-* headers. An external app's server gets it at
+ * /gearbox/edge/<name>/<rest>, with its gateway secret, the team and the box (C.8). A box that
+ * doesn't run the service gets 409.
  */
 export async function forwardOut(c: Context<AppEnv>, serviceId: string, rest: string) {
-  const service = SERVICES.get(serviceId);
-  const binding = service && APP_BINDINGS[service.app];
-  if (!service || !binding) return c.json({ error: "Service not found." }, 404);
   const teamId = c.get("teamId");
+  const service = await teamService(c.env, teamId, serviceId);
+  const binding = service && !service.external ? APP_BINDINGS[service.app] : undefined;
+  if (!service || (!binding && !service.external)) {
+    return c.json({ error: "Service not found." }, 404);
+  }
   const boxId = c.get("boxId");
   const runs = await boxRuns(createEdgeDb(c.env.EDGE_DB), teamId, boxId, service.id);
   recordAgentContact(c);
   if (!runs) return c.json({ error: `This box doesn't run the team's ${service.label}.` }, 409);
+  const hasBody = !["GET", "HEAD"].includes(c.req.method);
+  const search = new URL(c.req.url).search;
+  const body = hasBody ? await c.req.arrayBuffer() : undefined;
+  if (service.external) {
+    const headers = new Headers({ "X-Gearbox-Box": boxId });
+    const type = c.req.header("Content-Type");
+    if (type) headers.set("Content-Type", type);
+    const res = await fetch(
+      serverRequest(service.external.app, teamId, `/gearbox/edge/${service.name}${rest}${search}`, {
+        method: c.req.method,
+        headers,
+        body,
+      }),
+    ).catch(() => null);
+    if (!res) return c.json({ error: "The app's server didn't answer." }, 502);
+    const answer = await readLimited(res, MAX_OUT_ANSWER);
+    if (!answer) return c.json({ error: "The app's server answered too much." }, 502);
+    return new Response(answer, {
+      status: res.status,
+      headers: { "Content-Type": res.headers.get("Content-Type") ?? "application/octet-stream" },
+    });
+  }
   const headers = new Headers({ "X-Team-Id": teamId, "X-Edge-Box-Id": boxId });
   for (const [name, value] of c.req.raw.headers) {
     if (/^x-g3-agent-/i.test(name) || /^content-type$/i.test(name)) headers.set(name, value);
   }
-  const hasBody = !["GET", "HEAD"].includes(c.req.method);
-  const search = new URL(c.req.url).search;
-  return c.env[binding].fetch(
+  return c.env[binding as "NETWORK"].fetch(
     new Request(`http://${service.app}/api/internal/edge/${service.name}${rest}${search}`, {
       method: c.req.method,
       headers,
-      body: hasBody ? await c.req.arrayBuffer() : undefined,
+      body,
     }),
   );
 }

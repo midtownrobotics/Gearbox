@@ -108,7 +108,8 @@ ID is a standard OpenID Connect provider. Use your language's OpenID Connect lib
 | `chat:post` | Posts in the channel your team's admins chose |
 | `edge:shop:print` | Your team's printers, through Shop's printing on its boxes |
 | `edge:orders:lookup` | Part lookup, through Orders' lookup on your team's boxes |
-| `edge:own`, `edge:boxes` | Your app's own services on your team's boxes. Not available yet |
+| `edge:own` | Calls to your app's own services on your team's boxes |
+| `edge:boxes` | Your app's own services, and choosing which of your team's boxes run them (with a member token, only an admin's) |
 
 **Routes:**
 
@@ -121,6 +122,9 @@ ID is a standard OpenID Connect provider. Use your language's OpenID Connect lib
 | `GET /edge/printers` | `edge:shop:print` | | `{ boxes, printers: [{ name, …, box, boxName }], unavailable }` |
 | `POST /edge/print` | `edge:shop:print` | The file as the body (`Content-Type` `application/pdf`, `text/plain`, `image/jpeg` or `image/png`, up to 50 MB). Query: `printer`, `title`, `copies` (1 to 50), `sides`, `color`, `media`, `box` (all optional: without them, the first connected box's default printer) | `{ ok: true, jobId, printer, box, alerts }` |
 | `POST /edge/lookup` | `edge:orders:lookup` | `{ url }`: a part's page | The part's name, price and number, as Orders shows them |
+| `GET /edge/boxes` | `edge:boxes` | | `{ boxes: [{ id, name, connected }], services: [{ id, name, label, external: { version, running, permissions }, assigned: [{ boxId, options }] }] }` |
+| `PUT /edge/boxes/:name` | `edge:boxes` | `{ boxIds, options }`: options by box id, then by option key | `{ ok: true }`, or 409 `needs_approval` until an admin approves what the service asks for |
+| `ANY /edge/own/:name/…` | `edge:own` | Anything, up to 10 MB; `?box=` for one box of several | Your service's own answer. `X-Gearbox-Member` tells it who it's for (empty for an app token) |
 
 Messages are written in Gearbox's chat format, Discord's Markdown (`**bold**`, `[label](https://…)`). They start with your app's name in bold, so members can tell who sent them. Only your team's members get a DM. A print with a member token is sent as that member, and with an app token as `app-<web address>`.
 
@@ -134,10 +138,55 @@ Messages are written in Gearbox's chat format, Discord's Markdown (`**bold**`, `
 | 409 | `no_chat`, `no_channel`, `no_box` | Your team hasn't connected Slack or Discord, the admins haven't chosen a channel, or no box runs the service |
 | 413, 415 | `too_large`, `invalid_request` | The file is too big, or a kind that can't be printed |
 | 429 | `rate_limited` | Too many calls: wait a minute (`Retry-After`) |
-| 501 | `not_yet` | A route that isn't available yet |
+| 403 | `admins_only` | Choosing boxes with a member token needs an admin |
 | 422, 502 | `not_posted`, `not_printed`, `not_found` | Slack, Discord or the box didn't do it, or the part's page couldn't be read |
 
 **Limits**, for each app: 300 calls a minute, and 30 messages a minute (DMs and posts together).
+
+## Box services
+
+Your app can bring its own services for your team's edge boxes: code that runs on a box, such as reading a scale or a sensor. Gearbox doesn't review them, so a team admin approves what each may do before it runs, on the box's page in Portal. Boxes run them once their agent supports keeping them apart from the rest of the box; until then, they're listed but don't start.
+
+**The list.** Your server answers `GET /.well-known/gearbox/services.json` (with the gateway secret, from Gearbox, not through the gateway) with:
+
+```json
+{
+  "services": [
+    {
+      "name": "scale",
+      "label": "Scale",
+      "summary": "Reads the shop's scale.",
+      "version": "1.2.0",
+      "bundle": "/bundles/scale-1.2.0.js",
+      "sha256": "…64 hex digits…",
+      "size": 18342,
+      "api": 1,
+      "boxes": "one",
+      "needs": [],
+      "permissions": ["usb"],
+      "options": [{ "key": "port", "label": "Serial port", "env": "EDGE_SCALE_PORT", "default": "/dev/ttyUSB0" }]
+    }
+  ]
+}
+```
+
+- `name`: lowercase letters, digits and hyphens. `version`: any version text. Up to 10 services.
+- `bundle`: an address on your own server, and its exact `size` (up to 20 MB) and `sha256`. A box downloads it through Gearbox, which checks both and keeps nothing.
+- `api`: the box's service API the bundle is built for (`1`).
+- `boxes`: `one` (one box at a time) or `many`.
+- `needs`: what a box needs, so admins see a box that seems to lack it: `two network ports`, `cups`, `gpio`, `audio`.
+- `permissions`: what it does on the box: `gpio`, `audio`, `usb`, `serial`, `camera`, `printers`, `network` (the shop network's firewall). An admin approves each.
+- `options`: settings for each box, given to the service as environment variables (`EDGE_` and capitals).
+
+Gearbox reads the list again every few minutes. A new version that asks for nothing new goes to the boxes by itself; one that asks for a new permission waits for an admin, and the version approved before keeps running.
+
+**What a bundle is.** One JavaScript file the box runs with Bun, as a user of its own. It serves HTTP on the Unix socket named in `EDGE_SERVICE_SOCKET`, and answers `GET /__status` with JSON. If `EDGE_SERVICE_API` isn't the API it was built for, it exits with code 3, and the box says to update its agent. It gets its options and nothing else of the box's: not its key, not other services' files. It sends calls out through the socket named in `EDGE_AGENT_SOCKET`, at `/out/<path>`.
+
+**Calls in.** Your server calls a service with `edge:own`: `/connect/edge/own/<name>/<path>` reaches it on its box.
+
+**Calls out.** A service's calls out go to your app through Gearbox, which forwards it to your server at `/gearbox/edge/<name>/<path>`, with your gateway secret, `X-Gearbox-Team` and `X-Gearbox-Box` (the box's id). Answer within 10 seconds, up to 1 MB.
+
+**Choosing boxes.** Admins choose on the box's page in Portal, or your app's own pages can with `edge:boxes`.
 
 ## Trying it locally
 

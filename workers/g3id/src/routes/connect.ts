@@ -23,7 +23,12 @@ import type { AppEnv } from "../types";
 //   GET  /connect/edge/printers        edge:shop:print   printers on the team's boxes
 //   POST /connect/edge/print           edge:shop:print   prints a file
 //   POST /connect/edge/lookup          edge:orders:lookup  looks up a part from its vendor page
-// `edge:own` and `edge:boxes` come with the apps' own box services (C.8). Every call counts
+//   GET  /connect/edge/boxes          edge:boxes        the app's own services, and the team's boxes
+//   PUT  /connect/edge/boxes/:name    edge:boxes        which boxes run one of them
+//   ANY  /connect/edge/own/:name/*    edge:own          a call to one of them, on its box
+// The app's own services are its `external:<slug>:<name>` ones (C.8): never another app's. With a
+// member token, choosing boxes needs an admin; approving a service's permissions is never done
+// here (an admin does it on Portal). Every call counts
 // against the app's limit, and messages against a smaller one; messages carry the app's name.
 
 type Holder = { client: OidcClient; teamId: string; member: Member | null; scope: string };
@@ -302,9 +307,126 @@ export const connectRouter = new Hono<ConnectEnv>()
     }
     return c.json(data, 200, noStore);
   })
-  .all("/edge/boxes", () =>
-    problem(501, "not_yet", "Choosing boxes comes with an app's own box services."),
-  )
-  .all("/edge/own/*", () =>
-    problem(501, "not_yet", "An app's own box services aren't available yet."),
-  );
+  // The app's own services on the team's boxes, and the boxes to choose from.
+  .get("/edge/boxes", needs("edge:boxes"), async (c) => {
+    const holder = c.get("holder");
+    const refused = adminOnly(holder);
+    if (refused) return refused;
+    const res = await edgeInternal(c.env, holder, "", { method: "GET" });
+    return passOn(res);
+  })
+  // Which boxes run one of its services: `{ boxIds, options }` (options by box, by option key).
+  .put("/edge/boxes/:name", needs("edge:boxes"), async (c) => {
+    const holder = c.get("holder");
+    const refused = adminOnly(holder);
+    if (refused) return refused;
+    const body = (await c.req.json().catch(() => null)) as {
+      boxIds?: unknown;
+      options?: unknown;
+    } | null;
+    const res = await edgeInternal(
+      c.env,
+      holder,
+      `/services/${encodeURIComponent(c.req.param("name"))}`,
+      {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          boxIds: body?.boxIds,
+          options: body?.options ?? {},
+          by: holder.member ? { id: holder.member.id, name: holder.member.displayName } : null,
+        }),
+      },
+    );
+    return passOn(res);
+  })
+  // A call to one of its own services, on its box (`?box=` for one of many).
+  .all("/edge/own/:name/*", needs("edge:own"), async (c) => {
+    const holder = c.get("holder");
+    if (!c.env.EDGE) return noBox("this app's services");
+    if (Number(c.req.header("Content-Length") ?? 0) > MAX_OWN_BYTES) {
+      return problem(413, "too_large", "That's too big to send to a box (10 MB at most).");
+    }
+    const url = new URL(c.req.url);
+    const name = c.req.param("name");
+    const rest = url.pathname.match(/\/edge\/own\/[^/]+(\/.*)?$/)?.[1] ?? "/";
+    const service = `external:${holder.client.slug}:${name}`;
+    const target = `http://edge/api/internal/teams/${encodeURIComponent(holder.teamId)}/services/${encodeURIComponent(service)}/call${rest}${url.search}`;
+    const hasBody = !["GET", "HEAD"].includes(c.req.method);
+    const headers = new Headers();
+    const type = c.req.header("Content-Type");
+    if (type) headers.set("Content-Type", type);
+    // Who it's for: the member, or the app itself.
+    headers.set("X-Gearbox-Member", holder.member?.id ?? "");
+    headers.set("X-G3-Timeout", "30000");
+    const res = await c.env.EDGE.fetch(
+      new Request(target, {
+        method: c.req.method,
+        headers,
+        body: hasBody ? await c.req.arrayBuffer() : undefined,
+      }),
+    ).catch(() => null);
+    if (!res) return problem(502, "not_answered", "The box didn't answer.");
+    if (res.status === 404) {
+      const data = (await res
+        .clone()
+        .json()
+        .catch(() => ({}))) as { error?: string };
+      if (data.error === "Service not found.") {
+        return problem(404, "not_found", "This app has no service by that name.");
+      }
+    }
+    if (res.status === 503) {
+      const data = (await res
+        .clone()
+        .json()
+        .catch(() => ({}))) as { code?: string; error?: string };
+      if (data.code === "no_box") return noBox(`this app's ${name}`);
+      return problem(503, "box_offline", data.error ?? "The box isn't connected.");
+    }
+    return new Response(res.body, {
+      status: res.status,
+      headers: {
+        ...noStore,
+        "Content-Type": res.headers.get("Content-Type") ?? "application/octet-stream",
+      },
+    });
+  });
+
+/** Most a call to an app's own service may send. */
+const MAX_OWN_BYTES = 10 * 1024 * 1024;
+
+/** With a member token, only an admin chooses boxes; an app token may. */
+function adminOnly(holder: Holder) {
+  if (holder.member && !holder.member.isAdmin) {
+    return problem(
+      403,
+      "admins_only",
+      "Only your team's admins choose which boxes run its services.",
+    );
+  }
+  return null;
+}
+
+/** Edge's routes for the app's own services (routes/external.ts there). */
+async function edgeInternal(
+  env: ConnectEnv["Bindings"],
+  holder: Holder,
+  path: string,
+  init: RequestInit,
+) {
+  if (!env.EDGE) return null;
+  return env.EDGE.fetch(
+    new Request(
+      `http://edge/api/internal/teams/${encodeURIComponent(holder.teamId)}/external/${encodeURIComponent(holder.client.slug)}${path}`,
+      init,
+    ),
+  ).catch(() => null);
+}
+
+/** Edge's answer, with its `{ error, code }` kept. */
+async function passOn(res: Response | null) {
+  if (!res) return problem(503, "box_offline", "Your team's boxes can't be reached right now.");
+  const data = (await res.json().catch(() => ({}))) as Record<string, unknown>;
+  return Response.json(data, { status: res.status, headers: noStore });
+}

@@ -18,6 +18,7 @@ import { newPairingCode, normalizeCode, sha256, teamBox, teamBoxes } from "../li
 import type { InterfacesResponse } from "../lib/interface-types";
 import { latestRelease } from "../lib/releases";
 import { SERVICES } from "../lib/services";
+import { externalTeamServices } from "../lib/team-services";
 import type { AppEnv } from "../types";
 
 const TOO_OLD_TO_UPDATE =
@@ -123,6 +124,10 @@ export const boxesRouter = new Hono<AppEnv>()
         .all(),
     ]);
     const links = await Promise.all(boxes.map((b) => linkStatus(c.env, b.id).catch(() => null)));
+    // External apps' services by id, for their labels (only when a box runs one).
+    const external = assigned.some((a) => a.service.startsWith("external:"))
+      ? new Map((await externalTeamServices(c.env, teamId)).map((s) => [s.id, s]))
+      : new Map();
     return c.json({
       now: now(),
       /** The newest agent a box can update to (null until one is published). */
@@ -133,7 +138,14 @@ export const boxesRouter = new Hono<AppEnv>()
         /** The services it runs, by id (`edge:network`), with their labels. */
         services: assigned
           .filter((a) => a.boxId === b.id)
-          .map((a) => ({ id: a.service, label: SERVICES.get(a.service)?.label ?? a.service })),
+          .map((a) => ({
+            id: a.service,
+            label:
+              SERVICES.get(a.service)?.label ??
+              (external.get(a.service)
+                ? `${external.get(a.service)?.appName}: ${external.get(a.service)?.label}`
+                : a.service),
+          })),
         keyHint: b.keyHint,
         pairedByName: b.pairedByName,
         pairedAt: b.pairedAt,

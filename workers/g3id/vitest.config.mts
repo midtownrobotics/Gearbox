@@ -133,6 +133,20 @@ const edgeCalls: { team: string; service: string; path: string; user: string | n
 const edge = async (request: Request) => {
   const url = new URL(request.url);
   if (url.pathname === "/__calls") return Response.json(edgeCalls);
+  // An external app's own services (routes/external.ts in Edge): echoes what it was asked.
+  const external = url.pathname.match(
+    /^\/api\/internal\/teams\/([^/]+)\/external\/([^/]+)(\/.*)?$/,
+  );
+  if (external) {
+    const [, team, slug, rest = ""] = external;
+    return Response.json({
+      team: decodeURIComponent(team),
+      slug,
+      rest,
+      method: request.method,
+      body: request.method === "GET" ? null : await request.json(),
+    });
+  }
   const match = url.pathname.match(
     /^\/api\/internal\/teams\/([^/]+)\/services\/([^/]+)\/(boxes|call)(\/.*)?$/,
   );
@@ -147,6 +161,14 @@ const edge = async (request: Request) => {
   }
   if (noBox) return Response.json({ error: "No box.", code: "no_box" }, { status: 503 });
   edgeCalls.push({ team, service, path: rest, user: url.searchParams.get("user") });
+  if (service.startsWith("external:")) {
+    return Response.json({
+      service,
+      path: rest + url.search,
+      member: request.headers.get("X-Gearbox-Member"),
+      body: request.method === "GET" ? null : await request.text(),
+    });
+  }
   if (service === "shop:print" && rest === "/printers") {
     return Response.json({ printers: [{ name: "Laser", isDefault: true }] });
   }

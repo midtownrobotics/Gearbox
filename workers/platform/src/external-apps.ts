@@ -340,6 +340,17 @@ async function deleteClient(env: Env, teamId: string, clientId: string): Promise
   return res.ok || res.status === 404;
 }
 
+/** Stops the app's own services on the team's boxes and forgets their approvals (C.8). */
+async function forgetBoxServices(env: Env, teamId: string, slug: string): Promise<boolean> {
+  const res = await env.EDGE.fetch(
+    new Request(
+      `http://edge/api/internal/teams/${encodeURIComponent(teamId)}/external/${encodeURIComponent(slug)}`,
+      { method: "DELETE" },
+    ),
+  ).catch(() => null);
+  return Boolean(res?.ok);
+}
+
 /** A line in the team's log: an app's name and what changed (never a secret's value). */
 async function logChange(
   env: Env,
@@ -457,6 +468,9 @@ export const externalAppsRouter = new Hono<AppEnv>()
     if (!app) return c.json({ error: "No such app." }, 404);
     if (app.clientId && !(await deleteClient(c.env, teamId, app.clientId))) {
       return c.json({ error: "Couldn't remove its sign-in. Try again." }, 502);
+    }
+    if (!(await forgetBoxServices(c.env, teamId, app.slug))) {
+      return c.json({ error: "Couldn't stop its services on your boxes. Try again." }, 502);
     }
     await removeExternalApp(c.env, teamId, app.slug);
     await logChange(c.env, teamId, c.get("userId"), app.name, ["Removed"]);
