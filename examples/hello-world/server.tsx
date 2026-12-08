@@ -21,13 +21,14 @@ import { HomePage, type Member, MessagePage, type Team } from "./pages.tsx";
 // Settings
 // ---------------------------------------------------------------------------------------------
 
-// Addresses on local Gearbox (`pnpm dev`), for an app added with the web address `hello-world`.
-// On the real Gearbox they start with https:// and end in your platform's domain.
+// Addresses for an app added with the web address `hello-world`.
 const TEAM_NUMBER = 1648; // your team's number
-const APP_URL = `http://hello-world-external-${TEAM_NUMBER}.gearbox.localhost:8796`; // this app
-const CALLBACK_URL = `http://hello-world-external-${TEAM_NUMBER}.gearbox.localhost:8796/callback`;
-const ID_URL = "http://id.gearbox.localhost:8796/api/oidc"; // ID, which signs members in
-const TEAM_API_URL = "http://id.gearbox.localhost:8796/api/connect/team"; // the team, for the bar
+const GEARBOX = "gearbox.localhost:8796"; // local Gearbox (`pnpm dev`); on the real one, its domain
+const APP_URL = `http://hello-world-external-${TEAM_NUMBER}.${GEARBOX}`; // this app
+const CALLBACK_URL = `http://hello-world-external-${TEAM_NUMBER}.${GEARBOX}/callback`;
+const ID_URL = `http://id.${GEARBOX}/api/oidc`; // ID, which signs members in
+const TEAM_API_URL = `http://id.${GEARBOX}/api/connect/team`; // the team, for the bar
+// (On the real Gearbox, every address here starts with https:// instead.)
 
 // Where this server listens: the server address you gave Manage Apps.
 const PORT = 3002;
