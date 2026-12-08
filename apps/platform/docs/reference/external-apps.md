@@ -175,7 +175,7 @@ Gearbox serves its own apps' bar, the very same one, for the top of your pages o
 ```html
 <script src="/.well-known/gearbox/bar.js" defer></script>
 
-<gearbox-bar app-name="Robot Stats" member="Ada Lovelace" sign-out="/logout">
+<gearbox-bar app-name="Robot Stats" member="Ada Lovelace">
   <a href="/">Scores</a>
   <a href="/teams">Teams</a>
   <a href="/admin">Admin</a>
@@ -186,7 +186,7 @@ Gearbox serves its own apps' bar, the very same one, for the top of your pages o
 - `app-name`: your app's name, after the team's short name (unless the team turned that off in Appearance).
 - The `<a>` links inside are your pages. The bar marks the one the address is under. Mark it yourself with `aria-current="page"` if that guesses wrong, and change the links any time.
 - `icon`: your app's icon (an image address, square). The team's logo takes its place when the team shows one.
-- `member` and `sign-out`: who's signed in ("Hello, name!") and your own sign-out address (**Sign out**, in the bar, or the menu on a phone). Leave them out on pages for signed-out visitors.
+- `member`: who's signed in, for "Hello, name!". Leave it out on pages for signed-out visitors.
 - `help`: where your own help is, as **Need help?** in the menu.
 - The JSON inside is `GET /connect/team` with the member's token, so the menu lists the apps they can open. In script you can set it instead: `document.querySelector("gearbox-bar").team = answer`. Without it, the bar loads the team's look from `/.well-known/gearbox/team.json` (the same answer, with `apps` null) and has no app list, as for a signed-out visitor on Gearbox.
 - Light and dark: the bar follows the member's choice in Gearbox (the team's default, or the device's, until they choose) and has a button to switch. Switching there switches every Gearbox app too, and the other way round. In script, `bar.setTheme("dark")` does the same. The theme showing is `<html data-theme="light|dark">`, and the page gets a `g3-theme-changed` event whenever it changes. The choice is kept in the member's browser, so your server can't change it, but it reads it in `X-Gearbox-Theme`.

@@ -42,7 +42,7 @@ let look: Promise<Team | null> | null = null;
 
 class GearboxBar extends HTMLElement {
   static get observedAttributes() {
-    return ["app-name", "icon", "member", "sign-out", "help"];
+    return ["app-name", "icon", "member", "help"];
   }
   private root: Root | null = null;
   private given: Team | null = null;
@@ -133,20 +133,12 @@ class GearboxBar extends HTMLElement {
     const team = this.team;
     if (!this.root || !this.ready || !team) return;
     const member = this.getAttribute("member");
-    const signOut = this.getAttribute("sign-out");
     this.root.render(
       <AppNavBar
         title={wordmark(this.getAttribute("app-name") || document.title)}
         icon={this.getAttribute("icon") ?? undefined}
         homeHref="/"
         items={this.pages()}
-        actions={
-          signOut ? (
-            <a className="g3-nav-text-link" href={signOut}>
-              Sign out
-            </a>
-          ) : undefined
-        }
         account={!!member}
         outside={{
           home: team.home,

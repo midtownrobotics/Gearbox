@@ -204,7 +204,7 @@ function teamBar(team, session) {
   const data = team
     ? `<script type="application/json">${JSON.stringify(team).replace(/</g, "\\u003c")}</script>`
     : "";
-  const member = session ? ` member="${html(session.claims.name ?? "")}" sign-out="/logout"` : "";
+  const member = session ? ` member="${html(session.claims.name ?? "")}"` : "";
   // The app's own pages, across the bar like a built-in app's (the bar marks the one you're on).
   const pages = '<a href="/">Overview</a><a href="/api">API</a>';
   return `<gearbox-bar app-name="Test app"${member}>${pages}${data}</gearbox-bar>`;
