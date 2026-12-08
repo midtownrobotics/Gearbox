@@ -51,6 +51,8 @@ export type ExternalApp = {
   clientId: string | null;
   /** Where members open it. */
   url: string;
+  /** Switched off by a Gearbox operator (C.9): when, and why. Only an operator switches it on. */
+  switchedOff: { at: number; reason: string } | null;
   createdBy: string | null;
   createdAt: number;
   updatedAt: number;
@@ -59,6 +61,8 @@ export type ExternalApp = {
 /** What the gateway needs to forward to one (C.3), its secret included. */
 export type ExternalAppRoute = Pick<ExternalApp, "slug" | "name" | "serverUrl" | "openTo"> & {
   gatewaySecret: string;
+  /** Switched off by an operator: the gateway says so, and Edge leaves its services out. */
+  switchedOff: boolean;
 };
 
 export type NewExternalApp = {
@@ -115,11 +119,13 @@ export const externalAppUrl = (env: Env, teamId: string, slug: string) =>
   `${externalAppOriginVia(env.LOCAL_GATEWAY_URL || undefined, teamId, slug)}/`;
 
 function shown(env: Env, row: Row): ExternalApp {
-  const { teamId, gatewaySecret: _secret, scopes, ...rest } = row;
+  const { teamId, gatewaySecret: _secret, scopes, switchedOffAt, switchedOffReason, ...rest } = row;
   return {
     ...rest,
     scopes: scopesOf(JSON.parse(scopes)) ?? [],
     url: externalAppUrl(env, teamId, row.slug),
+    switchedOff:
+      switchedOffAt === null ? null : { at: switchedOffAt, reason: switchedOffReason ?? "" },
   };
 }
 
@@ -202,6 +208,8 @@ export async function addExternalApp(
     scopes: JSON.stringify(settings.scopes),
     gatewaySecret: await encryptSecret(gatewaySecret, env.SECRETS_KEY),
     clientId: null,
+    switchedOffAt: null,
+    switchedOffReason: null,
     createdBy: userId,
     createdAt: at,
     updatedAt: at,
@@ -282,6 +290,7 @@ export async function externalAppRoutes(env: Env, teamId: string): Promise<Exter
       serverUrl: row.serverUrl,
       openTo: row.openTo,
       gatewaySecret: await decryptSecret(row.gatewaySecret, env.SECRETS_KEY),
+      switchedOff: row.switchedOffAt !== null,
     })),
   );
 }
@@ -290,15 +299,54 @@ export async function externalAppRoutes(env: Env, teamId: string): Promise<Exter
 const canOpen = (openTo: OpenTo, role: { isAdmin: boolean; isMentor: boolean }) =>
   openTo === "everyone" || role.isAdmin || (openTo === "mentors" && role.isMentor);
 
-/** The team's external apps this member can open, for the team's home and the All Apps menu. */
+/**
+ * The team's external apps this member can open, for the team's home and the All Apps menu: none
+ * an operator switched off.
+ */
 export async function openableExternalApps(
   env: Env,
   teamId: string,
   role: { isAdmin: boolean; isMentor: boolean },
 ): Promise<{ slug: string; name: string; summary: string; url: string }[]> {
   return (await externalAppsOf(env, teamId))
-    .filter((app) => canOpen(app.openTo, role))
+    .filter((app) => !app.switchedOff && canOpen(app.openTo, role))
     .map(({ slug, name, summary, url }) => ({ slug, name, summary, url }));
+}
+
+/**
+ * A Gearbox operator switches one of the team's apps off (C.9), with their reason, or back on:
+ * its sign-in client first (so a failure changes nothing here), then the registry, which the
+ * gateway and Edge read. Null: no such app; an error: G3ID didn't answer.
+ */
+export async function switchExternalApp(
+  env: Env,
+  teamId: string,
+  slug: string,
+  off: boolean,
+  reason: string,
+): Promise<ExternalApp | { error: string } | null> {
+  const app = (await externalAppsOf(env, teamId)).find((a) => a.slug === slug);
+  if (!app) return null;
+  if (app.clientId) {
+    const res = await g3id(
+      env,
+      `/teams/${encodeURIComponent(teamId)}/oidc-clients/${encodeURIComponent(app.clientId)}/switch`,
+      { method: "POST", body: { off } },
+    ).catch(() => null);
+    if (!res?.ok && res?.status !== 404) {
+      return { error: "Couldn't switch its sign-in. Try again." };
+    }
+  }
+  const [row] = await db(env)
+    .update(externalApps)
+    .set(
+      off
+        ? { switchedOffAt: now(), switchedOffReason: reason, updatedAt: now() }
+        : { switchedOffAt: null, switchedOffReason: null, updatedAt: now() },
+    )
+    .where(inTeam(externalApps, teamId, eq(externalApps.slug, slug)))
+    .returning();
+  return shown(env, row);
 }
 
 // ---- The app's sign-in client in G3ID (C.4) ----

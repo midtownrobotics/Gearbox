@@ -11,6 +11,7 @@ import {
   removeExternalApp,
   rotateGatewaySecret,
   slugProblem,
+  switchExternalApp,
 } from "../src/external-apps";
 import type { AppEnv } from "../src/types";
 
@@ -151,6 +152,7 @@ describe("registering an external app", () => {
         serverUrl: "https://stats.example.org",
         openTo: "everyone",
         gatewaySecret: added.gatewaySecret,
+        switchedOff: false,
       },
     ]);
   });
@@ -354,5 +356,23 @@ describe("the team's admins manage external apps on Portal", () => {
     expect(await listed(mentor)).toEqual(["all", "coach"]);
     expect(await listed(student)).toEqual(["all"]);
     expect(await listed(kiosk)).toEqual([]);
+  });
+
+  it("leaves out an app Gearbox switched off, and shows the team's admins why", async () => {
+    const team = await newTeam();
+    const { admin } = teamUsers(team);
+    await call(admin, "/team/external-apps", { method: "POST", body: stats });
+    await switchExternalApp(testEnv, team, "stats", true, "Reported");
+    const apps = (await (await call(admin, "/team/apps")).json()) as { external: unknown[] };
+    expect(apps.external).toEqual([]);
+    const list = (await (await call(admin, "/team/external-apps")).json()) as {
+      apps: { switchedOff: { reason: string } | null }[];
+    };
+    expect(list.apps[0].switchedOff).toMatchObject({ reason: "Reported" });
+    // The team's admins can still change it, but never switch it back on.
+    const put = await call(admin, "/team/external-apps/stats", { method: "PUT", body: stats });
+    expect(
+      ((await put.json()) as { app: { switchedOff: unknown } }).app.switchedOff,
+    ).not.toBeNull();
   });
 });

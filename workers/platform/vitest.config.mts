@@ -111,10 +111,16 @@ const g3id = async (request: Request) => {
       oidcClients.set(clientId, body);
       return Response.json(isNew ? { clientId, clientSecret: `secret-${clientId}` } : { clientId });
     }
-    const client = rest?.match(/^\/oidc-clients\/([^/]+)(\/secret)?$/);
+    const client = rest?.match(/^\/oidc-clients\/([^/]+)(\/secret|\/switch)?$/);
     if (client) {
       if (!oidcClients.has(client[1]) || oidcClients.get(client[1]) === "deleted") {
         return Response.json({ error: "No such app." }, { status: 404 });
+      }
+      // Switched off by an operator, or back on: read back as `switchedOff`.
+      if (client[2] === "/switch") {
+        const { off } = (await request.json()) as { off: boolean };
+        oidcClients.set(client[1], { ...(oidcClients.get(client[1]) as object), switchedOff: off });
+        return Response.json({ ok: true });
       }
       if (client[2]) return Response.json({ clientSecret: `new-secret-${client[1]}` });
       oidcClients.set(client[1], "deleted");

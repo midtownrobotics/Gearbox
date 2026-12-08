@@ -113,6 +113,15 @@ describe("reading an app's list", () => {
     const only = await jsonAs<Listing>(team.admin, "/services?app=external:stats");
     expect(only.services.map((s) => s.id)).toEqual([ID]);
   });
+
+  it("leaves out an app Gearbox switched off", async () => {
+    const { team } = await teamWithBox();
+    await list(team.teamId, [await scale()]);
+    await fetch(`https://stats.example.org/__off/${team.teamId}`, { method: "POST" });
+    const { services } = await jsonAs<Listing>(team.admin, "/services");
+    expect(services.some((s) => s.id === ID)).toBe(false);
+    expect(services.some((s) => s.id === "shop:print")).toBe(true);
+  });
 });
 
 describe("approving and choosing boxes", () => {

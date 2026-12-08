@@ -149,8 +149,22 @@ export type TeamDetail = {
   };
   /** Null when ID couldn't say. */
   members: MemberCounts | null;
+  externalApps: ConsoleExternalApp[];
   reports: Report[];
   actions: Action[];
+};
+
+/** One of a team's external apps, as the console shows it (never a secret). */
+export type ConsoleExternalApp = {
+  slug: string;
+  name: string;
+  summary: string;
+  url: string;
+  serverUrl: string;
+  openTo: "everyone" | "mentors" | "admins";
+  createdAt: number;
+  /** Switched off by an operator: when, and why. */
+  switchedOff: { at: number; reason: string } | null;
 };
 
 export type Operator = {

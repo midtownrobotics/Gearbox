@@ -744,6 +744,18 @@ describe("a team's own apps (docs/roadmap/connections.md)", () => {
     expect(await loop.json()).toEqual({ error: "loop isn't set up right." });
   });
 
+  it("says Gearbox switched an app off, and sends it nothing", async () => {
+    const page = await visit(`${team(`off-external-${ours}`)}/`, { headers: { Cookie: seen } });
+    expect(page.status).toBe(403);
+    expect(await page.text()).toContain("Gearbox switched Bad App off.");
+    const call = await gateway(`${team(`off-external-${ours}`)}/api/x`);
+    expect(call.status).toBe(403);
+    expect(await call.json()).toEqual({ error: "Gearbox switched Bad App off." });
+    expect(
+      (await gateway(`${team(`off-external-${ours}`)}/.well-known/gearbox/continue?to=/`)).status,
+    ).toBe(403);
+  });
+
   it("cuts off an answer bigger than 25 MB", async () => {
     const res = await gateway(`${team(`big-external-${ours}`)}/api/file`);
     await expect(res.arrayBuffer()).rejects.toThrow();

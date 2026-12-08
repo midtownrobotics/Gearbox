@@ -9,7 +9,8 @@ import { externalServerUrl, teamLabel, teamOriginVia } from "@g3/site-config";
 // - a cookie it sets for the whole domain is dropped, and so is Clear-Site-Data, which could
 //   clear the cookies of every Gearbox address;
 // - a member opening its pages is told first that the team runs it, not Gearbox;
-// - each app has its own request limit, a time limit and a size limit on each response.
+// - each app has its own request limit, a time limit and a size limit on each response;
+// - one a Gearbox operator switched off (C.9) gets a page saying so, and no request reaches it.
 // Paths under /.well-known/gearbox/ are the gateway's, never the app's.
 
 export type ExternalEnv = {
@@ -26,6 +27,8 @@ export type ExternalApp = {
   serverUrl: string;
   openTo: string;
   gatewaySecret: string;
+  /** Switched off by a Gearbox operator (C.9): its address says so, and nothing reaches it. */
+  switchedOff?: boolean;
 };
 
 /** Headers the gateway sets for the app's server. */
@@ -121,6 +124,23 @@ function failure(request: Request, status: number, message: string, home: string
   );
 }
 
+/** A Gearbox operator switched the app off: a page for its pages, JSON for its scripts. */
+function switchedOff(request: Request, app: ExternalApp, team: string, home: string): Response {
+  const message = `Gearbox switched ${app.name} off.`;
+  if (!isPageVisit(request)) {
+    return Response.json(
+      { error: message },
+      { status: 403, headers: { "Cache-Control": "no-store" } },
+    );
+  }
+  const label = escapeHtml(teamLabel(team));
+  return page(
+    403,
+    "This app is switched off",
+    `<h1>${escapeHtml(message)}</h1><p>${escapeHtml(app.name)} is an app ${label} runs itself. Gearbox switched it off after a report, and the team's admins have been told why.</p><p><a href="${escapeHtml(home)}/">Back to ${label}'s home</a></p>`,
+  );
+}
+
 /**
  * The first time a member opens one of the app's pages: who runs it, with Continue (which sets
  * the notice's cookie for NOTICE_DAYS) and the way back.
@@ -208,6 +228,7 @@ export async function serveExternal(
   local: boolean,
 ): Promise<Response> {
   const home = teamOriginVia(local ? url.origin : undefined, team);
+  if (app.switchedOff) return switchedOff(request, app, team, home);
   if (url.pathname.startsWith(RESERVED_PREFIX)) return reserved(request, url, local);
 
   if (!local) {

@@ -26,6 +26,7 @@ import {
   rotateClientSecret,
   saveClient,
   signedIn,
+  switchClient,
   tokenHolder,
 } from "../lib/oidc";
 import { teamFrontend } from "../lib/team";
@@ -316,6 +317,14 @@ export const oidcInternalRouter = new Hono<AppEnv>()
     const secret = await rotateClientSecret(c.env, c.req.param("id"), c.req.param("clientId"));
     if (!secret) return c.json({ error: "No such app." }, 404);
     return c.json({ clientSecret: secret });
+  })
+  // A Gearbox operator switches the app off (`{ off: true }`) or back on.
+  .post("/teams/:id/oidc-clients/:clientId/switch", async (c) => {
+    const body = (await c.req.json().catch(() => null)) as { off?: unknown } | null;
+    if (typeof body?.off !== "boolean") return c.json({ error: "Say off true or false." }, 400);
+    const done = await switchClient(c.env, c.req.param("id"), c.req.param("clientId"), body.off);
+    if (!done) return c.json({ error: "No such app." }, 404);
+    return c.json({ ok: true });
   })
   .delete("/teams/:id/oidc-clients/:clientId", async (c) => {
     const deleted = await deleteClient(c.env, c.req.param("id"), c.req.param("clientId"));

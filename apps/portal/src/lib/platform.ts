@@ -45,6 +45,8 @@ export type ExternalApp = {
   clientId: string | null;
   /** Where members open it. */
   url: string;
+  /** Switched off by a Gearbox operator: when, and why. */
+  switchedOff: { at: number; reason: string } | null;
 };
 
 /** The team's external apps, the sign-in address their servers use and how many it may have. */
@@ -70,11 +72,15 @@ export type OperatorAccess = {
     | "suspend_team"
     | "reactivate_team"
     | "renumber_team"
-    | "change_program";
+    | "change_program"
+    | "switch_off_external_app"
+    | "switch_on_external_app";
   reason: string | null;
   /** A handover's members. */
   from: string | null;
   to: string | null;
+  /** A switched external app's name. */
+  app: string | null;
   createdAt: number;
 };
 

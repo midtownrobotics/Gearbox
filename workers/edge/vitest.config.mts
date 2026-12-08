@@ -16,6 +16,9 @@ async function networkStub(request: Request) {
   );
 }
 
+/** Teams whose app an operator switched off: set by the tests with POST /__off/<team>. */
+const switchedOff = new Set<string>();
+
 /**
  * A stand-in for the platform's registry: every team has one external app, "stats", whose server is
  * stats.example.org, with the gateway secret `gw-<team>`.
@@ -33,6 +36,7 @@ function platformStub(request: Request) {
         name: "Robot Stats",
         serverUrl: "https://stats.example.org",
         gatewaySecret: `gw-${team}`,
+        switchedOff: switchedOff.has(team),
       },
     ],
   });
@@ -46,6 +50,10 @@ const BUNDLE = "console.log('scale');\n";
 async function statsServer(request: Request) {
   const url = new URL(request.url);
   if (url.hostname !== "stats.example.org") return new Response("Not stubbed", { status: 502 });
+  if (url.pathname.startsWith("/__off/")) {
+    switchedOff.add(decodeURIComponent(url.pathname.slice(7)));
+    return Response.json({ ok: true });
+  }
   if (url.pathname.startsWith("/__list/")) {
     lists.set(decodeURIComponent(url.pathname.slice(8)), await request.json());
     return Response.json({ ok: true });

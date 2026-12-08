@@ -308,6 +308,8 @@ export const oidcClients = sqliteTable(
     /** The channel its `chat:post` posts in (migration 0028). */
     chatChannel: text("chat_channel"),
     secretHash: text("secret_hash").notNull(),
+    /** Switched off by a Gearbox operator (migration 0029): signs nobody in. */
+    switchedOffAt: integer("switched_off_at"),
     createdAt: integer("created_at").notNull(),
     updatedAt: integer("updated_at").notNull(),
   },

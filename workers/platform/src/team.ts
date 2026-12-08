@@ -67,6 +67,8 @@ const TEAM_VISIBLE_OPERATOR_ACTIONS = {
     "reactivate_team",
     "renumber_team",
     "change_program",
+    "switch_off_external_app",
+    "switch_on_external_app",
   ],
   members: ["view_team"],
 } as const;
@@ -510,7 +512,9 @@ export const teamRouter = new Hono<AppEnv>()
       .limit(200)
       .all();
     // A handover names the members it was between (the team's own people, not the operator).
-    const handovers = rows.map((r) => JSON.parse(r.details) as { from?: string; to?: string });
+    const handovers = rows.map(
+      (r) => JSON.parse(r.details) as { from?: string; to?: string; name?: string },
+    );
     const names = await accounts(
       c.env,
       handovers.flatMap((d) => [d.from ?? null, d.to ?? null]),
@@ -523,6 +527,8 @@ export const teamRouter = new Hono<AppEnv>()
         reason: r.reason,
         from: nameOf(handovers[i].from),
         to: nameOf(handovers[i].to),
+        // A switched-off external app's name.
+        app: handovers[i].name ?? null,
         createdAt: r.createdAt,
       })),
     );

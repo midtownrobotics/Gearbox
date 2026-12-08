@@ -3,7 +3,7 @@ import { exports } from "cloudflare:workers";
 import { describe, expect, it } from "vitest";
 import { siteTeamId } from "../src/lib/team";
 import { createTeam, createUser, g3id, sessionCookie, testEnv } from "./helpers";
-import { newClient, signIn, token } from "./oidc-helpers";
+import { approve, authRequest, newClient, signIn, token } from "./oidc-helpers";
 
 // The platform API for a team's external apps (src/routes/connect.ts; docs/roadmap/connections.md
 // C.6): member tokens from sign-in, app tokens from client credentials, refresh tokens, and each
@@ -290,6 +290,42 @@ describe("the platform API", () => {
       ).status,
     ).toBe(200);
     expect((await connect("/me", app)).status).toBe(401);
+  });
+
+  it("stops every token and sign-in while Gearbox has the app switched off", async () => {
+    const client = await newClient({ scopes: ["members:read"] });
+    const member = await createUser();
+    const { access_token, refresh_token } = await memberTokens(client, member);
+    const app = (await appToken(client)).access_token;
+    const sw = (off: unknown) =>
+      g3id(`/internal/teams/${client.teamId}/oidc-clients/${client.clientId}/switch`, {
+        method: "POST",
+        body: { off },
+      });
+    expect((await sw("yes")).status).toBe(400);
+    expect((await sw(true)).status).toBe(200);
+    expect((await connect("/me", access_token)).status).toBe(401);
+    expect((await connect("/me", app)).status).toBe(401);
+    expect(
+      (await token({ grant_type: "refresh_token", refresh_token }, basic(client))).status,
+    ).toBe(401);
+    expect((await token({ grant_type: "client_credentials" }, basic(client))).status).toBe(401);
+    const asked = await authRequest(client, { scope: "openid" });
+    expect((await approve(asked.query, await sessionCookie(member))).status).not.toBe(200);
+
+    // Back on: new sign-ins work (without asking again), the old tokens stay gone.
+    expect((await sw(false)).status).toBe(200);
+    expect((await connect("/me", access_token)).status).toBe(401);
+    expect((await signIn(client, member, "openid")).status).toBe(200);
+    // Removing it still works while it's off.
+    await sw(true);
+    expect(
+      (
+        await g3id(`/internal/teams/${client.teamId}/oidc-clients/${client.clientId}`, {
+          method: "DELETE",
+        })
+      ).status,
+    ).toBe(200);
   });
 });
 

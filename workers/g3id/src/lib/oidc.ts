@@ -135,11 +135,15 @@ export const gearboxScopesOf = (client: OidcClient): ExternalAppScope[] => {
   return (Object.keys(EXTERNAL_APP_SCOPES) as ExternalAppScope[]).filter((s) => chosen.includes(s));
 };
 
+/** A client that works: none for one a Gearbox operator switched off. */
 export async function clientById(env: Env, id: string): Promise<OidcClient | null> {
   if (!id) return null;
-  return (
-    (await createDb(env.DB).select().from(oidcClients).where(eq(oidcClients.id, id)).get()) ?? null
-  );
+  const client = await createDb(env.DB)
+    .select()
+    .from(oidcClients)
+    .where(eq(oidcClients.id, id))
+    .get();
+  return client && client.switchedOffAt === null ? client : null;
 }
 
 export type ClientSettings = {
@@ -225,14 +229,51 @@ export async function rotateClientSecret(
 /** Deletes the team's client, and with it every grant, code and token it had. */
 export async function deleteClient(env: Env, teamId: string, clientId: string): Promise<boolean> {
   const db = createDb(env.DB);
-  const client = await clientById(env, clientId);
-  if (!client || client.teamId !== teamId) return false;
+  const client = await db
+    .select({ id: oidcClients.id })
+    .from(oidcClients)
+    .where(and(eq(oidcClients.id, clientId), eq(oidcClients.teamId, teamId)))
+    .get();
+  if (!client) return false;
   await db.batch([
     db.delete(oidcTokens).where(eq(oidcTokens.clientId, clientId)),
     db.delete(oidcRefreshTokens).where(eq(oidcRefreshTokens.clientId, clientId)),
     db.delete(oidcCodes).where(eq(oidcCodes.clientId, clientId)),
     db.delete(oidcGrants).where(eq(oidcGrants.clientId, clientId)),
     db.delete(oidcClients).where(eq(oidcClients.id, clientId)),
+  ]);
+  return true;
+}
+
+/**
+ * Switches the team's client off (a Gearbox operator's C.9): it signs nobody in, and its tokens
+ * and codes are deleted; members' grants are kept for when it's back on. Or back on. False: no
+ * such client.
+ */
+export async function switchClient(
+  env: Env,
+  teamId: string,
+  clientId: string,
+  off: boolean,
+): Promise<boolean> {
+  const db = createDb(env.DB);
+  const where = and(eq(oidcClients.id, clientId), eq(oidcClients.teamId, teamId));
+  const exists = await db.select({ id: oidcClients.id }).from(oidcClients).where(where).get();
+  if (!exists) return false;
+  const at = now();
+  const set = db
+    .update(oidcClients)
+    .set({ switchedOffAt: off ? at : null, updatedAt: at })
+    .where(where);
+  if (!off) {
+    await set;
+    return true;
+  }
+  await db.batch([
+    set,
+    db.delete(oidcTokens).where(eq(oidcTokens.clientId, clientId)),
+    db.delete(oidcRefreshTokens).where(eq(oidcRefreshTokens.clientId, clientId)),
+    db.delete(oidcCodes).where(eq(oidcCodes.clientId, clientId)),
   ]);
   return true;
 }

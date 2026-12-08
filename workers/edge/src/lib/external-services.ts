@@ -55,7 +55,14 @@ export type ExternalServiceDef = {
 };
 
 /** An external app, as the platform's registry gives it to workers. */
-export type ExternalApp = { slug: string; name: string; serverUrl: string; gatewaySecret: string };
+export type ExternalApp = {
+  slug: string;
+  name: string;
+  serverUrl: string;
+  gatewaySecret: string;
+  /** Switched off by a Gearbox operator (C.9): its services are left out everywhere. */
+  switchedOff?: boolean;
+};
 
 /** Where an app's list is on its server. */
 export const LIST_PATH = "/.well-known/gearbox/services.json";
@@ -205,7 +212,11 @@ export function parseServiceList(
   return { services };
 }
 
-/** The team's external apps, from the platform's registry (empty when it can't say). */
+/**
+ * The team's external apps that run, from the platform's registry (empty when it can't say): one
+ * a Gearbox operator switched off is left out, so its services drop off the team's boxes, and its
+ * approvals are kept for when it's back on.
+ */
 export async function externalApps(env: Env, teamId: string): Promise<ExternalApp[]> {
   if (!env.PLATFORM) return [];
   const res = await env.PLATFORM.fetch(
@@ -213,7 +224,7 @@ export async function externalApps(env: Env, teamId: string): Promise<ExternalAp
   ).catch(() => null);
   if (!res?.ok) return [];
   const { apps } = (await res.json()) as { apps: ExternalApp[] };
-  return apps;
+  return apps.filter((app) => !app.switchedOff);
 }
 
 /** The request Gearbox makes to an app's server, with its gateway secret. */

@@ -144,6 +144,9 @@ export function ExternalApps() {
             Apps your team runs on its own server. Members open them from the home page and sign in
             with their Gearbox account.
           </p>
+          <p className="mt-2 text-sm font-medium text-amber-800">
+            Early beta: every feature here may change, and none of it is documented yet.
+          </p>
         </div>
         <Button
           size="sm"
@@ -169,6 +172,13 @@ export function ExternalApps() {
               <div className="min-w-0">
                 <h3 className="font-semibold text-secondary-900">{app.name}</h3>
                 {app.summary && <p className="text-sm text-secondary-600">{app.summary}</p>}
+                {app.switchedOff && (
+                  <p className="mt-1 text-sm text-red-700">
+                    Gearbox switched this app off: {app.switchedOff.reason}. Members can't open it
+                    or sign in to it, and its box services don't run. Only Gearbox can switch it
+                    back on.
+                  </p>
+                )}
                 <a
                   href={app.url}
                   className="block truncate text-sm text-primary-700 underline"

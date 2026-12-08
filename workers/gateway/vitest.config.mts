@@ -75,6 +75,8 @@ const externalApps: Record<string, object[]> = {
     external("down", "https://down.example.org"),
     external("loop", "https://1648.frcgearbox.com"),
     external("big", "https://big.example.org"),
+    // Switched off by a Gearbox operator.
+    { ...external("off", "https://stats.example.org", "Bad App"), switchedOff: true },
   ],
   ftc5555: [external("stats", "https://stats.example.org")],
 };

@@ -109,6 +109,9 @@ export const OPERATOR_ACTIONS = [
   "view_team_details",
   // Migration 0019: a team's program changed (FRC or FTC), moving it to its new id.
   "change_program",
+  // Migration 0022: a team's external app switched off by an operator, and back on.
+  "switch_off_external_app",
+  "switch_on_external_app",
 ] as const;
 
 /** The operator access log: every action, and each look at a team's members (migration 0003). */
@@ -298,6 +301,9 @@ export const externalApps = sqliteTable(
     gatewaySecret: text("gateway_secret").notNull(),
     /** Its sign-in client in G3ID (migration 0021): null only while it's being made. */
     clientId: text("client_id"),
+    /** Switched off by an operator (migration 0022): when, and the operator's reason. */
+    switchedOffAt: integer("switched_off_at"),
+    switchedOffReason: text("switched_off_reason"),
     createdBy: text("created_by"),
     createdAt: integer("created_at").notNull(),
     updatedAt: integer("updated_at").notNull(),
