@@ -234,7 +234,9 @@ export function serverRequest(
   path: string,
   init: RequestInit = {},
 ): Request {
-  const headers = new Headers(init.headers);
+  // Typed through Headers' own constructor: the edge agent's typecheck reads this file with Bun's
+  // types, whose HeadersInit isn't the Workers one.
+  const headers = new Headers(init.headers as ConstructorParameters<typeof Headers>[0]);
   headers.set("X-Gearbox-Gateway", app.gatewaySecret);
   headers.set("X-Gearbox-Team", teamId);
   return new Request(new URL(path, app.serverUrl).toString(), {
