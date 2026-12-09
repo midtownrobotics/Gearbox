@@ -423,7 +423,7 @@ export class SystemdSandbox implements ExternalRunner {
     for (const [name, value] of Object.entries(this.headers())) headers.set(name, value);
     const hasBody = !["GET", "HEAD"].includes(request.method);
     try {
-      return await fetch(
+      const res = await fetch(
         `${this.workerUrl}/agent/services/${encodeURIComponent(service)}/out${rest}${url.search}`,
         {
           method: request.method,
@@ -432,6 +432,7 @@ export class SystemdSandbox implements ExternalRunner {
           signal: AbortSignal.timeout(15_000),
         },
       );
+      return passedOn(res);
     } catch {
       return Response.json({ error: "Gearbox didn't answer." }, { status: 502 });
     }
@@ -457,6 +458,18 @@ export class SystemdSandbox implements ExternalRunner {
     for (const { server } of this.servers.values()) server.stop(true);
     this.servers.clear();
   }
+}
+
+/**
+ * An answer fetched for a service, to hand back to it. Fetch has already unzipped the body but
+ * keeps Content-Encoding (Cloudflare compresses JSON), so the service's own fetch would try to
+ * unzip it again and fail: the encoding and the old length go.
+ */
+export function passedOn(res: Response): Response {
+  const headers = new Headers(res.headers);
+  headers.delete("Content-Encoding");
+  headers.delete("Content-Length");
+  return new Response(res.body, { status: res.status, statusText: res.statusText, headers });
 }
 
 /** Whether the box has the sandbox: its template, the helper's path unit and the agent's runtime folder. */

@@ -24,6 +24,7 @@ import {
   dropIn,
   envFile,
   parseShow,
+  passedOn,
   readStatus,
 } from "./sandbox";
 import { applyOnce, installSandbox } from "./sandbox-apply";
@@ -394,5 +395,30 @@ describe("the supervisor and the sandbox", () => {
     expect(runner.applied.at(-1) ?? []).toEqual([]);
     expect(sv.get("print")).toBeNull();
     await sv.stop();
+  });
+});
+
+describe("a service's call out", () => {
+  it("hands the service an answer it can read when Gearbox compressed it", async () => {
+    // Gearbox (Cloudflare) answers gzip; the agent's fetch unzips it and hands it on.
+    const gearbox = Bun.serve({
+      port: 0,
+      fetch: () =>
+        new Response(Bun.gzipSync(JSON.stringify({ ok: true })), {
+          headers: { "Content-Type": "application/json", "Content-Encoding": "gzip" },
+        }),
+    });
+    const agent = Bun.serve({
+      port: 0,
+      fetch: async () => passedOn(await fetch(`http://127.0.0.1:${gearbox.port}/`)),
+    });
+    try {
+      const res = await fetch(`http://127.0.0.1:${agent.port}/`);
+      expect(res.headers.get("Content-Type")).toBe("application/json");
+      expect(await res.json()).toEqual({ ok: true });
+    } finally {
+      agent.stop(true);
+      gearbox.stop(true);
+    }
   });
 });
