@@ -63,9 +63,8 @@ import { type RateLimitEnv, checkRateLimit } from "./rate-limit";
 //   demo.<platform>/               → redirected to the public demo team's home (roadmap Phase 5)
 //   id.<platform>/                 → G3ID, for no team: where sign-in providers call back
 //                                    (`signInCallbackApiUrl`); the team is in the sign-in's state.
-//                                    Also the OpenID Connect issuer for external apps
-//                                    (/api/oidc: discovery, keys, token, userinfo), whose
-//                                    authorize sends the member on to their team's /id/authorize
+//                                    Also external apps' platform API (/api/connect), which
+//                                    their servers call with a token
 //   <app>.<domain>, api.<app>.<domain>, id.<domain>, admin.<domain>
 //                                  → 410 Gone, naming the new address: G3's old addresses, retired
 //   any other <x>.<platform>       → the platform's not-found page (JSON 404 for API calls)

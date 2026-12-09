@@ -317,10 +317,6 @@ Portal no longer has G3's logo built in. After the release, a G3ID admin sets G3
 
 The platform keeps each external app's gateway secret encrypted. Before the first team can add one (step C.5), set the platform's key: `pnpm --filter @g3/worker-platform exec wrangler secret put SECRETS_KEY --env production` (`openssl rand -base64 32`; keep it, since it decrypts the secrets), and a different one with `--env staging`. Until then nothing needs it.
 
-## External apps' sign-in keys (once, external apps step C.4)
-
-ID signs external apps' sign-ins with its own keys. Before the first team can add an app (step C.5), make one with `pnpm --filter @g3/worker-g3id oidc:key` and set the output as G3ID's `OIDC_SIGNING_KEYS` secret: `pnpm --filter @g3/worker-g3id exec wrangler secret put OIDC_SIGNING_KEYS --env production`, and a different key with `--env staging`. Until then ID answers apps' sign-in with "off" and nothing else needs it. To replace a key, put the new one first in the array and keep the old one after it for an hour (an ID token's life), then remove it.
-
 ## Problem reports on GitHub (once)
 
 Members' reports ("Report a problem" in every app's menu) become issues on midtownrobotics/Gearbox (`GITHUB_REPO` in the platform's `wrangler.toml`), made by the platform's worker (`workers/platform/src/reports.ts`). Until its token is set, reports are kept in the platform's database, and the hourly cron sends those under a week old once it is.

@@ -50,7 +50,7 @@ export type ExternalApp = {
 };
 
 /** The team's external apps, the sign-in address their servers use and how many it may have. */
-export type ExternalAppList = { apps: ExternalApp[]; issuer: string; max: number };
+export type ExternalAppList = { apps: ExternalApp[]; apiUrl: string; max: number };
 
 export type LogEntry = {
   id: string;

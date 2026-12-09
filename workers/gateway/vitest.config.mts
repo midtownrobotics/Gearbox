@@ -41,6 +41,29 @@ const g3id = (request: Request) => {
     const me = sessions[session];
     return me ? Response.json(me) : Response.json({ error: "Unauthorized." }, { status: 401 });
   }
+  // Members' sessions on a team's own apps (G3ID's routes/external-apps.ts): the code
+  // "good-<slug>" opens session "s-good", which is a member of any team's app; anything else isn't.
+  const appSession = url.pathname.match(
+    /^\/api\/internal\/teams\/([^/]+)\/app-sessions(\/check)?$/,
+  );
+  if (appSession && request.method === "POST") {
+    return (async () => {
+      const body = (await request.json()) as { slug: string; code?: string; session?: string };
+      if (!appSession[2]) {
+        return body.code === `good-${body.slug}`
+          ? Response.json({ session: "s-good", maxAge: 2592000 })
+          : Response.json({ error: "The code is wrong or has expired." }, { status: 400 });
+      }
+      if (body.session === "s-broken") return new Response("down", { status: 500 });
+      if (body.session !== "s-good")
+        return Response.json({ error: "No such session." }, { status: 401 });
+      return Response.json({
+        member: { id: "u-ours", name: "Zoë <Admin>", email: "zoe@example.org", roles: ["admin"] },
+        token: `t-${appSession[1]}-${body.slug}`,
+        expiresIn: 900,
+      });
+    })();
+  }
   // Team 4242 has its own brand color; the others answer without one.
   if (url.pathname === "/api/team/ui" && request.headers.get("X-Team-Id") === "frc4242") {
     return Response.json({ light: { accent: "#1f6feb" } });

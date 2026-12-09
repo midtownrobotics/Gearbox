@@ -19,7 +19,7 @@ const adminDms = new Map<string, { text: string }[]>();
 /** Chat posts and member DMs (notifications), by team and path: read back with a GET. */
 const slackSent = new Map<string, unknown[]>();
 /** External apps' sign-in clients by id ("deleted" once deleted). */
-const oidcClients = new Map<string, unknown>();
+const appClients = new Map<string, unknown>();
 const MEMBERS = [
   {
     id: "u-founder",
@@ -98,32 +98,32 @@ const g3id = async (request: Request) => {
   if (team) {
     const [, , rest] = team;
     if (rest === "/members") return Response.json(MEMBERS);
-    // External apps' sign-in clients (G3ID's src/routes/oidc.ts): one per app, "gbx-<team>-<slug>";
-    // GET /oidc-clients reads back what was saved and deleted. A client named "fail" can't be made.
-    if (rest === "/oidc-clients" && request.method === "GET") {
-      return Response.json([...oidcClients.entries()].filter(([id]) => id.includes(team[1])));
+    // External apps' sign-in clients (G3ID's src/routes/external-apps.ts): one per app, "gbx-<team>-<slug>";
+    // GET /app-clients reads back what was saved and deleted. A client named "fail" can't be made.
+    if (rest === "/app-clients" && request.method === "GET") {
+      return Response.json([...appClients.entries()].filter(([id]) => id.includes(team[1])));
     }
-    if (rest === "/oidc-clients" && request.method === "PUT") {
+    if (rest === "/app-clients" && request.method === "PUT") {
       const body = (await request.json()) as { slug: string; name: string };
       if (body.name === "fail") return Response.json({ error: "No." }, { status: 500 });
       const clientId = `gbx-${team[1]}-${body.slug}`;
-      const isNew = !oidcClients.has(clientId) || oidcClients.get(clientId) === "deleted";
-      oidcClients.set(clientId, body);
+      const isNew = !appClients.has(clientId) || appClients.get(clientId) === "deleted";
+      appClients.set(clientId, body);
       return Response.json(isNew ? { clientId, clientSecret: `secret-${clientId}` } : { clientId });
     }
-    const client = rest?.match(/^\/oidc-clients\/([^/]+)(\/secret|\/switch)?$/);
+    const client = rest?.match(/^\/app-clients\/([^/]+)(\/secret|\/switch)?$/);
     if (client) {
-      if (!oidcClients.has(client[1]) || oidcClients.get(client[1]) === "deleted") {
+      if (!appClients.has(client[1]) || appClients.get(client[1]) === "deleted") {
         return Response.json({ error: "No such app." }, { status: 404 });
       }
       // Switched off by an operator, or back on: read back as `switchedOff`.
       if (client[2] === "/switch") {
         const { off } = (await request.json()) as { off: boolean };
-        oidcClients.set(client[1], { ...(oidcClients.get(client[1]) as object), switchedOff: off });
+        appClients.set(client[1], { ...(appClients.get(client[1]) as object), switchedOff: off });
         return Response.json({ ok: true });
       }
       if (client[2]) return Response.json({ clientSecret: `new-secret-${client[1]}` });
-      oidcClients.set(client[1], "deleted");
+      appClients.set(client[1], "deleted");
       return Response.json({ ok: true });
     }
     // A team moved to another id (it changed program): recorded, read back with a GET.

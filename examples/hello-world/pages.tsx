@@ -3,7 +3,7 @@
 
 import type { ReactNode } from "react";
 
-/** A signed-in member, as the app keeps them. */
+/** The signed-in member, from the gateway's X-Gearbox-Member header (only what this page uses). */
 export type Member = { name: string };
 
 /** The member's team, from the platform API's GET /connect/team (only what this page uses). */

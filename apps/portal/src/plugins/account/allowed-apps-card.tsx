@@ -3,9 +3,9 @@ import { apiPath } from "@g3/site-config";
 import { Card, ConfirmButton, ErrorBanner } from "@g3/ui";
 import { useEffect, useState } from "react";
 
-// The team's external apps this member let sign them in (G3ID's GET /oidc/grants, through
-// /id/api; docs/roadmap/connections.md C.5), and taking that back (DELETE /oidc/grants/:clientId):
-// its tokens stop working and it asks again at the next sign-in.
+// The team's external apps this member allowed (G3ID's GET /external/grants, through /id/api;
+// docs/roadmap/connections.md), and taking that back (DELETE /external/grants/:clientId): they're
+// signed out of it, its tokens for them stop working, and it asks again the next time they open it.
 
 type Allowed = { clientId: string; name: string; url: string; items: string[]; grantedAt: number };
 
@@ -15,7 +15,7 @@ export function AllowedAppsCard() {
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
-    fetch(`${apiPath("id")}/oidc/grants`, { credentials: "include" })
+    fetch(`${apiPath("id")}/external/grants`, { credentials: "include" })
       .then((res) => (res.ok ? (res.json() as Promise<Allowed[]>) : []))
       .then(setApps)
       .catch(() => setApps([]));
@@ -24,10 +24,13 @@ export function AllowedAppsCard() {
   async function revoke(app: Allowed) {
     setBusy(true);
     setError("");
-    const res = await fetch(`${apiPath("id")}/oidc/grants/${encodeURIComponent(app.clientId)}`, {
-      method: "DELETE",
-      credentials: "include",
-    }).catch(() => null);
+    const res = await fetch(
+      `${apiPath("id")}/external/grants/${encodeURIComponent(app.clientId)}`,
+      {
+        method: "DELETE",
+        credentials: "include",
+      },
+    ).catch(() => null);
     setBusy(false);
     if (res?.ok || res?.status === 404) {
       setApps((list) => list?.filter((a) => a.clientId !== app.clientId) ?? null);
@@ -39,8 +42,8 @@ export function AllowedAppsCard() {
   return (
     <Card title="Apps you allowed">
       <p className="mb-3 text-sm text-secondary-600">
-        Your team's own apps that you let sign you in. Remove one and it asks again the next time
-        you sign in to it.
+        Your team's own apps that you allowed. Remove one to sign out of it; it asks again the next
+        time you open it.
       </p>
       {error && <ErrorBanner message={error} />}
       <ul className="divide-y divide-secondary-100">
@@ -62,7 +65,7 @@ export function AllowedAppsCard() {
             <ConfirmButton
               size="sm"
               label="Remove"
-              question={`Remove ${app.name}'s access? It asks again the next time you sign in to it.`}
+              question={`Remove ${app.name}'s access? It asks again the next time you open it.`}
               disabled={busy}
               onConfirm={() => revoke(app)}
             />

@@ -223,7 +223,7 @@ describe("the team's admins manage external apps on Portal", () => {
 
   const clients = async (team: string) =>
     (await (
-      await testEnv.G3ID.fetch(`http://g3id/api/internal/teams/${team}/oidc-clients`)
+      await testEnv.G3ID.fetch(`http://g3id/api/internal/teams/${team}/app-clients`)
     ).json()) as [string, unknown][];
 
   it("adds one with its sign-in client, showing both secrets once", async () => {
@@ -255,10 +255,10 @@ describe("the team's admins manage external apps on Portal", () => {
 
     const list = (await (await call(admin, "/team/external-apps")).json()) as {
       apps: { slug: string; clientId: string }[];
-      issuer: string;
+      apiUrl: string;
     };
     expect(list.apps).toMatchObject([{ slug: "stats", clientId: `gbx-${team}-stats` }]);
-    expect(list.issuer).toBe(`https://id.${site.platformDomain}/api/oidc`);
+    expect(list.apiUrl).toBe(`https://id.${site.platformDomain}/api/connect`);
     expect(JSON.stringify(list)).not.toContain(added.gatewaySecret);
 
     const log = (await (await call(admin, "/team/log")).json()) as { details: unknown }[];

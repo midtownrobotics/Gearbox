@@ -290,11 +290,11 @@ export const emailSends = sqliteTable(
 );
 
 /**
- * A team's external app as an OpenID Connect client (migration 0027, lib/oidc.ts;
- * docs/roadmap/connections.md C.4). Its redirect addresses are any on the app's own address.
+ * A team's external app (docs/roadmap/connections.md; migration 0030): made by the platform when
+ * the team registers it. Its secret is for the app's own token (client credentials).
  */
-export const oidcClients = sqliteTable(
-  "oidc_clients",
+export const appClients = sqliteTable(
+  "app_clients",
   {
     id: text("id").primaryKey(),
     teamId: text("team_id")
@@ -305,10 +305,10 @@ export const oidcClients = sqliteTable(
     openTo: text("open_to", { enum: ["everyone", "mentors", "admins"] }).notNull(),
     /** JSON: the Gearbox scopes the team's admin chose. */
     scopes: text("scopes").notNull().default("[]"),
-    /** The channel its `chat:post` posts in (migration 0028). */
+    /** The channel its `chat:post` posts in. */
     chatChannel: text("chat_channel"),
     secretHash: text("secret_hash").notNull(),
-    /** Switched off by a Gearbox operator (migration 0029): signs nobody in. */
+    /** Switched off by a Gearbox operator (C.9): signs nobody in. */
     switchedOffAt: integer("switched_off_at"),
     createdAt: integer("created_at").notNull(),
     updatedAt: integer("updated_at").notNull(),
@@ -316,54 +316,73 @@ export const oidcClients = sqliteTable(
   (t) => [unique().on(t.teamId, t.slug)],
 );
 
-/** What a member agreed an external app may have (migration 0027). */
-export const oidcGrants = sqliteTable(
-  "oidc_grants",
+/** What a member agreed an external app may have: its Gearbox scopes, space-separated. */
+export const appGrants = sqliteTable(
+  "app_grants",
   {
     clientId: text("client_id")
       .notNull()
-      .references(() => oidcClients.id, { onDelete: "cascade" }),
+      .references(() => appClients.id, { onDelete: "cascade" }),
     userId: text("user_id")
       .notNull()
       .references(() => coreUsers.id, { onDelete: "cascade" }),
     scope: text("scope").notNull(),
     grantedAt: integer("granted_at").notNull(),
   },
-  (t) => [primaryKey({ columns: [t.clientId, t.userId] }), index("oidc_grants_user").on(t.userId)],
+  (t) => [primaryKey({ columns: [t.clientId, t.userId] }), index("app_grants_user").on(t.userId)],
 );
 
-/** Authorization codes, by their SHA-256: one use, one minute (migration 0027). */
-export const oidcCodes = sqliteTable(
-  "oidc_codes",
+/** The code back to the app's address after the member agrees, by its SHA-256: one use, a minute. */
+export const appSignInCodes = sqliteTable(
+  "app_sign_in_codes",
   {
     codeHash: text("code_hash").primaryKey(),
     clientId: text("client_id")
       .notNull()
-      .references(() => oidcClients.id, { onDelete: "cascade" }),
+      .references(() => appClients.id, { onDelete: "cascade" }),
     userId: text("user_id")
       .notNull()
       .references(() => coreUsers.id, { onDelete: "cascade" }),
-    redirectUri: text("redirect_uri").notNull(),
-    codeChallenge: text("code_challenge").notNull(),
-    nonce: text("nonce"),
-    scope: text("scope").notNull(),
-    authTime: integer("auth_time").notNull(),
     expiresAt: integer("expires_at").notNull(),
   },
-  (t) => [index("oidc_codes_expires").on(t.expiresAt)],
+  (t) => [index("app_sign_in_codes_expires").on(t.expiresAt)],
+);
+
+/** A member's session on one external app's address (the gateway's cookie), by its SHA-256. */
+export const appSessions = sqliteTable(
+  "app_sessions",
+  {
+    sessionHash: text("session_hash").primaryKey(),
+    clientId: text("client_id")
+      .notNull()
+      .references(() => appClients.id, { onDelete: "cascade" }),
+    userId: text("user_id")
+      .notNull()
+      .references(() => coreUsers.id, { onDelete: "cascade" }),
+    teamId: text("team_id")
+      .notNull()
+      .references(() => teams.id),
+    createdAt: integer("created_at").notNull(),
+    expiresAt: integer("expires_at").notNull(),
+  },
+  (t) => [
+    index("app_sessions_expires").on(t.expiresAt),
+    index("app_sessions_user").on(t.userId),
+    index("app_sessions_client").on(t.clientId),
+  ],
 );
 
 /**
- * Access tokens, by their SHA-256: an hour each (migrations 0027, 0028). A member's, or with no
- * `userId` the app's own (client credentials).
+ * Platform API tokens, by their SHA-256: a member's (the gateway hands one to the app with each
+ * request) or, with no `userId`, the app's own (client credentials).
  */
-export const oidcTokens = sqliteTable(
-  "oidc_tokens",
+export const appTokens = sqliteTable(
+  "app_tokens",
   {
     tokenHash: text("token_hash").primaryKey(),
     clientId: text("client_id")
       .notNull()
-      .references(() => oidcClients.id, { onDelete: "cascade" }),
+      .references(() => appClients.id, { onDelete: "cascade" }),
     userId: text("user_id").references(() => coreUsers.id, { onDelete: "cascade" }),
     teamId: text("team_id")
       .notNull()
@@ -373,32 +392,8 @@ export const oidcTokens = sqliteTable(
     createdAt: integer("created_at").notNull(),
   },
   (t) => [
-    index("oidc_tokens_expires").on(t.expiresAt),
-    index("oidc_tokens_user").on(t.userId),
-    index("oidc_tokens_client").on(t.clientId),
-  ],
-);
-
-/** Refresh tokens for member tokens, by their SHA-256: 30 days, one use each (migration 0028). */
-export const oidcRefreshTokens = sqliteTable(
-  "oidc_refresh_tokens",
-  {
-    tokenHash: text("token_hash").primaryKey(),
-    clientId: text("client_id")
-      .notNull()
-      .references(() => oidcClients.id, { onDelete: "cascade" }),
-    userId: text("user_id")
-      .notNull()
-      .references(() => coreUsers.id, { onDelete: "cascade" }),
-    teamId: text("team_id")
-      .notNull()
-      .references(() => teams.id),
-    scope: text("scope").notNull(),
-    expiresAt: integer("expires_at").notNull(),
-    createdAt: integer("created_at").notNull(),
-  },
-  (t) => [
-    index("oidc_refresh_tokens_expires").on(t.expiresAt),
-    index("oidc_refresh_tokens_user").on(t.userId),
+    index("app_tokens_expires").on(t.expiresAt),
+    index("app_tokens_user").on(t.userId),
+    index("app_tokens_client").on(t.clientId),
   ],
 );

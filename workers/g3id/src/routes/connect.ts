@@ -16,15 +16,15 @@ import { createMiddleware } from "hono/factory";
 import { createDb } from "../db";
 import { coreUsers } from "../db/schema";
 import { chatForTeam, postError, postToChannel } from "../lib/chat";
+import { type AppClient, type Member, tokenHolder } from "../lib/external-apps";
 import { dmMembers } from "../lib/member-dm";
-import { type Member, type OidcClient, tokenHolder } from "../lib/oidc";
 import { loadTeamUi } from "../lib/team-ui";
 import type { AppEnv } from "../types";
 
 // The platform API for a team's external apps (docs/roadmap/connections.md, C.6), at
-// https://id.<platform>/api/connect, called by the app's server with an access token from ID's
-// OpenID Connect (lib/oidc.ts): a member's (from their sign-in: it acts as them) or the app's own
-// (client credentials: it acts as the app). The token names the team; each route needs one of the
+// https://id.<platform>/api/connect, called by the app's server with a token (lib/external-apps.ts):
+// a member's (the gateway hands one to the app with each of their requests: it acts as them) or
+// the app's own (client credentials, POST /connect/token: it acts as the app). The token names the team; each route needs one of the
 // scopes the team's admin gave the app.
 //   GET  /connect/me                   who the token is: the app, its team, the member, its scopes
 //   GET  /connect/team                 the team's names, colors and links, and the apps the
@@ -43,7 +43,7 @@ import type { AppEnv } from "../types";
 // here (an admin does it on Portal). Every call counts
 // against the app's limit, and messages against a smaller one; messages carry the app's name.
 
-type Holder = { client: OidcClient; teamId: string; member: Member | null; scope: string };
+type Holder = { client: AppClient; teamId: string; member: Member | null; scope: string };
 type ConnectEnv = { Bindings: AppEnv["Bindings"]; Variables: { holder: Holder } };
 
 /** Most a DM or post may say, before the app's name goes in front. */

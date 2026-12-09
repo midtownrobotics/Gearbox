@@ -159,7 +159,7 @@ export function ExternalApps() {
       {error && <ErrorBanner message={error} />}
       {message && <SuccessBanner message={message} />}
       {shown && list && (
-        <Secrets shown={shown} issuer={list.issuer} onDone={() => setShown(null)} />
+        <Secrets shown={shown} apiUrl={list.apiUrl} onDone={() => setShown(null)} />
       )}
       {list === null && !error && <Loading />}
       {list?.apps.length === 0 && (
@@ -269,10 +269,10 @@ export function ExternalApps() {
   );
 }
 
-/** The secrets, shown once with what the app's server needs to sign members in. */
-function Secrets({ shown, issuer, onDone }: { shown: Shown; issuer: string; onDone: () => void }) {
+/** The secrets, shown once with the platform API's address, which the app's server needs. */
+function Secrets({ shown, apiUrl, onDone }: { shown: Shown; apiUrl: string; onDone: () => void }) {
   const rows: [string, string | undefined][] = [
-    ["Sign-in address (issuer)", issuer],
+    ["Platform API", apiUrl],
     ["Client ID", shown.clientId],
     ["Client secret", shown.clientSecret],
     ["Gateway secret", shown.gatewaySecret],

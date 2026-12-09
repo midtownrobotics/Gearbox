@@ -50,12 +50,6 @@ export type AppEnv = {
      */
     PLATFORM?: Fetcher;
     /**
-     * OpenID Connect signing keys for external apps (lib/oidc.ts): a JSON array of RSA private
-     * keys as JWKs, each with a `kid` (`pnpm --filter @g3/worker-g3id oidc:key` makes one). The
-     * first signs; all are published. Without it, apps can't sign members in.
-     */
-    OIDC_SIGNING_KEYS?: string;
-    /**
      * Edge, for external apps' calls to the team's box services (routes/connect.ts:
      * `edge:shop:print`, `edge:orders:lookup`). Without it, those answer that no box is connected.
      */

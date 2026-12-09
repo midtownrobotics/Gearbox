@@ -2,7 +2,7 @@
   "name": "hello-world-gearbox",
   "version": "1.0.0",
   "private": true,
-  "description": "The smallest external app for Gearbox: the team bar and automatic sign-in",
+  "description": "The smallest external app for Gearbox: the team bar and the signed-in member",
   "license": "AGPL-3.0-only",
   "type": "module",
   "engines": {
@@ -13,7 +13,6 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "openid-client": "^6.9.1",
     "react": "^19.1.0",
     "react-dom": "^19.1.0",
     "tsx": "^4.20.0"

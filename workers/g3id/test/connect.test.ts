@@ -2,12 +2,12 @@
 import { exports } from "cloudflare:workers";
 import { describe, expect, it } from "vitest";
 import { siteTeamId } from "../src/lib/team";
+import { answer, checkSession, newClient, signIn, token } from "./app-helpers";
 import { createTeam, createUser, g3id, sessionCookie, testEnv } from "./helpers";
-import { approve, authRequest, newClient, signIn, token } from "./oidc-helpers";
 
 // The platform API for a team's external apps (src/routes/connect.ts; docs/roadmap/connections.md
-// C.6): member tokens from sign-in, app tokens from client credentials, refresh tokens, and each
-// route's scope.
+// C.6): member tokens from the gateway's session check, app tokens from client credentials, and
+// each route's scope.
 
 type Client = Awaited<ReturnType<typeof newClient>>;
 
@@ -25,15 +25,10 @@ const post = (path: string, accessToken: string, body: unknown) =>
 
 const basic = (client: Client) => ({ id: client.clientId, secret: client.clientSecret });
 
-/** A member's tokens for the app, asking for every scope (they agree). */
-async function memberTokens(
-  client: Client,
-  userId: string,
-  scope = "openid profile members:read chat:dm chat:post edge:shop:print edge:orders:lookup",
-) {
-  const res = await signIn(client, userId, scope);
-  expect(res.status).toBe(200);
-  return (await res.json()) as { access_token: string; refresh_token: string; scope: string };
+/** A member's token for the app, as the gateway hands it on (they agree to its scopes). */
+async function memberTokens(client: Client, userId: string) {
+  const { token: access_token, session } = await signIn(client, userId);
+  return { access_token, session };
 }
 
 /** The app's own token. */
@@ -43,7 +38,7 @@ async function appToken(client: Client, scope?: string) {
     basic(client),
   );
   expect(res.status).toBe(200);
-  return (await res.json()) as { access_token: string; scope: string; refresh_token?: string };
+  return (await res.json()) as { access_token: string; scope: string };
 }
 
 const sent = async () =>
@@ -62,11 +57,10 @@ async function slackMember(teamId = siteTeamId) {
 }
 
 describe("tokens", () => {
-  it("gives an app token every scope the admin chose, without a refresh token", async () => {
+  it("gives an app token every scope the admin chose", async () => {
     const client = await newClient({ scopes: ["members:read", "chat:dm"] });
     const tokens = await appToken(client);
     expect(tokens.scope).toBe("members:read chat:dm");
-    expect(tokens.refresh_token).toBeUndefined();
     expect((await appToken(client, "chat:dm edge:own")).scope).toBe("chat:dm");
 
     const me = (await (await connect("/me", tokens.access_token)).json()) as Record<
@@ -78,13 +72,6 @@ describe("tokens", () => {
       member: null,
       scopes: ["members:read", "chat:dm"],
     });
-    // An app token has no member to describe.
-    const info = await exports.default.fetch(
-      new Request("http://g3id/api/oidc/userinfo", {
-        headers: { Authorization: `Bearer ${tokens.access_token}` },
-      }),
-    );
-    expect(info.status).toBe(401);
   });
 
   it("refuses client credentials with the wrong secret", async () => {
@@ -96,31 +83,23 @@ describe("tokens", () => {
     expect(res.status).toBe(401);
   });
 
-  it("trades a refresh token once, and not after the member takes their yes back", async () => {
+  it("refuses any grant but client credentials", async () => {
+    const client = await newClient();
+    for (const grant_type of ["authorization_code", "refresh_token", ""]) {
+      expect((await token({ grant_type }, basic(client))).status).toBe(400);
+    }
+  });
+
+  it("stops a member's token once they take their yes back", async () => {
     const client = await newClient({ scopes: ["members:read"] });
     const member = await createUser();
-    const first = await memberTokens(client, member);
-    expect(first.refresh_token).toBeTruthy();
-
-    const refresh = (refreshToken: string, as = basic(client)) =>
-      token({ grant_type: "refresh_token", refresh_token: refreshToken }, as);
-    const second = await refresh(first.refresh_token);
-    expect(second.status).toBe(200);
-    const next = (await second.json()) as { access_token: string; refresh_token: string };
-    expect(next.refresh_token).not.toBe(first.refresh_token);
-    expect((await connect("/members", next.access_token)).status).toBe(200);
-    // Used up.
-    expect((await refresh(first.refresh_token)).status).toBe(400);
-    // Another app's client can't use it.
-    const other = await newClient();
-    expect((await refresh(next.refresh_token, basic(other))).status).toBe(400);
-
+    const { access_token } = await memberTokens(client, member);
+    expect((await connect("/members", access_token)).status).toBe(200);
     const cookie = await sessionCookie(member);
     expect(
-      (await g3id(`/oidc/grants/${client.clientId}`, { method: "DELETE", cookie })).status,
+      (await g3id(`/external/grants/${client.clientId}`, { method: "DELETE", cookie })).status,
     ).toBe(200);
-    expect((await refresh(next.refresh_token)).status).toBe(400);
-    expect((await connect("/me", next.access_token)).status).toBe(401);
+    expect((await connect("/me", access_token)).status).toBe(401);
   });
 });
 
@@ -311,7 +290,7 @@ describe("the platform API", () => {
     const app = (await appToken(client)).access_token;
     expect(
       (
-        await g3id(`/internal/teams/${client.teamId}/oidc-clients/${client.clientId}`, {
+        await g3id(`/internal/teams/${client.teamId}/app-clients/${client.clientId}`, {
           method: "DELETE",
         })
       ).status,
@@ -322,10 +301,10 @@ describe("the platform API", () => {
   it("stops every token and sign-in while Gearbox has the app switched off", async () => {
     const client = await newClient({ scopes: ["members:read"] });
     const member = await createUser();
-    const { access_token, refresh_token } = await memberTokens(client, member);
+    const { access_token, session } = await memberTokens(client, member);
     const app = (await appToken(client)).access_token;
     const sw = (off: unknown) =>
-      g3id(`/internal/teams/${client.teamId}/oidc-clients/${client.clientId}/switch`, {
+      g3id(`/internal/teams/${client.teamId}/app-clients/${client.clientId}/switch`, {
         method: "POST",
         body: { off },
       });
@@ -333,22 +312,19 @@ describe("the platform API", () => {
     expect((await sw(true)).status).toBe(200);
     expect((await connect("/me", access_token)).status).toBe(401);
     expect((await connect("/me", app)).status).toBe(401);
-    expect(
-      (await token({ grant_type: "refresh_token", refresh_token }, basic(client))).status,
-    ).toBe(401);
+    expect((await checkSession(client, session)).status).toBe(401);
     expect((await token({ grant_type: "client_credentials" }, basic(client))).status).toBe(401);
-    const asked = await authRequest(client, { scope: "openid" });
-    expect((await approve(asked.query, await sessionCookie(member))).status).not.toBe(200);
+    expect((await answer(client, await sessionCookie(member))).status).not.toBe(200);
 
-    // Back on: new sign-ins work (without asking again), the old tokens stay gone.
+    // Back on: new sign-ins work, the old tokens stay gone.
     expect((await sw(false)).status).toBe(200);
     expect((await connect("/me", access_token)).status).toBe(401);
-    expect((await signIn(client, member, "openid")).status).toBe(200);
+    expect((await signIn(client, member)).member.id).toBe(member);
     // Removing it still works while it's off.
     await sw(true);
     expect(
       (
-        await g3id(`/internal/teams/${client.teamId}/oidc-clients/${client.clientId}`, {
+        await g3id(`/internal/teams/${client.teamId}/app-clients/${client.clientId}`, {
           method: "DELETE",
         })
       ).status,
@@ -360,7 +336,7 @@ describe("the app's own box services", () => {
   it("calls its own services, and only its own", async () => {
     const client = await newClient({ scopes: ["edge:own"] });
     const member = await createUser();
-    const { access_token } = await memberTokens(client, member, "openid edge:own");
+    const { access_token } = await memberTokens(client, member);
     const res = await connect("/edge/own/scale/weight?unit=g", access_token, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -402,12 +378,12 @@ describe("the app's own box services", () => {
       body: { boxIds: ["box1"], options: {}, by: null },
     });
     const admin = await createUser({ isAdmin: true, displayName: "Box Admin" });
-    const asAdmin = (await memberTokens(client, admin, "openid edge:boxes")).access_token;
+    const asAdmin = (await memberTokens(client, admin)).access_token;
     expect(await (await put(asAdmin)).json()).toMatchObject({
       body: { by: { id: admin, name: "Box Admin" } },
     });
     const student = await createUser();
-    const asStudent = (await memberTokens(client, student, "openid edge:boxes")).access_token;
+    const asStudent = (await memberTokens(client, student)).access_token;
     expect((await put(asStudent)).status).toBe(403);
   });
 });

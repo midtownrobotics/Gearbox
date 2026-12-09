@@ -17,9 +17,13 @@ import { slackAuthRouter } from "./routes/auth/slack";
 import { steamAuthRouter } from "./routes/auth/steam";
 import { connectRouter } from "./routes/connect";
 import { demoAuthRouter, demoInternalRouter } from "./routes/demo";
+import {
+  connectTokenRouter,
+  externalAppsInternalRouter,
+  externalAppsRouter,
+} from "./routes/external-apps";
 import { internalRouter } from "./routes/internal";
 import { kioskRouter } from "./routes/kiosk";
-import { oidcInternalRouter, oidcRouter } from "./routes/oidc";
 import { adminSignInRouter, teamChatRouter, teamSignInRouter } from "./routes/sign-in-methods";
 import { slackRouter } from "./routes/slack";
 import { teamUiRouter } from "./routes/team-ui";
@@ -66,8 +70,10 @@ const app = base
   .route("/teams", teamsRouter)
   .route("/internal", internalRouter)
   .route("/internal", demoInternalRouter)
-  .route("/internal", oidcInternalRouter)
-  .route("/oidc", oidcRouter)
+  .route("/internal", externalAppsInternalRouter)
+  .route("/external", externalAppsRouter)
+  // The app's own token first: every other /connect route needs a token.
+  .route("/connect", connectTokenRouter)
   .route("/connect", connectRouter)
   .route("/", kioskRouter)
   .route("/slack", slackRouter);

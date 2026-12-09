@@ -516,8 +516,8 @@ export function signInCallbackApiUrl(_teamId?: string): string {
 
 /**
  * ID's address for no team (https://id.frcgearbox.com), or the same through the dev gateway (see
- * teamOriginVia): where sign-in providers call back, and the OpenID Connect issuer for external
- * apps.
+ * teamOriginVia): where sign-in providers call back, and external apps' platform API
+ * (`/api/connect`).
  */
 export function idOriginVia(gateway: string | undefined): string {
   return gateway ? onGateway(gateway, "id") : `https://${platformHost("id")}`;

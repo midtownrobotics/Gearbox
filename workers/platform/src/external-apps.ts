@@ -20,9 +20,9 @@ import type { AppEnv } from "./types";
 // server, which members open at <slug>-external-<team>.<platform>. This is the registry: what the
 // team's admins register on Portal's Apps page (externalAppsRouter, /team/external-apps), what the
 // gateway forwards to (C.3, GET /internal/teams/:id/external-apps) and what the team's home and
-// menu list (`openableExternalApps`). Each app has a sign-in client in G3ID (C.4), made, changed
-// and deleted with it here (`/internal/teams/:id/oidc-clients`); its client secret and the gateway
-// secret are shown to the admin once.
+// menu list (`openableExternalApps`). Each app has a client in G3ID, which signs members in to it
+// and gives it its tokens, made, changed and deleted with it here (`/internal/teams/:id/app-clients`);
+// its client secret and the gateway secret are shown to the admin once.
 
 type Env = AppEnv["Bindings"];
 
@@ -330,7 +330,7 @@ export async function switchExternalApp(
   if (app.clientId) {
     const res = await g3id(
       env,
-      `/teams/${encodeURIComponent(teamId)}/oidc-clients/${encodeURIComponent(app.clientId)}/switch`,
+      `/teams/${encodeURIComponent(teamId)}/app-clients/${encodeURIComponent(app.clientId)}/switch`,
       { method: "POST", body: { off } },
     ).catch(() => null);
     if (!res?.ok && res?.status !== 404) {
@@ -357,7 +357,7 @@ async function saveClient(
   teamId: string,
   app: Pick<ExternalApp, "slug" | "name" | "openTo" | "scopes" | "chatChannel">,
 ): Promise<{ clientId: string; clientSecret?: string } | null> {
-  const res = await g3id(env, `/teams/${encodeURIComponent(teamId)}/oidc-clients`, {
+  const res = await g3id(env, `/teams/${encodeURIComponent(teamId)}/app-clients`, {
     method: "PUT",
     body: {
       slug: app.slug,
@@ -382,7 +382,7 @@ async function saveClient(
 async function deleteClient(env: Env, teamId: string, clientId: string): Promise<boolean> {
   const res = await g3id(
     env,
-    `/teams/${encodeURIComponent(teamId)}/oidc-clients/${encodeURIComponent(clientId)}`,
+    `/teams/${encodeURIComponent(teamId)}/app-clients/${encodeURIComponent(clientId)}`,
     { method: "DELETE" },
   );
   return res.ok || res.status === 404;
@@ -429,11 +429,11 @@ const SECRET_KINDS = { client: "Client secret", gateway: "Gateway secret" } as c
  */
 export const externalAppsRouter = new Hono<AppEnv>()
   .use("*", requireAdmin)
-  // With the issuer the apps' sign-in libraries are given (G3ID's, C.4).
+  // With the platform API's address, which the app's server is given (G3ID's).
   .get("/", async (c) =>
     c.json({
       apps: await externalAppsOf(c.env, c.get("teamId")),
-      issuer: `${idOriginVia(c.env.LOCAL_GATEWAY_URL || undefined)}/api/oidc`,
+      apiUrl: `${idOriginVia(c.env.LOCAL_GATEWAY_URL || undefined)}/api/connect`,
       max: MAX_EXTERNAL_APPS,
     }),
   )
@@ -495,7 +495,7 @@ export const externalAppsRouter = new Hono<AppEnv>()
       if (!app.clientId) return c.json({ error: "No such app." }, 404);
       const res = await g3id(
         c.env,
-        `/teams/${encodeURIComponent(teamId)}/oidc-clients/${encodeURIComponent(app.clientId)}/secret`,
+        `/teams/${encodeURIComponent(teamId)}/app-clients/${encodeURIComponent(app.clientId)}/secret`,
         { method: "POST" },
       );
       secret = res.ok ? ((await res.json()) as { clientSecret: string }).clientSecret : null;

@@ -1,17 +1,18 @@
 #!/usr/bin/env node
 // SPDX-License-Identifier: AGPL-3.0-only
 // A small external app for trying Gearbox's external apps locally (docs/roadmap/connections.md):
-// the gateway forwards to it, and members sign in to it through ID's OpenID Connect. No
-// dependencies: Node 22 or later. See README.md.
+// the gateway signs members in and forwards to it, saying who each one is and with a token that
+// acts as them on the platform API. No dependencies: Node 22 or later. See README.md.
 //
 //   CLIENT_ID=… CLIENT_SECRET=… GATEWAY_SECRET=… node examples/external-app/server.mjs
 
-import { createHash, randomBytes, timingSafeEqual, webcrypto } from "node:crypto";
+import { createHash, timingSafeEqual } from "node:crypto";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { createServer, request as httpRequest } from "node:http";
 
 const PORT = Number(process.env.PORT ?? 3000);
-const ISSUER = process.env.ISSUER ?? "http://id.gearbox.localhost:8796/api/oidc";
+/** ID's API, where the platform API (/connect) is. */
+const ID_API = process.env.ID_API ?? "http://id.gearbox.localhost:8796/api";
 // From the environment, or pasted into the page's setup form, which saves them in .secrets.json
 // beside this file (kept out of git) for the next start.
 const SAVED = new URL("./.secrets.json", import.meta.url);
@@ -19,9 +20,8 @@ const saved = existsSync(SAVED) ? JSON.parse(readFileSync(SAVED, "utf8")) : {};
 let CLIENT_ID = process.env.CLIENT_ID ?? saved.clientId ?? "";
 let CLIENT_SECRET = process.env.CLIENT_SECRET ?? saved.clientSecret ?? "";
 let GATEWAY_SECRET = process.env.GATEWAY_SECRET ?? saved.gatewaySecret ?? "";
-const SCOPE = process.env.SCOPE ?? "openid profile email";
-/** The platform API (C.6): beside the issuer, at /api/connect. */
-const CONNECT = ISSUER.replace(/\/oidc$/, "/connect");
+/** The platform API (C.6). */
+const CONNECT = `${ID_API}/connect`;
 /** Where `*.localhost` names are: the dev gateway listens on 127.0.0.1. */
 const LOCALHOST = process.env.LOCALHOST ?? "127.0.0.1";
 
@@ -63,97 +63,21 @@ function call(url, { method = "GET", headers = {}, body } = {}) {
   });
 }
 
-let discovery = null;
-/** ID's discovery document, fetched once. */
-async function config() {
-  if (discovery) return discovery;
-  const res = await call(`${ISSUER}/.well-known/openid-configuration`);
-  if (res.status !== 200 || !res.json) {
-    throw new Error(`Discovery answered ${res.status}: ${res.text.slice(0, 200)}`);
-  }
-  discovery = res.json;
-  return discovery;
-}
-
-const b64url = (buf) => Buffer.from(buf).toString("base64url");
-const fromB64url = (text) => Buffer.from(text, "base64url");
-
-/** Checks an ID token's signature against ID's keys and its claims; answers the claims. */
-async function verifyIdToken(idToken, nonce) {
-  const [head, body, signature] = idToken.split(".");
-  const header = JSON.parse(fromB64url(head).toString());
-  const claims = JSON.parse(fromB64url(body).toString());
-  const { jwks_uri } = await config();
-  const { json } = await call(jwks_uri);
-  const jwk = json?.keys?.find((k) => k.kid === header.kid);
-  if (!jwk) throw new Error(`No key ${header.kid} in ${jwks_uri}`);
-  const key = await webcrypto.subtle.importKey(
-    "jwk",
-    jwk,
-    { name: "RSASSA-PKCS1-v1_5", hash: "SHA-256" },
-    false,
-    ["verify"],
-  );
-  const ok = await webcrypto.subtle.verify(
-    "RSASSA-PKCS1-v1_5",
-    key,
-    fromB64url(signature),
-    new TextEncoder().encode(`${head}.${body}`),
-  );
-  const problems = [
-    !ok && "the signature is wrong",
-    claims.iss !== ISSUER && `iss is ${claims.iss}`,
-    claims.aud !== CLIENT_ID && `aud is ${claims.aud}`,
-    claims.exp * 1000 < Date.now() && "it has expired",
-    claims.nonce !== nonce && "the nonce doesn't match",
-  ].filter(Boolean);
-  if (problems.length) throw new Error(`ID token rejected: ${problems.join(", ")}`);
-  return claims;
-}
-
-// ---- The app's own sessions (kept in .sessions.json beside this file, out of git, so restarting
-// the app doesn't sign everyone out) ----
-
-const SESSIONS_FILE = new URL("./.sessions.json", import.meta.url);
-
-/** Signed-in browsers: session id → { claims, accessToken, refreshToken, scope, signedInAt }. */
-class SavedSessions extends Map {
-  set(id, session) {
-    super.set(id, session);
-    this.save();
-    return this;
-  }
-  delete(id) {
-    const had = super.delete(id);
-    this.save();
-    return had;
-  }
-  save() {
-    if (!this.loaded) return;
-    writeFileSync(SESSIONS_FILE, JSON.stringify(Object.fromEntries(this)), { mode: 0o600 });
+/**
+ * Who's signed in, as the gateway says on every request (X-Gearbox-Member), with the token that
+ * acts as them (X-Gearbox-Token, a few minutes). Trust them only with the gateway secret.
+ */
+function memberOf(req) {
+  if (!hasGatewaySecret(req)) return null;
+  try {
+    return {
+      ...JSON.parse(String(req.headers["x-gearbox-member"])),
+      token: String(req.headers["x-gearbox-token"] ?? ""),
+    };
+  } catch {
+    return null;
   }
 }
-const sessions = new SavedSessions();
-if (existsSync(SESSIONS_FILE)) {
-  for (const [id, session] of Object.entries(JSON.parse(readFileSync(SESSIONS_FILE, "utf8")))) {
-    sessions.set(id, session);
-  }
-}
-sessions.loaded = true;
-/** Sign-ins under way: state → { verifier, nonce, redirectUri }. */
-const pending = new Map();
-
-function cookies(req) {
-  return Object.fromEntries(
-    (req.headers.cookie ?? "")
-      .split(";")
-      .map((part) => part.trim().split("="))
-      .filter(([name]) => name),
-  );
-}
-
-const cookie = (name, value, maxAge) =>
-  `${name}=${value}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${maxAge}`;
 
 // ---- Pages ----
 
@@ -168,46 +92,22 @@ const html = (text) =>
  * Given the member's `GET /connect/team` answer it lists the apps they can open; without it, it
  * shows the team's look and links (the gateway's `team.json`).
  */
-/** The bar for a signed-in member: with their GET /connect/team answer, so it lists their apps. */
-async function barFor(session) {
-  if (!session) return teamBar(null, null);
-  const ask = () =>
-    call(`${CONNECT}/team`, {
-      headers: { Authorization: `Bearer ${session.accessToken}` },
-    }).catch(() => null);
-  let answer = await ask();
-  // The access token lasts an hour: trade the refresh token for a new one, once.
-  if (answer?.status === 401 && (await refreshSession(session))) answer = await ask();
-  return teamBar(answer?.status === 200 ? answer.json : null, session);
-}
-
-/** A member's new tokens for their refresh token; false if it didn't work (sign in again). */
-async function refreshSession(session) {
-  if (!session.refreshToken || !CLIENT_ID || !CLIENT_SECRET) return false;
-  const { token_endpoint } = await config();
-  const res = await call(token_endpoint, {
-    method: "POST",
-    headers: { Authorization: basic(), "Content-Type": "application/x-www-form-urlencoded" },
-    body: new URLSearchParams({
-      grant_type: "refresh_token",
-      refresh_token: session.refreshToken,
-    }).toString(),
+async function barFor(member) {
+  if (!member) return teamBar(null, null);
+  const answer = await call(`${CONNECT}/team`, {
+    headers: { Authorization: `Bearer ${member.token}` },
   }).catch(() => null);
-  if (res?.status !== 200) return false;
-  session.accessToken = res.json.access_token;
-  session.refreshToken = res.json.refresh_token ?? session.refreshToken;
-  sessions.save();
-  return true;
+  return teamBar(answer?.status === 200 ? answer.json : null, member);
 }
 
-function teamBar(team, session) {
+function teamBar(team, member) {
   const data = team
     ? `<script type="application/json">${JSON.stringify(team).replace(/</g, "\\u003c")}</script>`
     : "";
-  const member = session ? ` member="${html(session.claims.name ?? "")}"` : "";
+  const name = member ? ` member="${html(member.name ?? "")}"` : "";
   // The app's own pages, across the bar like a built-in app's (the bar marks the one you're on).
   const pages = '<a href="/">Overview</a><a href="/api">API</a>';
-  return `<gearbox-bar app-name="Test app"${member}>${pages}${data}</gearbox-bar>`;
+  return `<gearbox-bar app-name="Test app"${name}>${pages}${data}</gearbox-bar>`;
 }
 
 /**
@@ -283,6 +183,13 @@ function gatewayFacts(req) {
     ],
     ["Team (X-Gearbox-Team)", html(req.headers["x-gearbox-team"] ?? "—")],
     [
+      "Member (X-Gearbox-Member)",
+      req.headers["x-gearbox-member"]
+        ? `<code>${html(req.headers["x-gearbox-member"])}</code>`
+        : no("none: the gateway should send one with every request"),
+    ],
+    ["Token (X-Gearbox-Token)", req.headers["x-gearbox-token"] ? yes("set") : no("none")],
+    [
       "Theme (X-Gearbox-Theme)",
       html(req.headers["x-gearbox-theme"] ?? "— (not chosen: the team's default)"),
     ],
@@ -296,159 +203,36 @@ function gatewayFacts(req) {
   ];
 }
 
-/** The address the browser sees this app at (its Gearbox address, through the gateway). */
-function appOrigin(req) {
-  const host = req.headers["x-forwarded-host"] ?? req.headers.host;
-  const proto = req.headers["x-forwarded-proto"] ?? "http";
-  return `${proto}://${host}`;
-}
-
 async function home(req, res) {
-  const session = sessions.get(cookies(req).testapp_session);
+  const member = memberOf(req);
   const setup = [
-    ["Issuer", html(ISSUER)],
+    ["Platform API", html(CONNECT)],
     ["Client ID", CLIENT_ID ? html(CLIENT_ID) : no("CLIENT_ID isn't set")],
     ["Client secret", CLIENT_SECRET ? yes("set") : no("CLIENT_SECRET isn't set")],
-    ["Scopes asked for", html(SCOPE)],
   ];
   let body = `<h1>Test external app</h1>
 <p class="muted">A team's own app, served from <code>localhost:${PORT}</code> through Gearbox's gateway.</p>
-<h2>This request</h2>${rows(gatewayFacts(req))}<h2>Sign-in setup</h2>${rows(setup)}
-<details${CLIENT_ID && CLIENT_SECRET ? "" : " open"}><summary>Paste the secrets Manage Apps showed</summary>
+<h2>This request</h2>${rows(gatewayFacts(req))}<h2>App token setup</h2>${rows(setup)}
+<details${CLIENT_ID && CLIENT_SECRET && GATEWAY_SECRET ? "" : " open"}><summary>Paste the secrets Manage Apps showed</summary>
 <form method="post" action="/setup" style="display:grid;gap:.5rem;max-width:30rem;margin:.75rem 0 1.5rem">
 <label>Client ID <input name="client_id" value="${html(CLIENT_ID)}" style="width:100%"></label>
 <label>Client secret <input name="client_secret" type="password" placeholder="${CLIENT_SECRET ? "(set: leave empty to keep)" : ""}" style="width:100%"></label>
 <label>Gateway secret <input name="gateway_secret" type="password" placeholder="${GATEWAY_SECRET ? "(set: leave empty to keep)" : ""}" style="width:100%"></label>
 <button type="submit">Save</button></form></details>`;
-  if (session) {
-    const c = session.claims;
+  if (member) {
     body += `<h2>Signed in</h2>${rows([
-      ["Name", html(c.name ?? "— (no profile scope)")],
-      ["Email", html(c.email ?? "— (no email scope)")],
-      ["Team", html(c.team)],
-      ["Roles", html(c.roles?.length ? c.roles.join(", ") : "member")],
-      ["User id (sub)", html(c.sub)],
-      ["Session type", html(c.session_type)],
-      ["Scopes granted", html(session.scope ?? "—")],
-      ["Signed in", html(new Date(session.signedInAt).toLocaleString())],
+      ["Name", html(member.name)],
+      ["Email", html(member.email ?? "—")],
+      ["Roles", html(member.roles?.length ? member.roles.join(", ") : "member")],
+      ["User id", html(member.id)],
     ])}
-<p><a class="button" href="/api">API</a> <a class="button" href="/userinfo">Ask ID again (userinfo)</a>
-<a class="button secondary" href="/login">Sign in again</a>
-<a class="button secondary" href="/logout">Sign out</a></p>
-<h3>ID token claims (signature checked)</h3><pre>${html(JSON.stringify(c, null, 2))}</pre>`;
+<p><a class="button" href="/api">API</a></p>`;
   } else {
-    body += `<h2>Not signed in</h2><p><a class="button" href="/login">Sign in with Gearbox</a> <a class="button secondary" href="/api">API</a></p>`;
+    body += `<h2>Not signed in</h2><p class="muted">Paste the gateway secret first: until then this app can't trust who the gateway says you are.</p>`;
   }
   body += serviceSection();
   // The team's bar, from the platform API (any member token can ask).
-  page(res, "Test external app", body, 200, {}, await barFor(session));
-}
-
-async function login(req, res, here) {
-  if (!CLIENT_ID || !CLIENT_SECRET) {
-    return page(res, "Not set up", "<h1>Set CLIENT_ID and CLIENT_SECRET first</h1>", 500);
-  }
-  const { authorization_endpoint } = await config();
-  const state = b64url(randomBytes(16));
-  const nonce = b64url(randomBytes(16));
-  const verifier = b64url(randomBytes(32));
-  const redirectUri = `${appOrigin(req)}/callback`;
-  pending.set(state, { verifier, nonce, redirectUri });
-  const url = new URL(authorization_endpoint);
-  url.search = new URLSearchParams({
-    response_type: "code",
-    client_id: CLIENT_ID,
-    redirect_uri: redirectUri,
-    scope: here.searchParams.get("scope") || SCOPE,
-    state,
-    nonce,
-    code_challenge: b64url(createHash("sha256").update(verifier).digest()),
-    code_challenge_method: "S256",
-  }).toString();
-  res.writeHead(302, {
-    Location: url.toString(),
-    "Set-Cookie": cookie("testapp_state", state, 600),
-  });
-  res.end();
-}
-
-async function callback(req, res, url) {
-  const params = url.searchParams;
-  const state = params.get("state") ?? "";
-  const started = pending.get(state);
-  const fail = (why) =>
-    page(
-      res,
-      "Sign-in failed",
-      `<h1>Sign-in failed</h1><p class="bad">${html(why)}</p><p><a class="button" href="/">Back</a></p>`,
-      400,
-    );
-  if (!started || cookies(req).testapp_state !== state) {
-    return fail("Unknown or reused state: start again from the app.");
-  }
-  pending.delete(state);
-  if (params.get("iss") !== ISSUER) return fail(`iss is ${params.get("iss")}, not ${ISSUER}.`);
-  if (params.get("error")) {
-    return fail(`${params.get("error")}: ${params.get("error_description") ?? "(no description)"}`);
-  }
-  const { token_endpoint } = await config();
-  const token = await call(token_endpoint, {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/x-www-form-urlencoded",
-      Authorization: `Basic ${Buffer.from(
-        `${encodeURIComponent(CLIENT_ID)}:${encodeURIComponent(CLIENT_SECRET)}`,
-      ).toString("base64")}`,
-    },
-    body: new URLSearchParams({
-      grant_type: "authorization_code",
-      code: params.get("code") ?? "",
-      redirect_uri: started.redirectUri,
-      code_verifier: started.verifier,
-    }).toString(),
-  });
-  if (token.status !== 200)
-    return fail(`The token endpoint answered ${token.status}: ${token.text}`);
-  let claims;
-  try {
-    claims = await verifyIdToken(token.json.id_token, started.nonce);
-  } catch (err) {
-    return fail(err.message);
-  }
-  const id = b64url(randomBytes(24));
-  sessions.set(id, {
-    claims,
-    accessToken: token.json.access_token,
-    refreshToken: token.json.refresh_token,
-    scope: token.json.scope,
-    signedInAt: Date.now(),
-  });
-  res.writeHead(302, {
-    Location: "/",
-    "Set-Cookie": [cookie("testapp_session", id, 30 * 86400), cookie("testapp_state", "", 0)],
-  });
-  res.end();
-}
-
-async function userinfo(req, res) {
-  const session = sessions.get(cookies(req).testapp_session);
-  if (!session)
-    return page(res, "Not signed in", '<h1>Not signed in</h1><a href="/">Back</a>', 401);
-  const { userinfo_endpoint } = await config();
-  const answer = await call(userinfo_endpoint, {
-    headers: { Authorization: `Bearer ${session.accessToken}` },
-  });
-  page(
-    res,
-    "Userinfo",
-    `<h1>Userinfo</h1><p>${
-      answer.status === 200
-        ? yes("The access token still works")
-        : no(
-            `ID answered ${answer.status}: the token was revoked or expired, or the member can't use the app any more`,
-          )
-    }</p><pre>${html(answer.text)}</pre><p><a class="button" href="/">Back</a></p>`,
-  );
+  page(res, "Test external app", body, 200, {}, await barFor(member));
 }
 
 /** The setup form: the client and gateway secrets, until the app stops. */
@@ -478,12 +262,6 @@ async function setupForm(req, res) {
   res.end();
 }
 
-function logout(req, res) {
-  sessions.delete(cookies(req).testapp_session);
-  res.writeHead(302, { Location: "/", "Set-Cookie": cookie("testapp_session", "", 0) });
-  res.end();
-}
-
 // ---- API page: run an endpoint, see its answer ----
 
 /** A Basic Authorization header for the client. */
@@ -502,29 +280,12 @@ const ENDPOINTS = [
   {
     id: "app-token",
     method: "POST",
-    path: () => "/oidc/token",
+    path: () => "/connect/token",
     title: "App token (client credentials)",
     note: "Gets a token that acts as the app. The calls below with “as the app” use it.",
     as: "client",
     fields: [{ name: "scope", label: "Scopes (empty: every one the app was given)", value: "" }],
     form: (f) => ({ grant_type: "client_credentials", ...(f.scope ? { scope: f.scope } : {}) }),
-  },
-  {
-    id: "refresh",
-    method: "POST",
-    path: () => "/oidc/token",
-    title: "Refresh your member token",
-    note: "Trades your refresh token for new tokens. The old refresh token stops working.",
-    as: "client",
-    needsSession: true,
-    form: (_f, session) => ({ grant_type: "refresh_token", refresh_token: session.refreshToken }),
-  },
-  {
-    id: "userinfo",
-    method: "GET",
-    path: () => "/oidc/userinfo",
-    title: "Userinfo",
-    as: "member",
   },
   { id: "me", method: "GET", path: () => "/connect/me", title: "Who the token is", as: "either" },
   {
@@ -553,13 +314,13 @@ const ENDPOINTS = [
       { name: "userIds", label: "Member ids, comma-separated (empty: you)", value: "" },
       { name: "text", label: "Message", value: "Hello from the example app." },
     ],
-    json: (f, session) => ({
+    json: (f, member) => ({
       userIds: f.userIds
         ? f.userIds
             .split(",")
             .map((id) => id.trim())
             .filter(Boolean)
-        : [session?.claims.sub].filter(Boolean),
+        : [member?.id].filter(Boolean),
       text: f.text,
     }),
   },
@@ -656,30 +417,29 @@ const ENDPOINTS = [
   },
 ];
 
-/** The API's address for a path: ID's, beside the issuer. */
-const idApi = (path) => `${ISSUER.replace(/\/oidc$/, "")}${path}`;
+/** The API's address for a path: ID's. */
+const idApi = (path) => `${ID_API}${path}`;
 
 /** Runs an endpoint; answers what was sent and what came back, or why it couldn't run. */
-async function runEndpoint(endpoint, fields, as, session) {
+async function runEndpoint(endpoint, fields, as, member) {
   const url = idApi(endpoint.path(fields));
   const headers = {};
   let body;
   if (endpoint.as === "client") {
     if (!CLIENT_ID || !CLIENT_SECRET) return { error: "Paste the client ID and secret first." };
-    if (endpoint.needsSession && !session?.refreshToken) return { error: "Sign in first." };
     headers.Authorization = basic();
     headers["Content-Type"] = "application/x-www-form-urlencoded";
-    body = new URLSearchParams(endpoint.form(fields, session)).toString();
+    body = new URLSearchParams(endpoint.form(fields)).toString();
   } else {
     const useApp = endpoint.as === "app" || (endpoint.as === "either" && as === "app");
-    const token = useApp ? appTokenNow : session?.accessToken;
+    const token = useApp ? appTokenNow : member?.token;
     if (!token) {
-      return { error: useApp ? "Run “App token” first." : "Sign in first (or choose the app)." };
+      return { error: useApp ? "Run “App token” first." : "No member token (or choose the app)." };
     }
     headers.Authorization = `Bearer ${token}`;
     if (endpoint.json) {
       headers["Content-Type"] = "application/json";
-      body = JSON.stringify(endpoint.json(fields, session));
+      body = JSON.stringify(endpoint.json(fields, member));
     } else if (endpoint.text) {
       headers["Content-Type"] = "text/plain";
       body = endpoint.text(fields);
@@ -690,11 +450,6 @@ async function runEndpoint(endpoint, fields, as, session) {
   const ms = Date.now() - started;
   // Keep what the token endpoint gave, for the calls after.
   if (res.status === 200 && endpoint.id === "app-token") appTokenNow = res.json.access_token;
-  if (res.status === 200 && endpoint.id === "refresh") {
-    session.accessToken = res.json.access_token;
-    session.refreshToken = res.json.refresh_token;
-    sessions.save();
-  }
   return {
     url,
     method: endpoint.method,
@@ -721,8 +476,8 @@ function resultHtml(out) {
 
 /** Which part of the page an endpoint goes in. */
 const groupOf = (e) =>
-  e.path({}).startsWith("/oidc")
-    ? "Sign-in (OpenID Connect)"
+  e.path({}) === "/connect/token"
+    ? "The app's own token"
     : /^\/connect\/edge\/(own|boxes)/.test(e.path({}))
       ? "This app's box service"
       : e.path({}).startsWith("/connect/edge")
@@ -796,20 +551,20 @@ filter();
 
 /** POST /api/run: runs one endpoint for the page's script, answering the result's HTML. */
 async function apiRun(req, res) {
-  const session = sessions.get(cookies(req).testapp_session);
+  const member = memberOf(req);
   let text = "";
   for await (const chunk of req) text += chunk;
   const form = Object.fromEntries(new URLSearchParams(text));
   const endpoint = ENDPOINTS.find((e) => e.id === form.endpoint);
   const out = endpoint
-    ? await runEndpoint(endpoint, form, form.as, session)
+    ? await runEndpoint(endpoint, form, form.as, member)
     : { error: "No such endpoint." };
   res.writeHead(200, { "Content-Type": "application/json" });
   res.end(JSON.stringify({ html: resultHtml(out) }));
 }
 
 async function apiPage(req, res) {
-  const session = sessions.get(cookies(req).testapp_session);
+  const member = memberOf(req);
   // Without the script, a form posts here and its result shows under it.
   let ran = "";
   let sent = {};
@@ -822,17 +577,14 @@ async function apiPage(req, res) {
     if (endpoint) {
       ran = endpoint.id;
       sent = form;
-      result = resultHtml(await runEndpoint(endpoint, form, form.as, session));
+      result = resultHtml(await runEndpoint(endpoint, form, form.as, member));
     }
   }
-  const who = session
-    ? `Signed in as ${html(session.claims.name ?? session.claims.sub)}, with ${html(session.scope ?? "")}.`
-    : "Not signed in: calls as a member need you to sign in.";
+  const who = member
+    ? `As you: ${html(member.name)}, with the scopes the admin gave the app.`
+    : "No member: paste the gateway secret on the home page.";
   let body = `<p><a href="/">← Back</a></p><h1>API</h1>
 <p class="muted">${who} ${appTokenNow ? "Have an app token." : "No app token yet."}</p>
-<p><a class="button secondary" href="/login?scope=${encodeURIComponent(
-    "openid profile email members:read chat:dm chat:post edge:shop:print edge:orders:lookup edge:own edge:boxes",
-  )}">Sign in asking for every scope</a> <span class="muted">(you get only those the admin gave the app)</span></p>
 <div class="searchbar"><input id="search" type="search" placeholder="Search endpoints by name, path or scope (press /)" autocomplete="off"><p id="count"></p></div>
 <p id="none" class="muted" hidden>No endpoint matches.</p>`;
   const groups = [...new Set(ENDPOINTS.map(groupOf))];
@@ -842,7 +594,7 @@ async function apiPage(req, res) {
     body += "</section>";
   }
   body += `<script>${API_SCRIPT}</script>`;
-  page(res, "API", body, 200, {}, await barFor(session));
+  page(res, "API", body, 200, {}, await barFor(member));
 
   function endpointForm(e) {
     let out = "";
@@ -854,7 +606,7 @@ async function apiPage(req, res) {
           }>as you</option><option value="app"${
             ran === e.id && sent.as === "app" ? " selected" : ""
           }>as the app</option></select>`
-        : `<span class="muted">${e.as === "member" ? "as you" : "with the client secret"}</span>`;
+        : '<span class="muted">with the client secret</span>';
     const path = e.path({}).split("?")[0];
     // What the search box matches: its name, method, path and scope (not its note: common words
     // there would match nearly everything).
@@ -1014,10 +766,6 @@ createServer(async (req, res) => {
   console.log(`${req.method} ${url.pathname} (via ${req.headers["x-forwarded-host"] ?? "direct"})`);
   try {
     if (url.pathname === "/") return await home(req, res);
-    if (url.pathname === "/login") return await login(req, res, url);
-    if (url.pathname === "/callback") return await callback(req, res, url);
-    if (url.pathname === "/userinfo") return await userinfo(req, res);
-    if (url.pathname === "/logout") return logout(req, res);
     if (url.pathname === "/setup" && req.method === "POST") return await setupForm(req, res);
     if (url.pathname === "/api/run" && req.method === "POST") return await apiRun(req, res);
     if (url.pathname === "/api") return await apiPage(req, res);
@@ -1034,7 +782,7 @@ createServer(async (req, res) => {
   }
 }).listen(PORT, () => {
   console.log(`Test external app on http://localhost:${PORT}`);
-  console.log(`Issuer: ${ISSUER}`);
+  console.log(`Platform API: ${CONNECT}`);
   if (!CLIENT_ID || !CLIENT_SECRET) {
     console.log("No CLIENT_ID or CLIENT_SECRET yet: paste them into the app's page.");
   }

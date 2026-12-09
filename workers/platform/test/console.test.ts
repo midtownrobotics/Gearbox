@@ -248,7 +248,7 @@ describe("teams", () => {
     // Its sign-in client in G3ID (stubbed).
     const saved = (await (
       await testEnv.G3ID.fetch(
-        new Request(`http://g3id/api/internal/teams/${id}/oidc-clients`, {
+        new Request(`http://g3id/api/internal/teams/${id}/app-clients`, {
           method: "PUT",
           body: JSON.stringify({ slug: "stats", name: "Stats" }),
         }),
@@ -262,7 +262,7 @@ describe("teams", () => {
     const client = async () =>
       (
         (await (
-          await testEnv.G3ID.fetch(`http://g3id/api/internal/teams/${id}/oidc-clients`)
+          await testEnv.G3ID.fetch(`http://g3id/api/internal/teams/${id}/app-clients`)
         ).json()) as [string, { switchedOff?: boolean }][]
       )[0][1];
     const routes = async () =>

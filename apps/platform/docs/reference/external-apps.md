@@ -1,26 +1,26 @@
 ---
 hidden: true
 title: Building an external app
-summary: For a team writing its own app: what its server gets from Gearbox, how members sign in to it, and what it can call.
+summary: For a team writing its own app: what its server gets from Gearbox, who it's told is signed in, and what it can call.
 order: 3
 ---
 
-An external app is your team's own app, on your own server, that your team's members open from Gearbox like a built-in app. Gearbox gives it an address on the platform, signs your members in to it, and lets it use your team's members, chat and edge boxes, as far as your team's admins allow. Gearbox doesn't host, review or store it.
+An external app is your team's own app, on your own server, that your team's members open from Gearbox like a built-in app. Gearbox gives it an address on the platform, lets only your team's members in and tells it who each one is, and lets it use your team's members, chat and edge boxes, as far as your team's admins allow. Gearbox doesn't host, review or store it.
 
-This is the contract between Gearbox and your app: what your server gets, what it must do, and what it can call. Version 1 (December 2026). To start from an example, see [Hello World](https://github.com/midtownrobotics/Gearbox/tree/public/examples/hello-world), a small app in Node and React (the team bar and signing in).
+This is the contract between Gearbox and your app: what your server gets, what it must do, and what it can call. Version 2 (9 December 2026: Gearbox signs members in, replacing OpenID Connect). To start from an example, see [Hello World](https://github.com/midtownrobotics/Gearbox/tree/public/examples/hello-world), a small app in Node and React (the team bar and the signed-in member).
 
 ## What you need
 
-- A server reachable at a public **https** address (`https://stats.example.org`), never an IP address or a local network's name. Any language works: sign-in is standard OpenID Connect.
+- A server reachable at a public **https** address (`https://stats.example.org`), never an IP address or a local network's name. Any language works: your app needs no sign-in of its own.
 - A team admin, who adds the app at the end of [Manage Apps](team:portal/admin/apps), under **External apps**, with:
   - **Web address**: the start of its address on Gearbox. `stats` gives `https://stats-external-1648.<platform>` (`stats-external-ftc12345` for an FTC team). Lowercase letters, digits and hyphens.
   - **Server address**: your server's address. Gearbox forwards to it.
-  - **Who can open it**: everyone, mentors and admins, or admins only. ID checks it at sign-in.
-  - **What it may do**: the scopes below. Members see them when they first sign in.
+  - **Who can open it**: everyone, mentors and admins, or admins only. Nobody else gets through.
+  - **What it may do**: the scopes below. Members see them the first time they open it.
   - **Channel it may post in**: where `chat:post` posts, if it may post.
 - Three values, shown once when the app is added (an admin can replace either secret later):
-  - **Client ID** (`gbx_…`) and **client secret**: your app's sign-in credentials.
-  - **Gateway secret**: tells your server a request came through Gearbox.
+  - **Gateway secret**: tells your server a request came through Gearbox, and so that the member it names is real.
+  - **Client ID** (`gbx_…`) and **client secret**: for your app's own token (below), for work without a member.
 
 Keep both secrets on your server only: never in a page, a repository or a log.
 
@@ -28,19 +28,23 @@ Keep both secrets on your server only: never in a page, a repository or a log.
 
 Members open your app at its Gearbox address. Gearbox's gateway forwards each request to your server address, with the same method, path, query and body.
 
+**Only your team's members get through.** Someone who isn't signed in to your app is sent to ID on your team's address first, signing in to Gearbox if they need to. The first time, ID shows what your app gets (their name, email, team and role, and what it may do as them), and they allow it or not; after that it goes straight on. Only your team's active members who may open the app get in, never from a kiosk. Gearbox then keeps a session for them on your app's address (a cookie your server never sees) for 30 days, and checks it on every request: it ends within a minute when they leave the team, can no longer open the app, take back their yes on their Account page, or your app is given more to do (then ID asks again). A request without one never reaches your server: a page gets the redirect, anything else `401` with `{ "code": "sign_in" }`, so a script on your page can reload it.
+
 **It adds these headers:**
 
 | Header | Value |
 | --- | --- |
 | `X-Gearbox-Gateway` | Your app's gateway secret |
 | `X-Gearbox-Team` | Your team's id: `frc1648`, `ftc12345` |
+| `X-Gearbox-Member` | Who's signed in, as JSON: `{ "id", "name", "email", "roles" }`. `id` is stable and the one the platform API uses; `roles` is `["admin"]`, `["mentor"]`, both or `[]`; `email` can be null. Characters beyond ASCII are written `\u00eb`, which any JSON parser reads back |
+| `X-Gearbox-Token` | A member token for the platform API, acting as them (below). It lasts 15 minutes: use it while answering this request, don't keep it |
 | `X-Gearbox-Theme` | `light` or `dark`: the member's choice in Gearbox, so your server can send the page in it. Missing when they haven't chosen: follow the team's `defaultTheme` |
 | `X-Forwarded-Host` | The app's Gearbox host: `stats-external-1648.<platform>` |
 | `X-Forwarded-Proto` | `https` (`http` only in local dev) |
 
-**Your server must refuse a request without the right `X-Gearbox-Gateway`** (compare it in constant time). Anyone can find your server's address, and only the gateway knows the secret.
+**Your server must refuse a request without the right `X-Gearbox-Gateway`** (compare it in constant time), and only then trust `X-Gearbox-Member`. Anyone can find your server's address and send any header, and only the gateway knows the secret.
 
-**It never sends:** Gearbox's cookies (any whose name starts with `g3_`, `__Host-g3_` or `__Secure-g3_`), or any `X-Gearbox-*`, `X-User-*`, `X-Team-Id`, `X-Session-Type` or `X-Forwarded-*` header a browser sent. No header says who's signed in: your app learns that from ID (below).
+**It never sends:** Gearbox's cookies (any whose name starts with `g3_`, `__Host-g3_` or `__Secure-g3_`), or any `X-Gearbox-*`, `X-User-*`, `X-Team-Id`, `X-Session-Type` or `X-Forwarded-*` header a browser sent.
 
 **On the way back:**
 - A `Set-Cookie` with a `Domain` attribute, or a cookie named like Gearbox's, is dropped. Set host-only cookies (no `Domain`), `HttpOnly`, `Secure` and `SameSite=Lax`.
@@ -51,55 +55,20 @@ Members open your app at its Gearbox address. Gearbox's gateway forwards each re
 
 **Paths under `/.well-known/gearbox/`** are the gateway's: your server never gets them.
 
-**The first visit:** the first time a member opens your app, Gearbox shows its own page first, saying your team made and runs the app, and that they should never enter their Gearbox password in it. Members continue from there, and see it again after 30 days.
+**Another site can't act as your members:** the gateway refuses any request but `GET`, `HEAD` and `OPTIONS`, and any WebSocket, that comes from a page that isn't your app's (another team's app included). So a `GET` must never change anything.
 
-**Other teams' apps are on the same site** (the platform's domain), so a `SameSite=Lax` cookie doesn't stop their pages from sending a form to yours. Check the `Origin` of every request that changes something: it must be your app's Gearbox address.
+**Calls from outside Gearbox** (a webhook from another service) can't come through the gateway, since nobody is signed in: give them your server's own address.
 
-**Never ask for a Gearbox password**, or show a page that looks like Gearbox's sign-in. Sign members in with ID.
+**Never ask for a Gearbox password**, or show a page that looks like Gearbox's sign-in. Your app has no sign-in or sign-out of its own: members sign out of it on their Account page, under Apps you allowed.
 
-## Signing members in (OpenID Connect)
-
-ID is a standard OpenID Connect provider. Use your language's OpenID Connect library, with discovery:
-
-| | |
-| --- | --- |
-| Issuer | `https://id.<platform>/api/oidc` |
-| Discovery | `https://id.<platform>/api/oidc/.well-known/openid-configuration` |
-| Flow | Authorization code, with PKCE (`S256` only) |
-| Client authentication | `client_secret_basic` or `client_secret_post` |
-| ID token | RS256, keys at `/jwks` |
-| Redirect URI | Any address on your app's Gearbox address (`https://stats-external-1648.<platform>/callback`); nothing else |
-
-**Scopes:** `openid` (required), `profile` (their name), `email`, and any of your app's Gearbox scopes (below). ID cuts a request down to the scopes your team's admins gave the app.
-
-**Claims**, in the ID token and from `/userinfo`:
-
-| Claim | Value |
-| --- | --- |
-| `sub` | The member's id: stable, and the id the platform API uses |
-| `team` | Their team: `frc1648` |
-| `roles` | `["admin"]`, `["mentor"]`, both or `[]` |
-| `name` | Their name (with `profile`) |
-| `email` | Their email (with `email`, when they have one) |
-| `session_type` | `oauth` |
-
-**What members see:** the first time, ID asks them to allow your app, listing what it gets. After that, signing in goes straight back to your app. Only your team's active members who may open the app get in, never from a kiosk. They can take back their yes on their Account page, which ends your app's tokens for them. A member who says no comes back with `error=access_denied`.
-
-**Tokens:**
-- Codes last a minute and work once.
-- Access tokens last an hour and are opaque: send them to the platform API, don't read them.
-- Refresh tokens last 30 days, and each works once: a refresh gives a new access token and a new refresh token.
-- A member's tokens stop working when they leave the team, can no longer open the app or take back their yes, or when the app is removed.
-
-**Sign-out:** clear your app's own session. It doesn't sign them out of Gearbox.
 
 ## The platform API
 
 `https://id.<platform>/api/connect`, called by **your server** with an access token in `Authorization: Bearer <token>`. The token says which team, so the address is the same for every team. Answers are JSON, never cached.
 
 **Two kinds of token:**
-- A **member token**, from a member's sign-in, acts as them. It has the scopes they allowed.
-- An **app token** acts as your app, for work without a member (a nightly job, a webhook). Get one from the token endpoint with `grant_type=client_credentials` and your client credentials, optionally with `scope`. It has every scope the admins gave the app, or those you ask for. It has no refresh token: ask for a new one.
+- A **member token**, the gateway's `X-Gearbox-Token` on each request, acts as that member. It has every scope the admins gave the app, which the member allowed, and lasts 15 minutes. A token stops working when they leave the team, can no longer open the app, take back their yes, or the app is removed.
+- An **app token** acts as your app, for work without a member (a nightly job, a webhook). Get one with `POST https://id.<platform>/api/connect/token`, a form with `grant_type=client_credentials` and optionally `scope`, and your client ID and secret (HTTP Basic, or `client_id` and `client_secret` in the form). It answers `{ access_token, token_type, expires_in, scope }`: an hour, with every scope the admins gave the app, or those you ask for. Ask for a new one when it runs out.
 
 **Scopes:**
 
@@ -159,7 +128,7 @@ Messages are written in Gearbox's chat format, Discord's Markdown (`**bold**`, `
 | Status | `code` | Meaning |
 | --- | --- | --- |
 | 400 | `invalid_request` | Something sent is missing or wrong |
-| 401 | `invalid_token` | The token is wrong or has run out: refresh it, or sign the member in again |
+| 401 | `invalid_token` | The token is wrong or has run out: use the newest request's, or get a new app token |
 | 403 | `insufficient_scope` | The token doesn't have this route's scope |
 | 409 | `no_chat`, `no_channel`, `no_box` | Your team hasn't connected Slack or Discord, the admins haven't chosen a channel, or no box runs the service |
 | 413, 415 | `too_large`, `invalid_request` | The file is too big, or a kind that can't be printed |
@@ -187,9 +156,9 @@ Gearbox serves its own apps' bar, the very same one, for the top of your pages o
 - `app-name`: your app's name, after the team's short name (unless the team turned that off in Appearance).
 - The `<a>` links inside are your pages. The bar marks the one the address is under. Mark it yourself with `aria-current="page"` if that guesses wrong, and change the links any time.
 - `icon`: your app's icon (an image address, square). The team's logo takes its place when the team shows one.
-- `member`: who's signed in, for "Hello, name!". Leave it out on pages for signed-out visitors.
+- `member`: who's signed in (`X-Gearbox-Member`'s `name`), for "Hello, name!".
 - `help`: where your own help is, as **Need help?** in the menu.
-- The JSON inside is `GET /connect/team` with the member's token, so the menu lists the apps they can open. In script you can set it instead: `document.querySelector("gearbox-bar").team = answer`. Without it, the bar loads the team's look from `/.well-known/gearbox/team.json` (the same answer, with `apps` null) and has no app list, as for a signed-out visitor on Gearbox.
+- The JSON inside is `GET /connect/team` with the member's token (`X-Gearbox-Token`), so the menu lists the apps they can open. In script you can set it instead: `document.querySelector("gearbox-bar").team = answer`. Without it, the bar loads the team's look from `/.well-known/gearbox/team.json` (the same answer, with `apps` null) and has no app list.
 - Light and dark: the bar follows the member's choice in Gearbox (the team's default, or the device's, until they choose) and has a button to switch. Switching there switches every Gearbox app too, and the other way round. In script, `bar.setTheme("dark")` does the same. The theme showing is `<html data-theme="light|dark">`, and the page gets a `g3-theme-changed` event whenever it changes. The choice is kept in the member's browser, so your server can't change it, but it reads it in `X-Gearbox-Theme`.
 
 The bar also puts the team's colors for the theme it shows on your page, as CSS variables, so your styles can use them: `--gearbox-page`, `--gearbox-surface`, `--gearbox-inset`, `--gearbox-line`, `--gearbox-text`, `--gearbox-muted`, `--gearbox-accent`, `--gearbox-fill` and `--gearbox-on-fill`. For example `body { background: var(--gearbox-page); color: var(--gearbox-text) }` and `button { background: var(--gearbox-fill); color: var(--gearbox-on-fill) }`. The bar's own styles are all named `g3-…`, and your page's title and icon are left alone.
@@ -247,13 +216,11 @@ Gearbox reads the list again every few minutes. A new version that asks for noth
 
 ## Trying it locally
 
-Run Gearbox (`pnpm dev`), with `OIDC_SIGNING_KEYS` in `workers/g3id/.dev.vars` (`pnpm --filter @g3/worker-g3id oidc:key`) and `SECRETS_KEY` in `workers/platform/.dev.vars` (`openssl rand -base64 32`). Then:
+Run Gearbox (`pnpm dev`), with `SECRETS_KEY` in `workers/platform/.dev.vars` (`openssl rand -base64 32`). Then:
 
 1. Sign in as an admin at `http://1648.gearbox.localhost:8796` and add the app, with server address `http://localhost:<port>` (only local dev takes `http` and `localhost`).
-2. Run your server with the three values, the issuer `http://id.gearbox.localhost:8796/api/oidc`, and its address `http://<web address>-external-1648.gearbox.localhost:8796`.
-3. Open that address. The gateway keeps the team's apps for a minute, so a new app can answer "No such app" until then.
-
-Local dev is plain `http`, so your OpenID Connect library may need telling to allow it (`allowInsecureRequests` in `openid-client`). Never allow it in production.
+2. Run your server with the gateway secret (and the client ID and secret, for an app token), with the platform API at `http://id.gearbox.localhost:8796/api/connect`.
+3. Open `http://<web address>-external-1648.gearbox.localhost:8796`. The gateway keeps the team's apps for a minute, so a new app can answer "No such app" until then.
 
 ## What your team is responsible for
 

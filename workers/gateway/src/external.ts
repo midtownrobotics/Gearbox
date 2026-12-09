@@ -12,20 +12,26 @@ import { TEAM_BAR_ETAG, TEAM_BAR_FONT, TEAM_BAR_SCRIPT } from "./team-bar";
 // A team's own app on its own server (docs/roadmap/connections.md, C.3), at
 // <slug>-external-<team>.<platform>. The gateway forwards each request to the server the team
 // registered (the platform's external_apps), and on the way keeps it away from Gearbox:
-// - no Gearbox cookie or identity header reaches the server, and it gets the gateway secret, the
-//   team and the host instead (it learns who's signed in from ID, over OpenID Connect: C.4);
+// - only the team's members it's open to get through: anyone else is sent to ID's /external page on
+//   the team's address to sign in and agree to what the app gets ("Sign-in through the gateway"),
+//   and comes back with a session for this address alone (a host-only cookie the app never sees);
+// - no Gearbox cookie or identity header from the browser reaches the server: it gets the gateway
+//   secret, the team, the host, who the member is (X-Gearbox-Member) and a token that acts as them
+//   on the platform API (X-Gearbox-Token), which the gateway asks ID for;
+// - a request from another site that could change something (a form, a script's call, a
+//   WebSocket) is refused;
 // - a cookie it sets for the whole domain is dropped, and so is Clear-Site-Data, which could
 //   clear the cookies of every Gearbox address;
-// - a member opening its pages is told first that the team runs it, not Gearbox;
 // - each app has its own request limit, a time limit and a size limit on each response;
 // - one a Gearbox operator switched off (C.9) gets a page saying so, and no request reaches it.
-// Paths under /.well-known/gearbox/ are the gateway's, never the app's: the notice's continue
-// link, and the team bar (`bar.js`, src/team-bar.ts) with its font, the team's appearance (`team-ui`) and its look (`team.json`).
+// Paths under /.well-known/gearbox/ are the gateway's, never the app's: the end of sign-in
+// (`signed-in`), and the team bar (`bar.js`, src/team-bar.ts) with its font, the team's appearance
+// (`team-ui`) and its look (`team.json`).
 
 export type ExternalEnv = {
   /** The platform's registry of a team's external apps. */
   PLATFORM: Fetcher;
-  /** The team's appearance, for the team bar's team.json. */
+  /** Members' sessions on the app's address, and the team's appearance for the team bar. */
   G3ID: Fetcher;
   /** Requests a minute per external app (wrangler.toml). */
   EXTERNAL_APP_LIMITER: RateLimit;
@@ -53,6 +59,13 @@ export const EXTERNAL_HEADERS = {
    * itself); absent when they haven't chosen (the device's setting decides).
    */
   theme: "X-Gearbox-Theme",
+  /**
+   * Who the member is, as JSON: `{ "id", "name", "email", "roles" }` (roles: "admin", "mentor").
+   * Every request has one: nobody else gets through.
+   */
+  member: "X-Gearbox-Member",
+  /** A token that acts as the member on the platform API, for a few minutes. */
+  token: "X-Gearbox-Token",
 } as const;
 
 /** Where the gateway keeps its own paths on an external app's host. */
@@ -89,8 +102,8 @@ export function isServerOnlyPath(pathname: string): boolean {
   return parts[0] === SERVER_ONLY_PREFIX.slice(1, -1);
 }
 
-/** Continue on the first-visit notice: sets the notice's cookie, then goes to `to`. */
-export const CONTINUE_PATH = `${RESERVED_PREFIX}continue`;
+/** Where ID sends the member back with a code, which the gateway trades for their session. */
+export const SIGNED_IN_PATH = `${RESERVED_PREFIX}signed-in`;
 /** The team bar (`<gearbox-bar>`, src/team-bar.ts) and the team's look it shows. */
 export const BAR_PATH = `${RESERVED_PREFIX}bar.js`;
 export const TEAM_LOOK_PATH = `${RESERVED_PREFIX}team.json`;
@@ -129,17 +142,19 @@ async function teamLookJson(env: ExternalEnv, team: string, gateway: string | un
   );
 }
 
-/** The notice's cookie, host-only on the app's address: `__Host-` needs https (local dev isn't). */
-export const noticeCookie = (local: boolean) =>
-  local ? "g3_external_notice" : "__Host-g3_external_notice";
-const NOTICE_DAYS = 30;
+/**
+ * The member's session on the app's address: host-only (`__Host-` needs https, which local dev
+ * isn't), HttpOnly, and a Gearbox name, so it's never sent to the app's server and it can't set one.
+ */
+export const sessionCookie = (local: boolean) =>
+  local ? "g3_app_session" : "__Host-g3_app_session";
 
 /** The biggest response passed on; a bigger file belongs on the app's own address. */
 export const MAX_RESPONSE_BYTES = 25 * 1024 * 1024;
 /** How long the server has to start answering. */
 export const TIMEOUT_MS = 30_000;
 
-/** Gearbox's own cookies (the session, the theme, the notice): never sent to an app's server. */
+/** Gearbox's own cookies (the session, the theme, an app's session): never sent to an app's server. */
 const GEARBOX_COOKIE = /^(__Host-|__Secure-)?g3_/i;
 
 /** Headers a client may not send to the app's server: Gearbox's own, and identity headers. */
@@ -166,8 +181,14 @@ export function withoutGearboxCookies(header: string): string | null {
   return kept.length ? kept.join("; ") : null;
 }
 
-const hasCookie = (header: string, name: string) =>
-  cookieNames(header).some((pair) => pair.split("=")[0] === name);
+/** A cookie's value from the request's Cookie header, or null. */
+function cookieValue(header: string, name: string): string | null {
+  for (const pair of cookieNames(header)) {
+    const at = pair.indexOf("=");
+    if (at > 0 && pair.slice(0, at) === name) return pair.slice(at + 1) || null;
+  }
+  return null;
+}
 
 /**
  * A Set-Cookie the app may set: only for its own address (no Domain attribute) and never one of
@@ -226,29 +247,156 @@ function switchedOff(request: Request, app: ExternalApp, team: string, home: str
   );
 }
 
+/** Where an app's path may send the browser back to: only a path on the app's own address. */
+const ownPath = (asked: string | null): string =>
+  asked?.startsWith("/") && !/^\/[/\\]/.test(asked) && !/[\r\n]/.test(asked) ? asked : "/";
+
 /**
- * The first time a member opens one of the app's pages: who runs it, with Continue (which sets
- * the notice's cookie for NOTICE_DAYS) and the way back.
+ * Someone without a session on the app's address: a page visit goes to ID's /external page on the
+ * team's address (signing in there first if they need to), anything else gets 401. A cookie that
+ * no longer works is cleared.
  */
-function notice(app: ExternalApp, team: string, url: URL, home: string): Response {
-  const to = `${CONTINUE_PATH}?to=${encodeURIComponent(`${url.pathname}${url.search}`)}`;
-  const name = escapeHtml(app.name);
-  const label = escapeHtml(teamLabel(team));
-  return page(
-    200,
-    `${name}: an app ${label} runs`,
-    `<h1>${name}</h1><p>${name} is an app ${label} made and runs itself. Gearbox doesn't check it.</p><p><strong>Never enter your Gearbox password here.</strong></p><div class="actions"><a class="continue" href="${escapeHtml(to)}">Continue</a><a href="${escapeHtml(home)}/">Back to ${label}'s home</a></div>`,
-  );
+function signIn(request: Request, url: URL, app: ExternalApp, home: string, local: boolean) {
+  const headers = new Headers({ "Cache-Control": "no-store" });
+  if (cookieValue(request.headers.get("Cookie") ?? "", sessionCookie(local))) {
+    headers.append("Set-Cookie", clearSession(local));
+  }
+  if (!isPageVisit(request)) {
+    headers.set("Content-Type", "application/json");
+    return new Response(
+      JSON.stringify({
+        error: `Open ${app.name} from your team's Gearbox first.`,
+        code: "sign_in",
+      }),
+      { status: 401, headers },
+    );
+  }
+  const to = new URL(`${home}/id/external`);
+  to.searchParams.set("app", app.slug);
+  to.searchParams.set("to", ownPath(`${url.pathname}${url.search}`));
+  headers.set("Location", to.toString());
+  return new Response(null, { status: 302, headers });
 }
 
-/** The gateway's own paths on the app's host: Continue on the notice, and nothing else yet. */
+const cookieAttributes = (local: boolean) =>
+  `Path=/; HttpOnly; SameSite=Lax${local ? "" : "; Secure"}`;
+const clearSession = (local: boolean) =>
+  `${sessionCookie(local)}=; Max-Age=0; ${cookieAttributes(local)}`;
+
+/**
+ * The end of sign-in: ID sent the member back with a code, which ID trades for their session on
+ * this address alone. Then on to the page they asked for.
+ */
+async function signedIn(
+  url: URL,
+  env: ExternalEnv,
+  team: string,
+  app: ExternalApp,
+  home: string,
+  local: boolean,
+): Promise<Response> {
+  let opened: { session?: string; maxAge?: number } | null = null;
+  try {
+    const res = await env.G3ID.fetch(
+      new Request(`http://g3id/api/internal/teams/${encodeURIComponent(team)}/app-sessions`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ slug: app.slug, code: url.searchParams.get("code") ?? "" }),
+      }),
+    );
+    if (res.ok) opened = (await res.json()) as { session?: string; maxAge?: number };
+  } catch (error) {
+    console.error("[gateway] external app sign-in", error);
+  }
+  if (!opened?.session) {
+    // Never straight back to sign-in: a code that didn't work would go round and round.
+    const label = escapeHtml(teamLabel(team));
+    return page(
+      400,
+      "Couldn't sign you in",
+      `<h1>Couldn't sign you in to ${escapeHtml(app.name)}</h1><p>The link may have been used already or be too old.</p><div class="actions"><a class="continue" href="/">Try again</a><a href="${escapeHtml(home)}/">Back to ${label}'s home</a></div>`,
+    );
+  }
+  const maxAge = Math.max(0, Math.floor(opened.maxAge ?? 0));
+  return new Response(null, {
+    status: 303,
+    headers: {
+      Location: ownPath(url.searchParams.get("to")),
+      "Cache-Control": "no-store",
+      "Set-Cookie": `${sessionCookie(local)}=${opened.session}; Max-Age=${maxAge}; ${cookieAttributes(local)}`,
+    },
+  });
+}
+
+/** Who a session is, as ID says, with a token for the app; remembered a minute per isolate. */
+type Holder = {
+  member: { id: string; name: string; email: string | null; roles: string[] };
+  token: string;
+};
+const HOLDER_MS = 60_000;
+const holders = new Map<string, { holder: Holder; until: number }>();
+
+async function holderOf(
+  env: ExternalEnv,
+  team: string,
+  slug: string,
+  session: string,
+): Promise<Holder | null> {
+  const key = `${team}/${slug}/${session}`;
+  const hit = holders.get(key);
+  if (hit && hit.until > Date.now()) return hit.holder;
+  const res = await env.G3ID.fetch(
+    new Request(`http://g3id/api/internal/teams/${encodeURIComponent(team)}/app-sessions/check`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ slug, session }),
+    }),
+  );
+  if (res.status === 401) {
+    holders.delete(key);
+    return null;
+  }
+  if (!res.ok) throw new Error(`G3ID app-sessions/check: ${res.status}`);
+  const holder = (await res.json()) as Holder;
+  if (holders.size >= 5000) holders.clear();
+  holders.set(key, { holder, until: Date.now() + HOLDER_MS });
+  return holder;
+}
+
+/** JSON with only ASCII in it, so it fits in a header (JSON.parse reads it back the same). */
+const asciiJson = (value: unknown) =>
+  JSON.stringify(value).replace(
+    /[\u007f-\uffff]/g,
+    (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, "0")}`,
+  );
+
+/**
+ * Whether a request could come from another site's page: a form posted there, a script's call or
+ * a WebSocket opened there. Only the app's own pages may change anything with the member's session.
+ */
+function fromAnotherSite(request: Request, url: URL): boolean {
+  const safe = ["GET", "HEAD", "OPTIONS"].includes(request.method);
+  const upgrade = request.headers.get("Upgrade")?.toLowerCase() === "websocket";
+  if (safe && !upgrade) return false;
+  const site = request.headers.get("Sec-Fetch-Site");
+  if (site === "cross-site" || site === "same-site") return true;
+  const origin = request.headers.get("Origin");
+  return origin !== null && origin !== url.origin;
+}
+
+/** The gateway's own paths on the app's host: the end of sign-in, and the team bar's files. */
 async function reserved(
   request: Request,
   url: URL,
   env: ExternalEnv,
   team: string,
+  app: ExternalApp,
+  home: string,
   local: boolean,
 ): Promise<Response> {
+  if (request.method === "GET" && url.pathname === SIGNED_IN_PATH) {
+    return signedIn(url, env, team, app, home, local);
+  }
   if (request.method === "GET" && url.pathname === BAR_PATH) {
     // Checked on every page, so a new bar (a change to @g3/ui's) shows at once; an unchanged one
     // is a 304 with nothing to download.
@@ -288,21 +436,7 @@ async function reserved(
   if (request.method === "GET" && url.pathname === TEAM_LOOK_PATH) {
     return teamLookJson(env, team, local ? url.origin : undefined);
   }
-  if (url.pathname !== CONTINUE_PATH || request.method !== "GET") {
-    return Response.json({ error: "Not found." }, { status: 404 });
-  }
-  // Only a path on this host: never another site.
-  const asked = url.searchParams.get("to") ?? "/";
-  const to = asked.startsWith("/") && !/^\/[/\\]/.test(asked) ? asked : "/";
-  const secure = local ? "" : "; Secure";
-  return new Response(null, {
-    status: 303,
-    headers: {
-      Location: to,
-      "Cache-Control": "no-store",
-      "Set-Cookie": `${noticeCookie(local)}=1; Path=/; Max-Age=${NOTICE_DAYS * 86_400}; HttpOnly; SameSite=Lax${secure}`,
-    },
-  });
+  return Response.json({ error: "Not found." }, { status: 404 });
 }
 
 /** Passes the body on, erroring once it's past MAX_RESPONSE_BYTES (a response without a length). */
@@ -359,7 +493,9 @@ export async function serveExternal(
 ): Promise<Response> {
   const home = teamOriginVia(local ? url.origin : undefined, team);
   if (app.switchedOff) return switchedOff(request, app, team, home);
-  if (url.pathname.startsWith(RESERVED_PREFIX)) return reserved(request, url, env, team, local);
+  if (url.pathname.startsWith(RESERVED_PREFIX)) {
+    return reserved(request, url, env, team, app, home, local);
+  }
   if (isServerOnlyPath(url.pathname)) {
     return Response.json(
       { error: "Not found." },
@@ -388,10 +524,32 @@ export async function serveExternal(
     return failure(request, 502, `${app.name} isn't set up right.`, home);
   }
 
-  const cookie = request.headers.get("Cookie") ?? "";
-  if (isPageVisit(request) && !hasCookie(cookie, noticeCookie(local))) {
-    return notice(app, team, url, home);
+  if (fromAnotherSite(request, url)) {
+    return Response.json(
+      { error: "That came from another site.", code: "cross_site" },
+      { status: 403, headers: { "Cache-Control": "no-store" } },
+    );
   }
+
+  // Only a member it's open to, signed in on this address.
+  const cookie = request.headers.get("Cookie") ?? "";
+  const session = cookieValue(cookie, sessionCookie(local));
+  let holder: Holder | null = null;
+  if (session) {
+    try {
+      holder = await holderOf(env, team, app.slug, session);
+    } catch (error) {
+      console.error("[gateway] external app session", error);
+      const message = "Gearbox couldn't check who you are. Try again in a minute.";
+      if (!isPageVisit(request)) return Response.json({ error: message }, { status: 503 });
+      return page(
+        503,
+        "Try again in a minute",
+        `<h1>${escapeHtml(message)}</h1><p><a href="${escapeHtml(home)}/">Back to the team's home</a></p>`,
+      );
+    }
+  }
+  if (!holder) return signIn(request, url, app, home, local);
 
   const headers = new Headers();
   for (const [name, value] of request.headers) {
@@ -402,6 +560,8 @@ export async function serveExternal(
   if (kept) headers.set("Cookie", kept);
   headers.set(EXTERNAL_HEADERS.gateway, app.gatewaySecret);
   headers.set(EXTERNAL_HEADERS.team, team);
+  headers.set(EXTERNAL_HEADERS.member, asciiJson(holder.member));
+  headers.set(EXTERNAL_HEADERS.token, holder.token);
   const theme = cookie.match(/(?:^|;\s*)g3_theme=(light|dark)(?:;|$)/)?.[1];
   if (theme) headers.set(EXTERNAL_HEADERS.theme, theme);
   headers.set("X-Forwarded-Host", url.host);

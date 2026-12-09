@@ -1,31 +1,35 @@
 // SPDX-License-Identifier: AGPL-3.0-only
+import { appUrl } from "@g3/site-config";
 import { Button, ErrorBanner, Spinner, buttonClass } from "@g3/ui";
 import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 
-// Signing in to one of the team's external apps (docs/roadmap/connections.md, C.4): ID's
-// /api/oidc/authorize sends the member here, on the team's own address, where their session is.
-// The first time, they see what the app will get and say yes or no; after that it goes straight
-// back to the app.
+// Opening one of the team's external apps (docs/roadmap/connections.md, "Sign-in through the
+// gateway"): the gateway sends a member without a session for the app here, on the team's own
+// address, where their session is (`?app=<slug>&to=<path>`). The first time, and again once the app
+// is given more, they see what it will get and say yes or no; otherwise it goes straight back.
 
 const apiBase = import.meta.env.VITE_API_BASE_URL ?? "";
 
 type AskedFor = { app: string; team: string; items: string[]; consented: boolean };
-type Problem = { error: string; back?: string };
+type Problem = { error: string };
 
-/** Asks ID about the app's request (GET) or answers it (POST); null: signed out. */
+/** Asks ID what the app gets (GET) or answers (POST); null: signed out. */
 async function consent(
-  query: string,
+  app: string,
+  to: string,
   approve?: boolean,
 ): Promise<AskedFor | { to: string } | null> {
   const res =
     approve === undefined
-      ? await fetch(`${apiBase}/oidc/consent?${query}`, { credentials: "include" })
-      : await fetch(`${apiBase}/oidc/consent`, {
+      ? await fetch(`${apiBase}/external/consent?${new URLSearchParams({ app, to })}`, {
+          credentials: "include",
+        })
+      : await fetch(`${apiBase}/external/consent`, {
           method: "POST",
           credentials: "include",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ query, approve }),
+          body: JSON.stringify({ app, to, approve }),
         });
   if (res.status === 401) return null;
   const body = (await res.json().catch(() => ({}))) as AskedFor | { to: string } | Problem;
@@ -33,18 +37,20 @@ async function consent(
   return body;
 }
 
-export function AuthorizePage() {
+export function ConsentPage() {
   const { search } = useLocation();
   const navigate = useNavigate();
-  const query = search.replace(/^\?/, "");
+  const params = new URLSearchParams(search);
+  const app = params.get("app") ?? "";
+  const to = params.get("to") ?? "/";
   // Another page could show this one in a frame and get a click on Allow: never answer there.
   const framed = window.self !== window.top;
   const [request, setRequest] = useState<AskedFor | null>(null);
   const [problem, setProblem] = useState<Problem | null>(null);
   const [busy, setBusy] = useState(false);
 
-  // One answer per visit: each makes a code, and the app takes only the first back (its state is
-  // used up). React runs the page's first check twice in development.
+  // One answer per visit: each makes a code, used once. React runs the page's first check twice in
+  // development.
   const answered = useRef(false);
   const answer = useCallback(
     async (approve: boolean) => {
@@ -52,7 +58,7 @@ export function AuthorizePage() {
       answered.current = true;
       setBusy(true);
       try {
-        const done = await consent(query, approve);
+        const done = await consent(app, to, approve);
         if (!done) {
           navigate(`/login?redirect=${encodeURIComponent(window.location.href)}`, {
             replace: true,
@@ -64,12 +70,12 @@ export function AuthorizePage() {
         setBusy(false);
       }
     },
-    [query, navigate],
+    [app, to, navigate],
   );
 
   useEffect(() => {
     if (framed) return;
-    consent(query)
+    consent(app, to)
       .then((found) => {
         if (!found) {
           navigate(`/login?redirect=${encodeURIComponent(window.location.href)}`, {
@@ -82,7 +88,7 @@ export function AuthorizePage() {
         }
       })
       .catch((err: Problem) => setProblem(err));
-  }, [framed, query, navigate, answer]);
+  }, [framed, app, to, navigate, answer]);
 
   if (framed) {
     return (
@@ -95,21 +101,19 @@ export function AuthorizePage() {
   }
   if (problem) {
     return (
-      <Frame title="Can't sign in to this app">
+      <Frame title="Can't open this app">
         <ErrorBanner message={problem.error} />
-        {problem.back && (
-          <a href={problem.back} className={`${buttonClass("secondary")} w-full`}>
-            Back to the app
-          </a>
-        )}
+        <a href={appUrl("portal")} className={`${buttonClass("secondary")} w-full`}>
+          Back to your team's home
+        </a>
       </Frame>
     );
   }
   // Checking, or already agreed and on the way back to the app.
-  if (!request) return <Spinner label="Signing you in…" />;
+  if (!request) return <Spinner label="Opening the app…" />;
 
   return (
-    <Frame title={`Sign in to ${request.app}`}>
+    <Frame title={`Open ${request.app}?`}>
       <p className="text-sm text-secondary-600">
         {request.app} is an app {request.team} made and runs itself. Gearbox doesn't check it. It
         will get:
@@ -119,9 +123,7 @@ export function AuthorizePage() {
           <li key={item}>{item}</li>
         ))}
       </ul>
-      <p className="text-sm text-secondary-600">
-        Never enter your Gearbox password on the app's own pages.
-      </p>
+      <p className="text-sm text-secondary-600">Never enter your Gearbox password on its pages.</p>
       <div className="flex flex-col gap-3">
         <Button className="w-full" disabled={busy} onClick={() => void answer(true)}>
           Allow
