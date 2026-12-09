@@ -52,6 +52,12 @@ function TeamBar({ member, team }: { member: Member; team: Team | null }) {
   return (
     <gearbox-bar app-name={APP_NAME} member={member.name}>
       <a href="/">Home</a>
+      {/*
+        The team, for the bar's menu: only the member's token can say which apps they can open,
+        so the bar can't ask for it itself. Without this it still draws (from the gateway's
+        team.json), but with no apps in its menu. It's data, not code (type="application/json"),
+        and written as it is, since React's escaping would break the JSON.
+      */}
       {/* biome-ignore lint/security/noDangerouslySetInnerHtml: JSON made safe by safeJson */}
       <script type="application/json" dangerouslySetInnerHTML={{ __html: safeJson(team) }} />
     </gearbox-bar>
