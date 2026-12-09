@@ -26,7 +26,22 @@ Settings (environment): `PORT` (3000), `ISSUER` (`http://id.gearbox.localhost:87
 
 ## API
 
-The **API** page (linked from the app's page) has a form for each endpoint: ID's token endpoint (an app token, refreshing yours), userinfo, and the platform API (`/connect/me`, the team, members, DMs, a post in the app's channel, printers, printing, part lookup). **Run** shows the answer right under the endpoint (status, time, what was sent, and the JSON with a Copy button). The search box (press `/`) filters endpoints by name, path or scope. Every page has Gearbox's team bar (`/.well-known/gearbox/bar.js`, from the gateway), given the member's `/connect/team` answer once you're signed in. Calls go as you (your sign-in's token) or as the app (run **App token** first). **Sign in asking for every scope** gets a member token with the scopes the admin gave the app.
+The **API** page (linked from the app's page) has a form for each endpoint: ID's token endpoint (an app token, refreshing yours), userinfo, and the platform API (`/connect/me`, the team, members, DMs, a post in the app's channel, printers, printing, part lookup, and the app's own box service). **Run** shows the answer right under the endpoint (status, time, what was sent, and the JSON with a Copy button). The search box (press `/`) filters endpoints by name, path or scope. Every page has Gearbox's team bar (`/.well-known/gearbox/bar.js`, from the gateway), given the member's `/connect/team` answer once you're signed in. Calls go as you (your sign-in's token) or as the app (run **App token** first). **Sign in asking for every scope** gets a member token with the scopes the admin gave the app.
+
+## Box service
+
+The app brings one service for the team's edge boxes, **Hello** (`services/hello.mjs`: one plain JavaScript file the box runs with Bun, no build step). The server lists it at `/.well-known/gearbox/services.json` and serves the file at `/bundles/hello-<version>.js`, both only with the gateway secret; the version carries the file's hash, so an edit reaches the boxes the next time Gearbox reads the list (at most every 5 minutes). It asks for no permissions, so choosing its boxes needs no approval.
+
+- **Choose its boxes**: on the team's **Boxes** page, a box's page lists it; or on the API page, **The app's services and the team's boxes** for the box ids, then **Choose the boxes that run Hello** (`edge:boxes`; as you, only an admin). Each box can have its own greeting (`EDGE_HELLO_GREETING`).
+- **Calls in**: **Say hello to the service** (`edge:own`) reaches it on its box.
+- **Calls out**: the service tells the app when it starts, and **Ask the service to report** makes it send a report. Gearbox forwards them to `/gearbox/edge/hello/…` here; the home page lists the last ten. The server takes them only with the gateway secret *and* `X-Gearbox-Box`: the gateway sends the secret with browsers' requests too, and removes that header from them.
+
+A box runs it only with its sandbox installed, so on a real box: the mock agent in local dev doesn't. To try the file on its own:
+
+```bash
+EDGE_SERVICE_API=1 EDGE_SERVICE_SOCKET=/tmp/hello.sock bun examples/external-app/services/hello.mjs
+curl --unix-socket /tmp/hello.sock "http://box/hello?name=Ada"
+```
 
 ## Things to try
 

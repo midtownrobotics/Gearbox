@@ -6,7 +6,7 @@
 //
 //   CLIENT_ID=… CLIENT_SECRET=… GATEWAY_SECRET=… node examples/external-app/server.mjs
 
-import { createHash, randomBytes, webcrypto } from "node:crypto";
+import { createHash, randomBytes, timingSafeEqual, webcrypto } from "node:crypto";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { createServer, request as httpRequest } from "node:http";
 
@@ -339,6 +339,7 @@ async function home(req, res) {
   } else {
     body += `<h2>Not signed in</h2><p><a class="button" href="/login">Sign in with Gearbox</a> <a class="button secondary" href="/api">API</a></p>`;
   }
+  body += serviceSection();
   // The team's bar, from the platform API (any member token can ask).
   page(res, "Test external app", body, 200, {}, await barFor(session));
 }
@@ -604,6 +605,55 @@ const ENDPOINTS = [
     fields: [{ name: "url", label: "Part's page", value: "https://www.andymark.com/" }],
     json: (f) => ({ url: f.url }),
   },
+  {
+    id: "own-boxes",
+    method: "GET",
+    path: () => "/connect/edge/boxes",
+    title: "The app's services and the team's boxes",
+    note: "As you, only an admin can.",
+    scope: "edge:boxes",
+    as: "either",
+  },
+  {
+    id: "own-choose",
+    method: "PUT",
+    path: () => "/connect/edge/boxes/hello",
+    title: "Choose the boxes that run Hello",
+    note: "Box ids from the call above. Empty: Hello runs on no box. As you, only an admin can.",
+    scope: "edge:boxes",
+    as: "either",
+    fields: [
+      { name: "boxIds", label: "Box ids, comma-separated", value: "" },
+      { name: "greeting", label: "Greeting on those boxes (empty: Hello)", value: "" },
+    ],
+    json: (f) => {
+      const boxIds = f.boxIds
+        .split(",")
+        .map((id) => id.trim())
+        .filter(Boolean);
+      const options = f.greeting ? { greeting: f.greeting } : {};
+      return { boxIds, options: Object.fromEntries(boxIds.map((id) => [id, options])) };
+    },
+  },
+  {
+    id: "own-hello",
+    method: "GET",
+    path: (f) => `/connect/edge/own/hello/hello?${new URLSearchParams({ name: f.name ?? "" })}`,
+    title: "Say hello to the service",
+    note: "Reaches Hello on its box (the first connected one, when several run it).",
+    scope: "edge:own",
+    as: "either",
+    fields: [{ name: "name", label: "Your name", value: "Ada" }],
+  },
+  {
+    id: "own-report",
+    method: "POST",
+    path: () => "/connect/edge/own/hello/report",
+    title: "Ask the service to report",
+    note: "The service calls out to this app; the home page lists what it sent.",
+    scope: "edge:own",
+    as: "either",
+  },
 ];
 
 /** The API's address for a path: ID's, beside the issuer. */
@@ -673,9 +723,11 @@ function resultHtml(out) {
 const groupOf = (e) =>
   e.path({}).startsWith("/oidc")
     ? "Sign-in (OpenID Connect)"
-    : e.path({}).startsWith("/connect/edge")
-      ? "Box services"
-      : "Platform API";
+    : /^\/connect\/edge\/(own|boxes)/.test(e.path({}))
+      ? "This app's box service"
+      : e.path({}).startsWith("/connect/edge")
+        ? "Built-in box services"
+        : "Platform API";
 
 /** The page's script: runs an endpoint in place, filters by the search box. */
 const API_SCRIPT = `
@@ -779,7 +831,7 @@ async function apiPage(req, res) {
   let body = `<p><a href="/">← Back</a></p><h1>API</h1>
 <p class="muted">${who} ${appTokenNow ? "Have an app token." : "No app token yet."}</p>
 <p><a class="button secondary" href="/login?scope=${encodeURIComponent(
-    "openid profile email members:read chat:dm chat:post edge:shop:print edge:orders:lookup",
+    "openid profile email members:read chat:dm chat:post edge:shop:print edge:orders:lookup edge:own edge:boxes",
   )}">Sign in asking for every scope</a> <span class="muted">(you get only those the admin gave the app)</span></p>
 <div class="searchbar"><input id="search" type="search" placeholder="Search endpoints by name, path or scope (press /)" autocomplete="off"><p id="count"></p></div>
 <p id="none" class="muted" hidden>No endpoint matches.</p>`;
@@ -825,6 +877,126 @@ ${(e.fields ?? [])
   }
 }
 
+// ---- The app's box service (services/hello.mjs) ----
+
+const BUNDLE_FILE = new URL("./services/hello.mjs", import.meta.url);
+
+/**
+ * The bundle as it is on disk, and its entry in services.json. Its version carries the file's
+ * hash, so an edit to hello.mjs reaches the boxes running it the next time Gearbox reads the list.
+ */
+function helloService() {
+  const bytes = readFileSync(BUNDLE_FILE);
+  const sha256 = createHash("sha256").update(bytes).digest("hex");
+  const version = `1.0.0+${sha256.slice(0, 8)}`;
+  return {
+    bytes,
+    entry: {
+      name: "hello",
+      label: "Hello",
+      summary: "Says hello from the box, and reports back to the app.",
+      version,
+      bundle: `/bundles/hello-${version}.js`,
+      sha256,
+      size: bytes.length,
+      api: 1,
+      boxes: "many",
+      needs: [],
+      permissions: [],
+      options: [
+        { key: "greeting", label: "Greeting", env: "EDGE_HELLO_GREETING", default: "Hello" },
+      ],
+    },
+  };
+}
+
+/** Whether a request carries this app's gateway secret (compared in constant time). */
+function hasGatewaySecret(req) {
+  const given = Buffer.from(String(req.headers["x-gearbox-gateway"] ?? ""));
+  const secret = Buffer.from(GATEWAY_SECRET);
+  return secret.length > 0 && given.length === secret.length && timingSafeEqual(given, secret);
+}
+
+/**
+ * Whether a call out came from a box, through Gearbox's edge service. The gateway also sends the
+ * secret with every request a browser makes to the app's address, so the secret alone isn't
+ * enough: Edge adds X-Gearbox-Box, which the gateway removes from anything a browser sends.
+ */
+const fromBox = (req) => hasGatewaySecret(req) && Boolean(req.headers["x-gearbox-box"]);
+
+/** The last calls out the service made, newest first, for the home page. */
+const callsOut = [];
+
+const json = (res, status, value) => {
+  res.writeHead(status, { "Content-Type": "application/json", "Cache-Control": "no-store" });
+  res.end(JSON.stringify(value));
+};
+
+/** GET /.well-known/gearbox/services.json: Gearbox's edge service reads it, with the secret. */
+function serviceList(req, res) {
+  if (!hasGatewaySecret(req)) return json(res, 403, { error: "Only Gearbox reads this." });
+  json(res, 200, { services: [helloService().entry] });
+}
+
+/** GET /bundles/hello-<version>.js: a box downloads it through Gearbox, which checks its hash. */
+function bundle(req, res, url) {
+  if (!hasGatewaySecret(req)) return json(res, 403, { error: "Only Gearbox downloads this." });
+  const { bytes, entry } = helloService();
+  if (url.pathname !== entry.bundle) return json(res, 404, { error: "No such version." });
+  res.writeHead(200, { "Content-Type": "text/javascript", "Content-Length": bytes.length });
+  res.end(bytes);
+}
+
+/** POST /gearbox/edge/hello/<path>: a call out from the service, on a team's box. */
+async function callOut(req, res, url) {
+  if (!fromBox(req)) return json(res, 403, { error: "Only Gearbox's edge service calls this." });
+  let text = "";
+  for await (const chunk of req) {
+    text += chunk;
+    if (text.length > 64 * 1024) return json(res, 413, { error: "Too big." });
+  }
+  let body = text;
+  try {
+    body = JSON.parse(text);
+  } catch {}
+  const at = new Date().toISOString();
+  callsOut.unshift({
+    at,
+    path: url.pathname.slice("/gearbox/edge/hello".length) || "/",
+    team: req.headers["x-gearbox-team"],
+    box: req.headers["x-gearbox-box"],
+    body,
+  });
+  callsOut.length = Math.min(callsOut.length, 10);
+  json(res, 200, { ok: true, heard: at });
+}
+
+/** The box service part of the home page. */
+function serviceSection() {
+  const { entry } = helloService();
+  return `<h2>Box service</h2>
+<p class="muted">The app's service for the team's edge boxes, <code>services/hello.mjs</code>. Admins choose its boxes on the team's Boxes page (or on the API page, with <code>edge:boxes</code>).</p>
+${rows([
+  ["Service", html(`external:<web address>:${entry.name}`)],
+  ["Version", html(entry.version)],
+  [
+    "Bundle",
+    `${html(entry.bundle)} <span class="muted">(${entry.size} bytes, SHA-256 ${html(entry.sha256.slice(0, 12))}…)</span>`,
+  ],
+  [
+    "Gearbox read the list",
+    GATEWAY_SECRET
+      ? "when it needs it (at most every 5 minutes)"
+      : no("GATEWAY_SECRET isn't set: Gearbox can't read it"),
+  ],
+])}
+<h3>Calls out from boxes</h3>${
+    callsOut.length
+      ? `<pre>${html(JSON.stringify(callsOut, null, 2))}</pre>`
+      : '<p class="muted">None yet. The service calls out when it starts, and when you run “Ask the service to report” on the API page.</p>'
+  }`;
+}
+
 /** A form body as its fields, a JSON body formatted; anything else as it is. */
 function prettyBody(body) {
   try {
@@ -849,6 +1021,12 @@ createServer(async (req, res) => {
     if (url.pathname === "/setup" && req.method === "POST") return await setupForm(req, res);
     if (url.pathname === "/api/run" && req.method === "POST") return await apiRun(req, res);
     if (url.pathname === "/api") return await apiPage(req, res);
+    // Gearbox's edge service, never a browser (the gateway keeps /.well-known/gearbox/ to itself).
+    if (url.pathname === "/.well-known/gearbox/services.json") return serviceList(req, res);
+    if (url.pathname.startsWith("/bundles/")) return bundle(req, res, url);
+    if (url.pathname.startsWith("/gearbox/edge/hello/") && req.method === "POST") {
+      return await callOut(req, res, url);
+    }
     page(res, "Not found", '<h1>Not found</h1><a href="/">Home</a>', 404);
   } catch (err) {
     console.error(err);
