@@ -29,11 +29,17 @@ const asModules = (): Plugin => ({
 });
 
 export default defineConfig({
+  // Always React's production build, and JSX written for it, whatever NODE_ENV the build runs
+  // with (the gateway's tests build it with Vitest's "test", which would otherwise write jsxDEV
+  // calls that production React doesn't have, and the bar would fail to draw).
   define: { "process.env.NODE_ENV": JSON.stringify("production") },
+  esbuild: { jsxDev: false },
   plugins: [asModules()],
   build: {
     outDir: "dist",
-    emptyOutDir: true,
+    // Overwritten in place: emptied first, the gateway's dev server could rebuild in between and
+    // not find dist/bar.js.
+    emptyOutDir: false,
     target: "es2020",
     lib: {
       entry: "src/main.tsx",
