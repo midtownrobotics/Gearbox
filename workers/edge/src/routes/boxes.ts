@@ -317,10 +317,23 @@ export const boxesRouter = new Hono<AppEnv>()
       const res = await boxFetch(c.env, box.id, "/health", { timeoutMs: 8_000 });
       if (!res.ok) return c.json({ error: await boxError(res) }, 502);
       const health = (await res.json()) as { services?: ServiceRow[] };
+      const rows = health.services ?? [];
+      // The box knows each service by its bundle's name (an external app's is `x-` and a hash):
+      // what each one is, for the page.
+      const known = new Map<string, { label: string; appName: string }>(
+        [...SERVICES.values()].map((s) => [s.bundle, { label: s.label, appName: s.appName }]),
+      );
+      if (rows.some((s) => !known.has(s.name))) {
+        for (const s of await externalTeamServices(c.env, c.get("teamId"))) {
+          known.set(s.bundle, { label: s.label, appName: s.appName });
+        }
+      }
       return c.json({
         builtIn: !Array.isArray(health.services),
-        services: (health.services ?? []).map((s) => ({
+        services: rows.map((s) => ({
           name: s.name,
+          label: known.get(s.name)?.label ?? null,
+          appName: known.get(s.name)?.appName ?? null,
           version: s.version,
           running: s.running,
           startedAt: s.startedAt,
