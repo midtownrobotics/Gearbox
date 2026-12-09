@@ -241,7 +241,7 @@ Gearbox reads the list again every few minutes. A new version that asks for noth
 
 **Calls in.** Your server calls a service with `edge:own`: `/connect/edge/own/<name>/<path>` reaches it on its box.
 
-**Calls out.** A service's calls out go to your app through Gearbox, which forwards it to your server at `/gearbox/edge/<name>/<path>`, with your gateway secret, `X-Gearbox-Team` and `X-Gearbox-Box` (the box's id). Answer within 10 seconds, up to 1 MB.
+**Calls out.** A service's calls out go to your app through Gearbox, which forwards it to your server at `/gearbox/edge/<name>/<path>`, with your gateway secret, `X-Gearbox-Team` and `X-Gearbox-Box` (the box's id). Answer within 10 seconds, up to 1 MB. Paths under `/gearbox/` are only for Gearbox: your app's address never forwards them from a browser, so a call there with your gateway secret came from Gearbox.
 
 **Choosing boxes.** Admins choose on the box's page in Portal, or your app's own pages can with `edge:boxes`.
 

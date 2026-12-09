@@ -918,9 +918,9 @@ function hasGatewaySecret(req) {
 }
 
 /**
- * Whether a call out came from a box, through Gearbox's edge service. The gateway also sends the
- * secret with every request a browser makes to the app's address, so the secret alone isn't
- * enough: Edge adds X-Gearbox-Box, which the gateway removes from anything a browser sends.
+ * Whether a call out came from a box, through Gearbox's edge service: the gateway never forwards
+ * a browser's request under /gearbox/, so the secret says it's Gearbox; X-Gearbox-Box says which
+ * box (the gateway removes it from anything a browser sends, too).
  */
 const fromBox = (req) => hasGatewaySecret(req) && Boolean(req.headers["x-gearbox-box"]);
 

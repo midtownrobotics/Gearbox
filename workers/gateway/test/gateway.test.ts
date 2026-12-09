@@ -2,6 +2,7 @@
 import { exports } from "cloudflare:workers";
 import { site, teamKey } from "@g3/site-config";
 import { describe, expect, it } from "vitest";
+import { isServerOnlyPath } from "../src/external";
 import { toHttps } from "../src/index";
 
 const gateway = (url: string, init?: RequestInit) => exports.default.fetch(new Request(url, init));
@@ -750,6 +751,44 @@ describe("a team's own apps (docs/roadmap/connections.md)", () => {
       body: "{}",
     });
     expect(call).toMatchObject({ app: "external", method: "POST", path: "/base/api/scores" });
+  });
+
+  it("never forwards /gearbox/, where only Gearbox calls the app's server", async () => {
+    // A box service's calls out arrive there with the gateway secret: a browser must not.
+    for (const path of [
+      "/gearbox/edge/hello/report",
+      "/gearbox",
+      "/GearBox/Edge/hello",
+      "/gearbox%2Fedge/hello",
+      "/%67earbox/edge",
+      "/gearbox%252Fedge",
+      "//gearbox/edge",
+      "/x/../gearbox/edge",
+      "/x/%2e%2e/gearbox/edge",
+      "/%5Cgearbox/edge",
+    ]) {
+      const res = await gateway(`${stats}${path}`, {
+        method: "POST",
+        headers: { Cookie: seen, Accept: "application/json" },
+        body: "{}",
+      });
+      expect(res.status, path).toBe(404);
+      expect(((await res.json()) as { app?: string }).app, path).toBeUndefined();
+    }
+    // Anything else is the app's.
+    for (const path of ["/gearboxes", "/api/gearbox/edge", "/x/gearbox"]) {
+      const call = await forwarded(`${stats}${path}`, { headers: { Cookie: seen } });
+      expect(call.app, path).toBe("external");
+    }
+  });
+
+  it("reads /gearbox/ the way a server might", () => {
+    expect(isServerOnlyPath("/gearbox/edge/x")).toBe(true);
+    expect(isServerOnlyPath("/a/%2E%2E/GEARBOX%5cedge")).toBe(true);
+    expect(isServerOnlyPath("/gearbox%2fedge%zz")).toBe(true);
+    expect(isServerOnlyPath("/./gearbox")).toBe(true);
+    expect(isServerOnlyPath("/gearbox.html")).toBe(false);
+    expect(isServerOnlyPath("/")).toBe(false);
   });
 
   it("sends no Gearbox cookie or identity header, and says it came through the gateway", async () => {

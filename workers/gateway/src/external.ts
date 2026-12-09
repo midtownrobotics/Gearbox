@@ -57,6 +57,38 @@ export const EXTERNAL_HEADERS = {
 
 /** Where the gateway keeps its own paths on an external app's host. */
 export const RESERVED_PREFIX = "/.well-known/gearbox/";
+/**
+ * Where Gearbox calls the app's server itself, with the gateway secret: a box service's calls out
+ * (Edge, `/gearbox/edge/<name>/…`). Never forwarded from a browser, which the gateway would send
+ * with the same secret, so the secret alone tells the app a call came from Gearbox.
+ */
+export const SERVER_ONLY_PREFIX = "/gearbox/";
+
+/**
+ * Whether a path is under SERVER_ONLY_PREFIX (or is `/gearbox` itself) as the app's server might
+ * read it: decoded, any case, backslashes as slashes, empty, `.` and `..` segments resolved.
+ */
+export function isServerOnlyPath(pathname: string): boolean {
+  let path = pathname;
+  // Each %XX decoded as a byte (never failing on a malformed one, as a lenient server wouldn't),
+  // until it stops changing, so %252F can't slip through either.
+  for (let i = 0; i < 4; i++) {
+    const decoded = path.replace(/%([0-9a-f]{2})/gi, (_, hex: string) =>
+      String.fromCharCode(Number.parseInt(hex, 16)),
+    );
+    if (decoded === path) break;
+    path = decoded;
+  }
+  // `.` and `..` resolved, as a server would once it decodes %2e.
+  const parts: string[] = [];
+  for (const part of path.replace(/\\/g, "/").toLowerCase().split("/")) {
+    if (part === "" || part === ".") continue;
+    if (part === "..") parts.pop();
+    else parts.push(part);
+  }
+  return parts[0] === SERVER_ONLY_PREFIX.slice(1, -1);
+}
+
 /** Continue on the first-visit notice: sets the notice's cookie, then goes to `to`. */
 export const CONTINUE_PATH = `${RESERVED_PREFIX}continue`;
 /** The team bar (`<gearbox-bar>`, src/team-bar.ts) and the team's look it shows. */
@@ -328,6 +360,12 @@ export async function serveExternal(
   const home = teamOriginVia(local ? url.origin : undefined, team);
   if (app.switchedOff) return switchedOff(request, app, team, home);
   if (url.pathname.startsWith(RESERVED_PREFIX)) return reserved(request, url, env, team, local);
+  if (isServerOnlyPath(url.pathname)) {
+    return Response.json(
+      { error: "Not found." },
+      { status: 404, headers: { "Cache-Control": "no-store" } },
+    );
+  }
 
   if (!local) {
     try {
