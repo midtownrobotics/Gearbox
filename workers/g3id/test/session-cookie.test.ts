@@ -2,6 +2,7 @@
 import { exports } from "cloudflare:workers";
 import { consoleUrlVia, site } from "@g3/site-config";
 import { describe, expect, it } from "vitest";
+import { plainSessionCookie } from "../src/lib/cookie";
 import { createHandoff } from "../src/lib/handoff";
 import { createSession } from "../src/lib/session";
 import { siteTeamId, teamFrontend } from "../src/lib/team";
@@ -71,10 +72,16 @@ describe("the session cookie", () => {
     expect(((await (await me(`__Host-g3_session=${sessionId}`)).json()) as { id: string }).id).toBe(
       userId,
     );
-    // The switch-over: the old cookie still counts.
+    // A plain g3_session counts here only because tests run as local dev (it's dev's name).
     expect((await me(`g3_session=${sessionId}`)).status).toBe(200);
     // A host-only cookie that's no longer signed in gives way to one that is.
     expect((await me(`__Host-g3_session=gone; g3_session=${sessionId}`)).status).toBe(200);
+  });
+
+  it("is never read by its plain name outside local dev", () => {
+    expect(plainSessionCookie({ ...testEnv, ENVIRONMENT: "development" })).toBe(true);
+    expect(plainSessionCookie({ ...testEnv, ENVIRONMENT: "staging" })).toBe(false);
+    expect(plainSessionCookie({ ...testEnv, ENVIRONMENT: "production" })).toBe(false);
   });
 
   it("is cleared by both names, and the old domain-wide one, on signing out", async () => {

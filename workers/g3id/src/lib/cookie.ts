@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import {
-  ACCEPT_OLD_SESSION_COOKIE,
   DEV_DOMAIN,
   PLAIN_SESSION_COOKIE,
   SESSION_COOKIE,
@@ -21,9 +20,9 @@ const WEEK_S = 60 * 60 * 24 * 7;
 
 const isHttps = (url: string) => new URL(url).protocol === "https:";
 
-/** Whether a plain g3_session counts: local dev, or the switch-over from the domain-wide one. */
+/** Whether a plain g3_session counts: only in local dev (over https it's never read). */
 export function plainSessionCookie(env: AppEnv["Bindings"]): boolean {
-  return ACCEPT_OLD_SESSION_COOKIE || env.ENVIRONMENT === "development";
+  return env.ENVIRONMENT === "development";
 }
 
 /**
@@ -49,7 +48,7 @@ export function oldCookieDomain(requestUrl: string): string | undefined {
   return parts.length >= 2 ? parts.slice(-2).join(".") : undefined;
 }
 
-/** Clears the old domain-wide g3_session, if the browser still has one. */
+/** Clears an old domain-wide g3_session left from before, if the browser still has one. */
 function clearOldSessionCookie(c: Context<AppEnv>) {
   const domain = oldCookieDomain(c.req.url);
   if (domain) deleteCookie(c, PLAIN_SESSION_COOKIE, { path: "/", domain });

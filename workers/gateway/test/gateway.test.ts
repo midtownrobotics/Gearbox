@@ -202,7 +202,10 @@ describe("sessions and identity", () => {
   const api = (url: string, session?: string, init: RequestInit = {}) =>
     routed(url, {
       ...init,
-      headers: { ...(session && { Cookie: `theme=dark; g3_session=${session}` }), ...init.headers },
+      headers: {
+        ...(session && { Cookie: `theme=dark; __Host-g3_session=${session}` }),
+        ...init.headers,
+      },
     });
 
   it("tells the app who's signed in, for the team's own members", async () => {
@@ -210,7 +213,7 @@ describe("sessions and identity", () => {
       user: "u-ours",
       sessionType: "oauth",
       roles: "admin",
-      cookie: "theme=dark; g3_session=ours",
+      cookie: "theme=dark; __Host-g3_session=ours",
     });
     expect(await api(`${app("4242", "orders")}/api/me`, "kiosk")).toMatchObject({
       user: "u-kiosk",
@@ -242,28 +245,29 @@ describe("sessions and identity", () => {
     ).toMatchObject({ user: null, cookie: "theme=dark" });
   });
 
-  it("trades the old domain-wide cookie for the host-only one (the switch-over)", async () => {
+  it("never reads or passes on a plain g3_session over https (any host can set one)", async () => {
+    // The old domain-wide name, or one an external app's page set: signed out, and dropped.
+    expect(
+      await routed(`${app(ours, "orders")}/api/me`, {
+        headers: { Cookie: "theme=dark; g3_session=ours" },
+      }),
+    ).toMatchObject({ user: null, cookie: "theme=dark" });
+    expect(
+      await routed(`${app(ours, "orders")}/api/me`, {
+        headers: { Cookie: "g3_session=ours; __Host-g3_session=ours" },
+      }),
+    ).toMatchObject({ user: "u-ours", cookie: "__Host-g3_session=ours" });
+    // Nothing is traded for it.
     const res = await gateway(`${app(ours, "orders")}/api/me`, {
       headers: { Cookie: "g3_session=ours" },
     });
-    const set = res.headers.get("Set-Cookie") ?? "";
-    expect(set).toContain(
-      "__Host-g3_session=ours; Path=/; Max-Age=604800; Secure; HttpOnly; SameSite=Lax",
-    );
-    expect(set).toContain(
-      `g3_session=; Domain=${site.platformDomain}; Path=/; Max-Age=0; Secure; HttpOnly; SameSite=Lax`,
-    );
-    // Already host-only, or someone else's session: nothing to trade.
-    for (const cookie of ["__Host-g3_session=ours; g3_session=ours", "g3_session=theirs"]) {
-      const other = await gateway(`${app(ours, "orders")}/api/me`, { headers: { Cookie: cookie } });
-      expect(other.headers.get("Set-Cookie")).toBeNull();
-    }
+    expect(res.headers.get("Set-Cookie")).toBeNull();
   });
 
   it("leaves an unknown session for the app to reject", async () => {
     expect(await api(`${app(ours, "orders")}/api/me`, "expired")).toMatchObject({
       user: null,
-      cookie: "theme=dark; g3_session=expired",
+      cookie: "theme=dark; __Host-g3_session=expired",
     });
   });
 
@@ -391,7 +395,7 @@ describe("the platform's sign-in callback host", () => {
     const echoed = await routed(
       `https://id.${site.platformDomain}/api/auth/google/callback?code=x`,
       {
-        headers: { "X-Team-Id": "frc4242", Cookie: "g3_session=theirs" },
+        headers: { "X-Team-Id": "frc4242", Cookie: "__Host-g3_session=theirs" },
       },
     );
     expect(echoed).toMatchObject({
@@ -399,7 +403,7 @@ describe("the platform's sign-in callback host", () => {
       path: "/api/auth/google/callback?code=x",
       team: null,
       user: null,
-      cookie: "g3_session=theirs",
+      cookie: "__Host-g3_session=theirs",
     });
   });
 });
@@ -417,9 +421,14 @@ describe("the platform", () => {
   it("serves the operators' console on admin.<platform>, for no team", async () => {
     expect(
       await routed(`https://admin.${site.platformDomain}/api/console/me`, {
-        headers: { Cookie: "g3_session=theirs" },
+        headers: { Cookie: "__Host-g3_session=theirs" },
       }),
-    ).toMatchObject({ app: "PLATFORM", team: null, user: null, cookie: "g3_session=theirs" });
+    ).toMatchObject({
+      app: "PLATFORM",
+      team: null,
+      user: null,
+      cookie: "__Host-g3_session=theirs",
+    });
   });
 
   it("serves the docs on docs.<platform>, for no team, whole", async () => {

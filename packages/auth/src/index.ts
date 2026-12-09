@@ -9,16 +9,16 @@ export interface SessionBindings {
 
 /**
  * The session ids in a Cookie header (`sessionIdsIn` from `@g3/site-config`). `plain`: whether
- * a plain g3_session counts (local dev; the switch-over by default).
+ * a plain g3_session counts (local dev only).
  */
-export function getSessionIds(cookieHeader: string, plain?: boolean): string[] {
+export function getSessionIds(cookieHeader: string, plain = false): string[] {
   return sessionIdsIn(cookieHeader, plain);
 }
 
 export async function resolveUserId(
   cookieHeader: string,
   env: SessionBindings,
-  plain?: boolean,
+  plain = false,
 ): Promise<string | null> {
   for (const id of getSessionIds(cookieHeader, plain)) {
     const userId = await env.SESSIONS.get(`session:${id}`);

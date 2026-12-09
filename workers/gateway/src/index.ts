@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import {
-  ACCEPT_OLD_SESSION_COOKIE,
   type AppName,
   CARRIED_STORAGE_KEYS,
   CARRY_FRAGMENT,
@@ -8,7 +7,6 @@ import {
   DEMO_HOST_LABEL,
   DEV_DOMAIN,
   DOCS_HOSTS,
-  PLAIN_SESSION_COOKIE,
   SESSION_COOKIE,
   appOfPath,
   currentTeamUrl,
@@ -28,6 +26,7 @@ import {
   teamKey,
   teamOfHost,
   teamOriginVia,
+  withoutPlainSessionCookie,
   withoutSessionCookies,
 } from "@g3/site-config";
 import devPorts from "../../../.dev-ports.json";
@@ -457,27 +456,6 @@ async function loadIdentity(env: Env, sessionCookie: string): Promise<Identity |
   return res.ok ? ((await res.json()) as Identity) : null;
 }
 
-const WEEK_S = 60 * 60 * 24 * 7;
-
-/**
- * The switch-over from the old domain-wide g3_session (docs/roadmap/connections.md C.1b): a
- * response to a team's address that also sets the session as the host-only __Host-g3_session
- * there, and clears the old one for the whole domain. The session is the same.
- */
-export function withHostOnlySession(response: Response, sessionId: string, host: string): Response {
-  const upgraded = new Response(response.body, response);
-  const domain = host.split(".").slice(-2).join(".");
-  upgraded.headers.append(
-    "Set-Cookie",
-    `${SESSION_COOKIE}=${sessionId}; Path=/; Max-Age=${WEEK_S}; Secure; HttpOnly; SameSite=Lax`,
-  );
-  upgraded.headers.append(
-    "Set-Cookie",
-    `${PLAIN_SESSION_COOKIE}=; Domain=${domain}; Path=/; Max-Age=0; Secure; HttpOnly; SameSite=Lax`,
-  );
-  return upgraded;
-}
-
 /**
  * Every app is https only. A page opened over http would send an http Origin, which no app's API
  * accepts, so an http request goes to https first (308 keeps the method and body). Null for https.
@@ -641,8 +619,15 @@ export default {
     const headers = new Headers(request.headers);
     for (const name of Object.values(IDENTITY_HEADERS)) headers.delete(name);
     if (team !== null) headers.set(IDENTITY_HEADERS.team, team);
-
-    let upgradeSession: string | null = null;
+    // Over https a plain g3_session is never Gearbox's (any host on the domain, an external app's
+    // included, can set one): no app gets it. Local dev's session cookie has that name.
+    const cookie = local
+      ? (request.headers.get("Cookie") ?? "")
+      : withoutPlainSessionCookie(request.headers.get("Cookie") ?? "");
+    if (!local) {
+      if (cookie) headers.set("Cookie", cookie);
+      else headers.delete("Cookie");
+    }
     if (isApi) {
       const origin = request.headers.get("Origin");
       if (origin && !originAllowed(origin, team, local)) {
@@ -654,9 +639,8 @@ export default {
         );
       }
 
-      const cookie = request.headers.get("Cookie") ?? "";
-      // The host-only cookie first; a plain g3_session in local dev and during the switch-over.
-      const session = sessionIdsIn(cookie, local || ACCEPT_OLD_SESSION_COOKIE)[0];
+      // The host-only cookie; a plain g3_session only in local dev.
+      const session = sessionIdsIn(cookie, local)[0];
       if (session && team !== null) {
         const user = await sessionIdentity(session, () =>
           loadIdentity(env, `${SESSION_COOKIE}=${session}`),
@@ -666,10 +650,6 @@ export default {
           headers.set(IDENTITY_HEADERS.sessionType, user.sessionType ?? "oauth");
           const roles = [user.isAdmin && "admin", user.isMentor && "mentor"].filter(Boolean);
           headers.set(IDENTITY_HEADERS.roles, roles.join(","));
-          // Only the old domain-wide cookie: trade it for the host-only one on the way back.
-          if (!local && url.protocol === "https:" && sessionIdsIn(cookie, false).length === 0) {
-            upgradeSession = session;
-          }
         } else if (user) {
           // Another team's member: to this team's apps they aren't signed in.
           headers.set("Cookie", withoutSessionCookies(cookie));
@@ -697,9 +677,8 @@ export default {
       );
       if (refused) return refused;
     }
-    const response = await env[BINDINGS[target.app]].fetch(
+    return env[BINDINGS[target.app]].fetch(
       new Request(forward.toString(), new Request(request, { headers })),
     );
-    return upgradeSession ? withHostOnlySession(response, upgradeSession, url.hostname) : response;
   },
 };
