@@ -51,6 +51,13 @@ export function Layout({
 function TeamBar({ member, team }: { member: Member; team: Team | null }) {
   return (
     <gearbox-bar app-name={APP_NAME} member={member.name}>
+      {/*
+        The app's pages, across the bar in this order (in its menu on a phone). To add one, add
+        a link here, and answer its path in server.tsx with a page wrapped in Layout. The bar
+        marks the link for the page you're on; give one aria-current="page" if it guesses wrong.
+        A page only admins may see: add its link only when member.roles includes "admin", and
+        check the role on the server too, since hiding a link doesn't stop anyone opening it.
+      */}
       <a href="/">Home</a>
       {/*
         The team, for the bar's menu: only the member's token can say which apps they can open,
