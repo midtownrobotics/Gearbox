@@ -141,6 +141,12 @@ export default workerTestConfig({
       headers.append("Set-Cookie", "own=1; Path=/; Secure");
       headers.append("Set-Cookie", "wide=1; Domain=frcgearbox.com; Path=/");
       headers.append("Set-Cookie", "__Host-g3_session=evil; Path=/; Secure");
+      // Its icon: no image if it was sent who's signed in or a cookie, which it never should be.
+      if (url.pathname === "/base/favicon.ico") {
+        const told = request.headers.has("X-Gearbox-Member") || request.headers.has("Cookie");
+        headers.set("Content-Type", told ? "text/plain" : "image/png");
+        return new Response(new Uint8Array([137, 80, 78, 71]), { headers });
+      }
       if (url.pathname.endsWith("/moved")) {
         headers.set("Location", "https://example.com/elsewhere");
         return new Response(null, { status: 302, headers });

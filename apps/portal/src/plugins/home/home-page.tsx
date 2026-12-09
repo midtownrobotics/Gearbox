@@ -25,7 +25,7 @@ import {
   useTeamNames,
   useTeamUiSettings,
 } from "@g3/ui";
-import { useEffect, useState } from "react";
+import { type ReactNode, useEffect, useState } from "react";
 import type { IconType } from "react-icons";
 import { FaDiscord, FaGithub, FaGlobe, FaInstagram, FaSlack } from "react-icons/fa";
 import attendanceIcon from "../../assets/app-icons/attendance.svg";
@@ -197,9 +197,10 @@ const isApp = (key: PortalTileKey) => key in portalAppLabels;
  * A custom link's mark: the site's own icon, loaded straight from the site by the browser, or a
  * globe when it has none.
  */
-function Favicon({ src }: { src: string }) {
+/** A site's icon; without one, `fallback` (a globe). */
+function Favicon({ src, fallback = <FaGlobe /> }: { src: string; fallback?: ReactNode }) {
   const [failed, setFailed] = useState(false);
-  if (failed) return <FaGlobe />;
+  if (failed) return fallback;
   return (
     <img
       src={src}
@@ -268,12 +269,14 @@ export function HomePage() {
     favicon: faviconUrl(link.url),
     external: true,
   }));
-  // The app's initial on a black tile, opened in the same tab like the team's built-in apps.
+  // The app's own icon (its /favicon.ico, which the gateway passes on as an image) on a black
+  // tile, or its initial without one; opened in the same tab like the team's built-in apps.
   const external: App[] = externalApps.map((app) => ({
     key: externalTileKey(app.slug),
     label: app.name,
     href: app.url,
     title: app.summary || undefined,
+    favicon: faviconUrl(app.url),
     initial: [...app.name][0]?.toUpperCase(),
   }));
   const apps = [...APPS, ...custom, ...external]
@@ -355,7 +358,19 @@ export function HomePage() {
                         />
                       ) : "favicon" in app && app.favicon ? (
                         <span className="text-white text-[34px]">
-                          <Favicon src={app.favicon} />
+                          <Favicon
+                            src={app.favicon}
+                            fallback={
+                              app.initial ? (
+                                <span
+                                  className="block text-[30px] font-semibold leading-none"
+                                  aria-hidden
+                                >
+                                  {app.initial}
+                                </span>
+                              ) : undefined
+                            }
+                          />
                         </span>
                       ) : app.icon ? (
                         <span className="text-white text-[34px]">

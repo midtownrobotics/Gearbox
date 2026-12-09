@@ -55,6 +55,8 @@ Members open your app at its Gearbox address. Gearbox's gateway forwards each re
 
 **Paths under `/.well-known/gearbox/`** are the gateway's: your server never gets them.
 
+**Your app's icon** on its tile on the team's home is your `/favicon.ico`. It's the one request that reaches your server without a session, so members see it before they've opened your app: it comes without `X-Gearbox-Member`, `X-Gearbox-Token` or any cookie, and only an image of up to 256 KB is passed on (any `Content-Type` starting `image/`, a PNG at least 64 pixels square looks best). Anything else, and the tile shows your app's initial.
+
 **Another site can't act as your members:** the gateway refuses any request but `GET`, `HEAD` and `OPTIONS`, and any WebSocket, that comes from a page that isn't your app's (another team's app included). So a `GET` must never change anything.
 
 **Calls from outside Gearbox** (a webhook from another service) can't come through the gateway, since nobody is signed in: give them your server's own address.

@@ -727,6 +727,23 @@ describe("a team's own apps (docs/roadmap/connections.md)", () => {
     expect((await gateway(`${stats}/.well-known/gearbox/other`)).status).toBe(404);
   });
 
+  it("passes on the app's icon without a session, as an image and nothing else", async () => {
+    // For its tile on the team's home, before the member has opened it. The server answers an
+    // image only when it was sent neither the member nor a cookie.
+    for (const cookie of ["", `${signedIn}; own=1`]) {
+      const res = await gateway(`${stats}/favicon.ico?x=1`, { headers: { Cookie: cookie } });
+      expect(res.status).toBe(200);
+      expect(res.headers.get("Content-Type")).toBe("image/png");
+      expect(res.headers.get("Set-Cookie")).toBeNull();
+      expect(res.headers.get("Clear-Site-Data")).toBeNull();
+      expect(new Uint8Array(await res.arrayBuffer())).toEqual(new Uint8Array([137, 80, 78, 71]));
+    }
+    // Anything but an image is no icon, and only GET or HEAD skips sign-in.
+    expect((await gateway(`${team(`big-external-${ours}`)}/favicon.ico`)).status).toBe(404);
+    expect((await gateway(`${stats}/favicon.ico`, { method: "POST" })).status).toBe(401);
+    expect((await gateway(`${stats}/favicon.png`)).status).toBe(401);
+  });
+
   it("refuses another site's forms, calls and WebSockets", async () => {
     const others: Record<string, string>[] = [
       { Origin: "https://evil.example" },

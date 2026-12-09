@@ -531,9 +531,14 @@ export async function serveExternal(
     );
   }
 
-  // Only a member it's open to, signed in on this address.
+  // The app's icon, for its tile on the team's home: asked for by members who haven't opened the
+  // app yet too, so it goes without a session, the member or any cookie, and only an image
+  // comes back (`iconOf`).
+  const icon = url.pathname === ICON_PATH && ["GET", "HEAD"].includes(request.method);
+
+  // Anything else: only a member it's open to, signed in on this address.
   const cookie = request.headers.get("Cookie") ?? "";
-  const session = cookieValue(cookie, sessionCookie(local));
+  const session = icon ? null : cookieValue(cookie, sessionCookie(local));
   let holder: Holder | null = null;
   if (session) {
     try {
@@ -549,7 +554,7 @@ export async function serveExternal(
       );
     }
   }
-  if (!holder) return signIn(request, url, app, home, local);
+  if (!holder && !icon) return signIn(request, url, app, home, local);
 
   const headers = new Headers();
   for (const [name, value] of request.headers) {
@@ -557,17 +562,19 @@ export async function serveExternal(
     headers.set(name, value);
   }
   const kept = withoutGearboxCookies(cookie);
-  if (kept) headers.set("Cookie", kept);
+  if (kept && holder) headers.set("Cookie", kept);
   headers.set(EXTERNAL_HEADERS.gateway, app.gatewaySecret);
   headers.set(EXTERNAL_HEADERS.team, team);
-  headers.set(EXTERNAL_HEADERS.member, asciiJson(holder.member));
-  headers.set(EXTERNAL_HEADERS.token, holder.token);
+  if (holder) {
+    headers.set(EXTERNAL_HEADERS.member, asciiJson(holder.member));
+    headers.set(EXTERNAL_HEADERS.token, holder.token);
+  }
   const theme = cookie.match(/(?:^|;\s*)g3_theme=(light|dark)(?:;|$)/)?.[1];
   if (theme) headers.set(EXTERNAL_HEADERS.theme, theme);
   headers.set("X-Forwarded-Host", url.host);
   headers.set("X-Forwarded-Proto", url.protocol.slice(0, -1));
 
-  const target = `${server.url}${url.pathname}${url.search}`;
+  const target = icon ? `${server.url}${ICON_PATH}` : `${server.url}${url.pathname}${url.search}`;
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), TIMEOUT_MS);
   let response: Response;
@@ -602,7 +609,36 @@ export async function serveExternal(
     await response.body?.cancel();
     return failure(request, 502, `${app.name}'s answer is too big to pass on.`, home);
   }
-  return filtered(response);
+  return icon ? iconOf(response) : filtered(response);
+}
+
+/** The app's icon: loaded without a session, since it's only ever an image. */
+export const ICON_PATH = "/favicon.ico";
+const MAX_ICON_BYTES = 256 * 1024;
+
+/**
+ * The app's answer for its icon, passed on only as an image: its type and body, nothing else
+ * (no cookie, no redirect). Anything else is a 404, and the tile shows the app's initial.
+ */
+async function iconOf(response: Response): Promise<Response> {
+  const type = response.headers.get("Content-Type") ?? "";
+  const length = Number(response.headers.get("Content-Length") ?? 0);
+  if (response.status !== 200 || !/^image\//i.test(type) || length > MAX_ICON_BYTES) {
+    await response.body?.cancel();
+    return new Response(null, { status: 404, headers: { "Cache-Control": "no-store" } });
+  }
+  const body = await response.arrayBuffer();
+  if (body.byteLength > MAX_ICON_BYTES) {
+    return new Response(null, { status: 404, headers: { "Cache-Control": "no-store" } });
+  }
+  return new Response(body, {
+    headers: {
+      "Content-Type": type,
+      "Cache-Control": "public, max-age=3600",
+      "X-Content-Type-Options": "nosniff",
+      "Content-Security-Policy": "default-src 'none'",
+    },
+  });
 }
 
 // The team's external apps, remembered for a minute in this isolate, like its other apps.
