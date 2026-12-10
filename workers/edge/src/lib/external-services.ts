@@ -52,6 +52,18 @@ export type ExternalServiceDef = {
   needs: ServiceNeed[];
   permissions: Permission[];
   options: { key: string; label: string; help?: string; env: string; default: string }[];
+  /** Pages it serves for a box's displays (E.12), under its /screen. Lists read before: none. */
+  screens?: ExternalScreenDef[];
+};
+
+/** A screen a service serves on its box, for a display (docs/roadmap/edge.md, E.12). */
+export type ExternalScreenDef = {
+  name: string;
+  label: string;
+  summary: string;
+  /** On the service, under /screen ("/screen", "/screen/board?big=1"). */
+  path: string;
+  input: "touch" | "none";
 };
 
 /** An external app, as the platform's registry gives it to workers. */
@@ -72,6 +84,9 @@ const MAX_LIST_BYTES = 64 * 1024;
 export const MAX_BUNDLE_BYTES = 20 * 1024 * 1024;
 const MAX_SERVICES = 10;
 const MAX_OPTIONS = 10;
+const MAX_SCREENS = 5;
+/** A screen's path on its service: /screen or under it, plain characters, no dot segments. */
+const SCREEN_PATH = /^\/screen(\/[A-Za-z0-9._~\-/]*)?(\?[A-Za-z0-9._~\-=&%+]*)?$/;
 const TIMEOUT_MS = 10_000;
 
 const NAME = /^[a-z][a-z0-9-]{0,30}$/;
@@ -194,6 +209,48 @@ export function parseServiceList(
         default: fallback,
       });
     }
+    const screens = raw.screens ?? [];
+    if (!Array.isArray(screens) || screens.length > MAX_SCREENS) {
+      return { error: `${which} has up to ${MAX_SCREENS} screens.` };
+    }
+    const parsedScreens: ExternalScreenDef[] = [];
+    for (const screen of screens as Record<string, unknown>[]) {
+      const screenName =
+        typeof screen?.name === "string" && NAME.test(screen.name) ? screen.name : null;
+      const screenLabel = text(screen?.label, 60);
+      const screenSummary = text(screen?.summary, 200);
+      const path = typeof screen?.path === "string" ? screen.path : "";
+      if (!screenName || !screenLabel || !screenSummary) {
+        return { error: `${which} has a screen without a name, a label or a summary.` };
+      }
+      if (
+        path.length > 200 ||
+        !SCREEN_PATH.test(path) ||
+        path
+          .split("?")[0]
+          .split("/")
+          .some((part) => part === "." || part === "..")
+      ) {
+        return { error: `${which}'s screen ${screenName} needs a path under /screen.` };
+      }
+      if (parsedScreens.some((s) => s.name === screenName)) {
+        return { error: `${which}'s screen ${screenName} is listed twice.` };
+      }
+      const input =
+        screen.input === "touch"
+          ? "touch"
+          : screen.input === undefined || screen.input === "none"
+            ? "none"
+            : null;
+      if (!input) return { error: `${which}'s screen ${screenName}: input is "touch" or "none".` };
+      parsedScreens.push({
+        name: screenName,
+        label: screenLabel,
+        summary: screenSummary,
+        path,
+        input,
+      });
+    }
     services.push({
       name,
       label,
@@ -207,6 +264,7 @@ export function parseServiceList(
       needs: [...new Set(needs as ServiceNeed[])],
       permissions: [...new Set(permissions as Permission[])],
       options: parsedOptions,
+      ...(parsedScreens.length ? { screens: parsedScreens } : {}),
     });
   }
   return { services };

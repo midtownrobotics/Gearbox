@@ -7,11 +7,15 @@
 //   GET  /__status      the box asks how it's doing (every service answers this)
 //   GET  /hello?name=   a greeting from the box: the app calls it with `edge:own`
 //   POST /report        the box sends a report to the app (a call out), and answers what the app said
+//   GET  /screen        a page for a display on the box: its greeting, the box and a clock. An admin
+//                       shows it on one of the box's displays (Displays on the box's page). The box
+//                       reaches only /screen and below, never the rest of the service.
 // When it starts it also tells the app, with a call out to /started.
 //
 // To try it on your computer, without a box:
 //   EDGE_SERVICE_API=1 EDGE_SERVICE_SOCKET=/tmp/hello.sock bun examples/external-app/services/hello.mjs
 //   curl --unix-socket /tmp/hello.sock "http://box/hello?name=Ada"
+//   curl --unix-socket /tmp/hello.sock "http://box/screen"
 
 import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { hostname } from "node:os";
@@ -79,9 +83,55 @@ Bun.serve({
       }
     }
 
+    if (url.pathname === "/screen" && request.method === "GET") {
+      return new Response(screenPage(), {
+        headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store" },
+      });
+    }
+
     return Response.json({ error: "Not found." }, { status: 404 });
   },
 });
+
+const escapeHtml = (text) =>
+  String(text).replace(
+    /[&<>"']/g,
+    (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[ch],
+  );
+
+/**
+ * The display's page: full screen, nothing to click. The clock ticks in the page; the counts come
+ * from the service when the page reloads, every minute.
+ */
+function screenPage() {
+  return `<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="refresh" content="60">
+<title>Hello</title>
+<style>
+  html, body { margin: 0; height: 100%; }
+  body { display: flex; flex-direction: column; align-items: center; justify-content: center;
+    font-family: system-ui, sans-serif; background: #0f172a; color: #f8fafc; text-align: center; }
+  h1 { font-size: 10vw; margin: 0; }
+  #clock { font-size: 6vw; font-variant-numeric: tabular-nums; margin-top: 2vh; }
+  p { font-size: 2.5vw; color: #94a3b8; margin: 2vh 0 0; }
+</style>
+</head>
+<body>
+  <h1>${escapeHtml(GREETING)}!</h1>
+  <div id="clock"></div>
+  <p>${escapeHtml(hostname())} · greeted ${greeted} time${greeted === 1 ? "" : "s"} · up since ${escapeHtml(new Date(startedAt).toLocaleTimeString())}</p>
+<script>
+  const clock = document.getElementById("clock");
+  const tick = () => { clock.textContent = new Date().toLocaleTimeString(); };
+  tick();
+  setInterval(tick, 1000);
+</script>
+</body>
+</html>`;
+}
 
 console.log(`hello: serving on ${socket}`);
 callOut("/started", { box: hostname(), startedAt }).catch((err) =>

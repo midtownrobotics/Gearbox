@@ -25,9 +25,14 @@ async function loadDisplays(boxId: string) {
   const res = await api.boxes[":id"].displays.$get({ param: { id: boxId } });
   if (!res.ok) throw new Error(await getErrorMessage(res));
   const listing = await res.json();
-  // Only the screens of apps the team has on, like services.
+  // Only the screens of apps the team has on, like services (an external app's are listed only
+  // while it's the team's).
   const apps = [
-    ...new Set(listing.screens.map((s) => s.app as string).filter((a) => a !== "edge")),
+    ...new Set(
+      listing.screens
+        .map((s) => s.app as string)
+        .filter((a) => a !== "edge" && !a.startsWith("external:")),
+    ),
   ];
   const on = new Set(
     (await Promise.all(apps.map(async (app) => ((await appOn(app)) ? app : null)))).filter(
@@ -36,7 +41,9 @@ async function loadDisplays(boxId: string) {
   );
   return {
     ...listing,
-    screens: listing.screens.filter((s) => s.app === "edge" || on.has(s.app)),
+    screens: listing.screens.filter(
+      (s) => s.app === "edge" || s.app.startsWith("external:") || on.has(s.app),
+    ),
   };
 }
 
@@ -165,7 +172,14 @@ function DisplayRow({
       </p>
       <form className="space-y-3" onSubmit={(e) => void save(e)}>
         <div className="grid gap-3 sm:grid-cols-2">
-          <Field label="Shows" hint={chosen?.summary ?? "The box's own console."}>
+          <Field
+            label="Shows"
+            hint={
+              chosen
+                ? `${chosen.summary}${chosen.service ? ` Shows while ${chosen.service} runs on this box.` : ""}`
+                : "The box's own console."
+            }
+          >
             <select
               className={`${inputClass} max-w-full`}
               value={screen}

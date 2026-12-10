@@ -9,12 +9,12 @@ import { writeAudit } from "../lib/audit";
 import { teamBox } from "../lib/box-key";
 import {
   ROTATIONS,
-  SCREENS,
   URL_SCREEN,
   agentDisplay,
   boxDisplays,
   displayUrl,
   isOutputName,
+  teamScreens,
   touchscreenName,
 } from "../lib/displays";
 import { pokeBoxes } from "../lib/services";
@@ -33,10 +33,11 @@ type DisplayInput = {
 };
 
 const displayValidator = validator("json", (v, c) => {
-  const screen = typeof v?.screen === "string" ? SCREENS.get(v.screen) : undefined;
+  // Whether it's one of the team's screens is checked with the team's list (teamScreens).
+  const screen = typeof v?.screen === "string" && v.screen.length <= 200 ? v.screen : null;
   if (!screen) return c.json({ error: "Choose a screen." }, 400);
-  const url = screen.id === URL_SCREEN ? displayUrl(v?.url) : null;
-  if (screen.id === URL_SCREEN && !url) {
+  const url = screen === URL_SCREEN ? displayUrl(v?.url) : null;
+  if (screen === URL_SCREEN && !url) {
     return c.json({ error: "Enter a web address that starts with https:// or http://." }, 400);
   }
   const rotation = v?.rotation ?? 0;
@@ -45,7 +46,7 @@ const displayValidator = validator("json", (v, c) => {
   }
   const touchscreen = touchscreenName(v?.touchscreen);
   if (touchscreen === undefined) return c.json({ error: "That isn't a touchscreen's name." }, 400);
-  return { screen: screen.id, url, rotation, touchscreen } as DisplayInput;
+  return { screen, url, rotation, touchscreen } as DisplayInput;
 });
 
 const now = () => Math.floor(Date.now() / 1000);
@@ -59,7 +60,10 @@ export const displaysRouter = new Hono<AppEnv>()
     const box = await teamBox(db, teamId, c.req.param("id"));
     if (!box) return c.json({ error: "Box not found." }, 404);
     const hardware = parseHardware(box.hardware);
-    const chosen = await boxDisplays(db, teamId, box.id);
+    const [chosen, screens] = await Promise.all([
+      boxDisplays(db, teamId, box.id),
+      teamScreens(c.env, teamId),
+    ]);
     const reported = hardware?.displays ?? [];
     const outputs = [
       ...reported,
@@ -73,13 +77,15 @@ export const displaysRouter = new Hono<AppEnv>()
       desktop: hardware?.desktop ?? false,
       outputs,
       touchscreens: hardware?.touchscreens ?? [],
-      screens: [...SCREENS.values()].map((s) => ({
+      screens: [...screens.values()].map((s) => ({
         id: s.id,
         app: s.app,
         appName: s.appName,
         label: s.label,
         summary: s.summary,
         input: s.input,
+        /** A service's screen: the service, which must run on this box to show it. */
+        service: s.service?.label ?? null,
         needsUrl: s.id === URL_SCREEN,
       })),
       displays: chosen.map((d) => ({
@@ -102,6 +108,9 @@ export const displaysRouter = new Hono<AppEnv>()
     if (!isOutputName(output))
       return c.json({ error: "That isn't one of the box's displays." }, 400);
     const input = c.req.valid("json");
+    if (!(await teamScreens(c.env, teamId)).has(input.screen)) {
+      return c.json({ error: "Choose a screen." }, 400);
+    }
     const user = { id: c.get("userId"), displayName: c.get("userDisplayName") };
     const values = {
       screen: input.screen,
@@ -159,9 +168,17 @@ export const displaysRouter = new Hono<AppEnv>()
  */
 export const agentDisplaysRouter = new Hono<AppEnv>().get("/", requireAgentKey, async (c) => {
   const teamId = c.get("teamId");
-  const rows = await boxDisplays(createEdgeDb(c.env.EDGE_DB), teamId, c.get("boxId"));
+  const [rows, screens] = await Promise.all([
+    boxDisplays(createEdgeDb(c.env.EDGE_DB), teamId, c.get("boxId")),
+    teamScreens(c.env, teamId),
+  ]);
+  // An external app's screens are only listed while it's the team's (teamScreens).
   const apps = [
-    ...new Set(rows.map((r) => SCREENS.get(r.screen)?.app).filter((a) => a && a !== "edge")),
+    ...new Set(
+      rows
+        .map((r) => screens.get(r.screen)?.app)
+        .filter((a) => a && a !== "edge" && !a.startsWith("external:")),
+    ),
   ] as string[];
   const off = new Set(
     (
@@ -171,8 +188,8 @@ export const agentDisplaysRouter = new Hono<AppEnv>().get("/", requireAgentKey, 
     ).filter((app): app is string => app !== null),
   );
   const displays = rows
-    .filter((r) => !off.has(SCREENS.get(r.screen)?.app ?? ""))
-    .map((r) => agentDisplay(c.env, teamId, r))
+    .filter((r) => !off.has(screens.get(r.screen)?.app ?? ""))
+    .map((r) => agentDisplay(c.env, teamId, r, screens))
     .filter((d) => d !== null);
   return c.json({ displays });
 });

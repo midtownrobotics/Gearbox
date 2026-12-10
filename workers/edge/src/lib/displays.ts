@@ -6,6 +6,7 @@ import type { EdgeDb } from "../db";
 import { edgeBoxDisplays } from "../db/schema";
 import type { AppEnv } from "../types";
 import { MANIFESTS, SERVICES } from "./services";
+import { externalTeamServices } from "./team-services";
 
 // Screens on a box's displays (docs/roadmap/edge.md, E.12). Apps offer screens in their manifests
 // (`screens`, AppScreen in @g3/auth); Edge adds two of its own: the box's status and a web address.
@@ -14,10 +15,16 @@ import { MANIFESTS, SERVICES } from "./services";
 // (devices/edge-agent/src/core/display.ts). A display without a choice is left alone.
 
 export type CatalogScreen = {
-  /** `<app>:<name>`, or Edge's own `edge:status` and `edge:url`. */
+  /**
+   * `<app>:<name>`, Edge's own `edge:status` and `edge:url`, or an external app's service's
+   * `external:<slug>:<service>:<name>`.
+   */
   id: string;
-  app: AppName;
+  /** Its app's slug ("pit"), or `external:<slug>`. */
+  app: string;
   appName: string;
+  /** For a service's screen: the service's label, and (an external one's) its name on the box. */
+  service?: { label: string; bundle?: string };
   label: string;
   summary: string;
   source: AppScreen["source"] | { kind: "status" } | { kind: "url" };
@@ -56,7 +63,21 @@ export const SCREENS: ReadonlyMap<string, CatalogScreen> = new Map(
     ...BUILT_IN,
     ...MANIFESTS.flatMap((m) =>
       (m.screens ?? []).map(
-        (s): CatalogScreen => ({ ...s, id: `${m.slug}:${s.name}`, app: m.slug, appName: m.name }),
+        (s): CatalogScreen => ({
+          ...s,
+          id: `${m.slug}:${s.name}`,
+          app: m.slug,
+          appName: m.name,
+          ...(s.source.kind === "service"
+            ? {
+                service: {
+                  label:
+                    m.services?.find((x) => x.name === (s.source as { service: string }).service)
+                      ?.label ?? s.source.service,
+                },
+              }
+            : {}),
+        }),
       ),
     ),
   ].map((s) => [s.id, s]),
@@ -131,8 +152,9 @@ export function agentDisplay(
   env: AppEnv["Bindings"],
   teamId: string,
   row: typeof edgeBoxDisplays.$inferSelect,
+  screens: ReadonlyMap<string, CatalogScreen>,
 ): AgentDisplay | null {
-  const screen = SCREENS.get(row.screen);
+  const screen = screens.get(row.screen);
   if (!screen) return null;
   const base = {
     output: row.output,
@@ -154,11 +176,41 @@ export function agentDisplay(
       ...base,
       show: {
         kind: "url",
-        url: `${teamAppUrlVia(env.LOCAL_GATEWAY_URL, teamId, screen.app)}${path}`,
+        url: `${teamAppUrlVia(env.LOCAL_GATEWAY_URL, teamId, screen.app as AppName)}${path}`,
       },
     };
   }
-  const service = SERVICES.get(`${screen.app}:${source.service}`);
-  if (!service) return null;
-  return { ...base, show: { kind: "service", bundle: service.bundle, path: source.path } };
+  const bundle = screen.service?.bundle ?? SERVICES.get(`${screen.app}:${source.service}`)?.bundle;
+  if (!bundle) return null;
+  return { ...base, show: { kind: "service", bundle, path: source.path } };
+}
+
+/**
+ * Every screen the team can show: the built-in ones, and those of the services its external apps
+ * run (the version that runs on boxes: an unapproved one has none yet).
+ */
+export async function teamScreens(
+  env: AppEnv["Bindings"],
+  teamId: string,
+): Promise<ReadonlyMap<string, CatalogScreen>> {
+  const external = await externalTeamServices(env, teamId).catch(() => []);
+  const screens = new Map(SCREENS);
+  for (const service of external) {
+    const runs = service.external?.runs;
+    for (const screen of runs?.screens ?? []) {
+      const id = `${service.id}:${screen.name}`;
+      screens.set(id, {
+        id,
+        app: service.app,
+        appName: service.appName,
+        label: screen.label,
+        summary: screen.summary,
+        service: { label: service.label, bundle: service.bundle },
+        source: { kind: "service", service: service.name, path: screen.path },
+        session: "none",
+        input: screen.input,
+      });
+    }
+  }
+  return screens;
 }
