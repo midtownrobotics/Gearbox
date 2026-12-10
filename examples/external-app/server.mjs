@@ -9,19 +9,28 @@
 import { createHash, timingSafeEqual } from "node:crypto";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { createServer, request as httpRequest } from "node:http";
+import { request as httpsRequest } from "node:https";
 
 const PORT = Number(process.env.PORT ?? 3000);
-/** ID's API, where the platform API (/connect) is. */
-const ID_API = process.env.ID_API ?? "http://id.gearbox.localhost:8796/api";
 // From the environment, or pasted into the page's setup form, which saves them in .secrets.json
 // beside this file (kept out of git) for the next start.
 const SAVED = new URL("./.secrets.json", import.meta.url);
 const saved = existsSync(SAVED) ? JSON.parse(readFileSync(SAVED, "utf8")) : {};
+const LOCAL_ID_API = "http://id.gearbox.localhost:8796/api";
+/** An address of ID's API as given, without a trailing slash or the platform API's `/connect`. */
+function apiBase(address) {
+  return address
+    .trim()
+    .replace(/\/+$/, "")
+    .replace(/\/connect$/, "");
+}
+/** ID's API, where the platform API (/connect) is: local dev's, or staging's or production's. */
+let ID_API = apiBase(process.env.ID_API ?? saved.idApi ?? LOCAL_ID_API);
 let CLIENT_ID = process.env.CLIENT_ID ?? saved.clientId ?? "";
 let CLIENT_SECRET = process.env.CLIENT_SECRET ?? saved.clientSecret ?? "";
 let GATEWAY_SECRET = process.env.GATEWAY_SECRET ?? saved.gatewaySecret ?? "";
 /** The platform API (C.6). */
-const CONNECT = `${ID_API}/connect`;
+const connect = () => `${ID_API}/connect`;
 /** Where `*.localhost` names are: the dev gateway listens on 127.0.0.1. */
 const LOCALHOST = process.env.LOCALHOST ?? "127.0.0.1";
 
@@ -34,10 +43,12 @@ const LOCALHOST = process.env.LOCALHOST ?? "127.0.0.1";
 function call(url, { method = "GET", headers = {}, body } = {}) {
   const target = new URL(url);
   return new Promise((resolve, reject) => {
-    const req = httpRequest(
+    const https = target.protocol === "https:";
+    const req = (https ? httpsRequest : httpRequest)(
       {
         host: target.hostname.endsWith("localhost") ? LOCALHOST : target.hostname,
-        port: target.port || 80,
+        servername: https ? target.hostname : undefined,
+        port: target.port || (https ? 443 : 80),
         path: `${target.pathname}${target.search}`,
         method,
         headers: { Host: target.host, Accept: "application/json", ...headers },
@@ -94,7 +105,7 @@ const html = (text) =>
  */
 async function barFor(member) {
   if (!member) return teamBar(null, null);
-  const answer = await call(`${CONNECT}/team`, {
+  const answer = await call(`${connect()}/team`, {
     headers: { Authorization: `Bearer ${member.token}` },
   }).catch(() => null);
   return teamBar(answer?.status === 200 ? answer.json : null, member);
@@ -206,7 +217,7 @@ function gatewayFacts(req) {
 async function home(req, res) {
   const member = memberOf(req);
   const setup = [
-    ["Platform API", html(CONNECT)],
+    ["Platform API", html(connect())],
     ["Client ID", CLIENT_ID ? html(CLIENT_ID) : no("CLIENT_ID isn't set")],
     ["Client secret", CLIENT_SECRET ? yes("set") : no("CLIENT_SECRET isn't set")],
   ];
@@ -215,6 +226,7 @@ async function home(req, res) {
 <h2>This request</h2>${rows(gatewayFacts(req))}<h2>App token setup</h2>${rows(setup)}
 <details${CLIENT_ID && CLIENT_SECRET && GATEWAY_SECRET ? "" : " open"}><summary>Paste the secrets Manage Apps showed</summary>
 <form method="post" action="/setup" style="display:grid;gap:.5rem;max-width:30rem;margin:.75rem 0 1.5rem">
+<label>ID's API <input name="id_api" value="${html(ID_API)}" placeholder="${LOCAL_ID_API}" style="width:100%"></label>
 <label>Client ID <input name="client_id" value="${html(CLIENT_ID)}" style="width:100%"></label>
 <label>Client secret <input name="client_secret" type="password" placeholder="${CLIENT_SECRET ? "(set: leave empty to keep)" : ""}" style="width:100%"></label>
 <label>Gateway secret <input name="gateway_secret" type="password" placeholder="${GATEWAY_SECRET ? "(set: leave empty to keep)" : ""}" style="width:100%"></label>
@@ -249,13 +261,29 @@ async function setupForm(req, res) {
       400,
     );
   }
+  const address = apiBase(form.get("id_api") ?? "");
+  if (address) {
+    let url = null;
+    try {
+      url = new URL(address);
+    } catch {}
+    if (!url || !["http:", "https:"].includes(url.protocol)) {
+      return page(
+        res,
+        "Not an address",
+        `<h1>That isn't an address</h1><p>ID's API is an <code>http://</code> or <code>https://</code> address ending in <code>/api</code>.</p><p><a href="/">Back</a></p>`,
+        400,
+      );
+    }
+    ID_API = address;
+  }
   CLIENT_ID = clientId || CLIENT_ID;
   CLIENT_SECRET = form.get("client_secret")?.trim() || CLIENT_SECRET;
   GATEWAY_SECRET = form.get("gateway_secret")?.trim() || GATEWAY_SECRET;
   appTokenNow = "";
   writeFileSync(
     SAVED,
-    `${JSON.stringify({ clientId: CLIENT_ID, clientSecret: CLIENT_SECRET, gatewaySecret: GATEWAY_SECRET }, null, 2)}\n`,
+    `${JSON.stringify({ idApi: ID_API, clientId: CLIENT_ID, clientSecret: CLIENT_SECRET, gatewaySecret: GATEWAY_SECRET }, null, 2)}\n`,
     { mode: 0o600 },
   );
   res.writeHead(303, { Location: "/" });
@@ -674,6 +702,17 @@ function hasGatewaySecret(req) {
  * a browser's request under /gearbox/, so the secret says it's Gearbox; X-Gearbox-Box says which
  * box (the gateway removes it from anything a browser sends, too).
  */
+/**
+ * Whether a request came in on this computer's own address (`localhost:3000`) rather than a public
+ * one, such as a tunnel's: a public address takes only what the gateway sends.
+ */
+function onLocalAddress(req) {
+  const host = String(req.headers.host ?? "")
+    .replace(/:\d+$/, "")
+    .toLowerCase();
+  return ["localhost", "127.0.0.1", "[::1]"].includes(host) || host.endsWith(".localhost");
+}
+
 const fromBox = (req) => hasGatewaySecret(req) && Boolean(req.headers["x-gearbox-box"]);
 
 /** The last calls out the service made, newest first, for the home page. */
@@ -764,6 +803,10 @@ function prettyBody(body) {
 createServer(async (req, res) => {
   const url = new URL(req.url ?? "/", "http://app");
   console.log(`${req.method} ${url.pathname} (via ${req.headers["x-forwarded-host"] ?? "direct"})`);
+  if (!onLocalAddress(req) && !hasGatewaySecret(req)) {
+    res.writeHead(403, { "Content-Type": "text/plain", "Cache-Control": "no-store" });
+    return res.end("Open this app through Gearbox.\n");
+  }
   try {
     if (url.pathname === "/") return await home(req, res);
     if (url.pathname === "/setup" && req.method === "POST") return await setupForm(req, res);
@@ -782,7 +825,7 @@ createServer(async (req, res) => {
   }
 }).listen(PORT, () => {
   console.log(`Test external app on http://localhost:${PORT}`);
-  console.log(`Platform API: ${CONNECT}`);
+  console.log(`Platform API: ${connect()}`);
   if (!CLIENT_ID || !CLIENT_SECRET) {
     console.log("No CLIENT_ID or CLIENT_SECRET yet: paste them into the app's page.");
   }
