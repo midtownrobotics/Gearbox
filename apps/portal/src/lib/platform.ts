@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-import { type AppName, apiPath } from "@g3/site-config";
+import { type AppName, type ExternalAppScope, apiPath } from "@g3/site-config";
 import { redirectToSignIn } from "@g3/ui";
 
 // The platform's API for the team's own pages (workers/platform/src/team.ts), through the
@@ -33,6 +33,25 @@ export type LibraryApp = TeamApp & {
   onIntegrations: boolean;
 };
 
+/** One of the team's external apps, as its admins see it (never a secret). */
+export type ExternalApp = {
+  slug: string;
+  name: string;
+  summary: string;
+  serverUrl: string;
+  openTo: "everyone" | "mentors" | "admins";
+  scopes: ExternalAppScope[];
+  chatChannel: string | null;
+  clientId: string | null;
+  /** Where members open it. */
+  url: string;
+  /** Switched off by a Gearbox operator: when, and why. */
+  switchedOff: { at: number; reason: string } | null;
+};
+
+/** The team's external apps, the sign-in address their servers use and how many it may have. */
+export type ExternalAppList = { apps: ExternalApp[]; apiUrl: string; max: number };
+
 export type LogEntry = {
   id: string;
   action: "app_enabled" | "app_disabled" | "app_data_deleted" | "app_exported" | "settings_changed";
@@ -53,11 +72,15 @@ export type OperatorAccess = {
     | "suspend_team"
     | "reactivate_team"
     | "renumber_team"
-    | "change_program";
+    | "change_program"
+    | "switch_off_external_app"
+    | "switch_on_external_app";
   reason: string | null;
   /** A handover's members. */
   from: string | null;
   to: string | null;
+  /** A switched external app's name. */
+  app: string | null;
   createdAt: number;
 };
 

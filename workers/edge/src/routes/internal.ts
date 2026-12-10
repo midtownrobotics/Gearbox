@@ -13,6 +13,8 @@ import { createEdgeDb } from "../db";
 import {
   edgeAudit,
   edgeBoxes,
+  edgeExternalApprovals,
+  edgeExternalLists,
   edgePairingCodes,
   edgeServiceBoxes,
   netBlocklistDomains,
@@ -35,6 +37,8 @@ const TEAM_TABLES = [
   edgeBoxes,
   edgePairingCodes,
   edgeServiceBoxes,
+  edgeExternalApprovals,
+  edgeExternalLists,
   netBlocklistDomains,
   netGrants,
   netBlocklists,
@@ -108,6 +112,7 @@ export const internalRouter = new Hono<AppEnv>()
       [
         edgeBoxes,
         edgeServiceBoxes,
+        edgeExternalApprovals,
         netSettings,
         netClients,
         netBlocklists,

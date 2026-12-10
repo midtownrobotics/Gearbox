@@ -23,6 +23,22 @@ id = "45e7485d5f0e4f2abf76bd6400e64897"
 binding = "PLATFORM"
 service = "platform"
 
+# Edge, for external apps' calls to the team's box services (src/routes/connect.ts).
+[[services]]
+binding = "EDGE"
+service = "edge"
+
+# External apps' platform API (src/routes/connect.ts): calls and messages a minute, per app.
+[[ratelimits]]
+name = "CONNECT_LIMITER"
+namespace_id = "10007"
+simple = { limit = 300, period = 60 }
+
+[[ratelimits]]
+name = "CONNECT_MESSAGE_LIMITER"
+namespace_id = "10008"
+simple = { limit = 30, period = 60 }
+
 # Cloudflare Email Service, for email sign-in's codes (src/lib/email.ts). Locally, emails are
 # kept by Wrangler instead of sent.
 [[send_email]]
@@ -72,6 +88,22 @@ id = "d36a0313dd774bf78bacd76250ec085a"
 [[env.production.services]]
 binding = "PLATFORM"
 service = "platform-production"
+
+# Edge, for external apps' calls to the team's box services (src/routes/connect.ts).
+[[env.production.services]]
+binding = "EDGE"
+service = "edge-production"
+
+# External apps' platform API (src/routes/connect.ts): calls and messages a minute, per app.
+[[env.production.ratelimits]]
+name = "CONNECT_LIMITER"
+namespace_id = "10007"
+simple = { limit = 300, period = 60 }
+
+[[env.production.ratelimits]]
+name = "CONNECT_MESSAGE_LIMITER"
+namespace_id = "10008"
+simple = { limit = 30, period = 60 }
 
 # Sends from noreply@<platform domain>, which is onboarded to Email Sending (docs/deploy.md,
 # "Email").
@@ -148,6 +180,20 @@ id = "3c1cbf84a56c496b894f4b6ce3543317"
 [[env.staging.services]]
 binding = "PLATFORM"
 service = "platform-staging"
+
+[[env.staging.services]]
+binding = "EDGE"
+service = "edge-staging"
+
+[[env.staging.ratelimits]]
+name = "CONNECT_LIMITER"
+namespace_id = "10007"
+simple = { limit = 300, period = 60 }
+
+[[env.staging.ratelimits]]
+name = "CONNECT_MESSAGE_LIMITER"
+namespace_id = "10008"
+simple = { limit = 30, period = 60 }
 
 [[env.staging.send_email]]
 name = "EMAIL"

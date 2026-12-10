@@ -60,6 +60,13 @@ const DELETE_TEAM = [
   `UPDATE slack_installations SET installed_by = NULL WHERE installed_by IN ${MEMBERS}`,
   "DELETE FROM discord_installations WHERE team_id = ?1",
   `UPDATE discord_installations SET installed_by = NULL WHERE installed_by IN ${MEMBERS}`,
+  // External apps' sign-in (lib/external-apps.ts): the team's apps and anything its members gave
+  // any app.
+  `DELETE FROM app_tokens WHERE team_id = ?1 OR ${MEMBER_ROWS}`,
+  `DELETE FROM app_sessions WHERE team_id = ?1 OR ${MEMBER_ROWS}`,
+  `DELETE FROM app_sign_in_codes WHERE ${MEMBER_ROWS} OR client_id IN (SELECT id FROM app_clients WHERE team_id = ?1)`,
+  `DELETE FROM app_grants WHERE ${MEMBER_ROWS} OR client_id IN (SELECT id FROM app_clients WHERE team_id = ?1)`,
+  "DELETE FROM app_clients WHERE team_id = ?1",
   `UPDATE core_users SET merged_into_user_id = NULL WHERE merged_into_user_id IN ${MEMBERS}`,
   "DELETE FROM core_users WHERE team_id = ?1",
   "DELETE FROM teams WHERE id = ?1",
@@ -87,6 +94,11 @@ const MOVE_TEAM = [
   ...MOVE_EMAIL_SENDS,
   "UPDATE slack_installations SET team_id = ?2 WHERE team_id = ?1",
   "UPDATE discord_installations SET team_id = ?2 WHERE team_id = ?1",
+  // An external app keeps its client and members their yeses to it: its address follows the team's
+  // (lib/external-apps.ts). Sessions were for the old address's cookie, so members sign in again.
+  "UPDATE app_clients SET team_id = ?2 WHERE team_id = ?1",
+  "UPDATE app_tokens SET team_id = ?2 WHERE team_id = ?1",
+  "DELETE FROM app_sessions WHERE team_id = ?1",
   "DELETE FROM teams WHERE id = ?1",
 ];
 

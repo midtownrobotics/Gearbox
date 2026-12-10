@@ -104,6 +104,9 @@ systemctl enable --now g3-edge-dnsmasq.path
 # Updates from the Edge app's Boxes page: the agent asks in this folder, the root updater does it.
 install -d -m 755 -o g3-edge -g g3-edge /var/lib/g3-edge /var/lib/g3-edge/update
 systemctl enable --now g3-edge-update.path
+# External apps' services run in a sandbox of their own (systemd units with users of their own);
+# the agent writes their units itself, from its own version (docs/roadmap/connections.md, C.8b).
+"$BASE/current/g3-edge-agent" ext-install
 
 # 6. Retire the old collector (script and its database are left in place).
 if systemctl list-unit-files g3-usage.timer &>/dev/null && systemctl is-enabled g3-usage.timer &>/dev/null; then

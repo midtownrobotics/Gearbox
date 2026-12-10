@@ -158,7 +158,8 @@ function readDrafts(): { drafts: Draft[]; sections: DocsSection[]; files: string
         const file = join(dir, name);
         files.push(file);
         const source = relative(repoRoot, file);
-        const { fields, body } = docsFrontMatter(readFileSync(file, "utf8"), source);
+        const { fields, body, hidden } = docsFrontMatter(readFileSync(file, "utf8"), source);
+        if (hidden) continue;
         const slug = name === "index.md" ? "" : name.slice(0, -3);
         const order = Number(fields.order ?? 100);
         const page = {

@@ -33,7 +33,8 @@ function readHelpPages(appDir: string): HelpPages | null {
   const folder = basename(appDir);
   const pages: HelpPages["pages"] = [];
   for (const name of readdirSync(dir).filter((n) => n.endsWith(".md") && n !== "index.md")) {
-    const { fields } = docsFrontMatter(readFileSync(join(dir, name), "utf8"), name);
+    const { fields, hidden } = docsFrontMatter(readFileSync(join(dir, name), "utf8"), name);
+    if (hidden) continue;
     for (const path of pagePaths(fields.pages)) pages.push([path, name.slice(0, -3)]);
   }
   return { section: folder === "platform" ? "start" : folder, pages };

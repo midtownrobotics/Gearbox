@@ -1,12 +1,14 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import { loadConfig } from "./core/config";
-import { getMeta, openDb } from "./core/db";
+import { getMeta, openDb, setMeta } from "./core/db";
 import { hardwareReport } from "./core/hardware";
 import { WorkerLink } from "./core/link";
 import { pair } from "./core/pair";
+import { SystemdSandbox, sandboxInstalled } from "./core/sandbox";
+import { installSandbox, runSandboxApply } from "./core/sandbox-apply";
 import { createAgentApp, startServer } from "./core/server";
 import { Supervisor } from "./core/supervisor";
-import { runUpdate } from "./core/update";
+import { requestUpdate, runUpdate } from "./core/update";
 import { AGENT_VERSION } from "./core/version";
 import { agentHeaders } from "./core/worker-client";
 
@@ -17,6 +19,10 @@ import { agentHeaders } from "./core/worker-client";
 if (process.argv[2] === "pair") process.exit(await pair(process.argv.slice(3)));
 // `g3-edge-agent update`, as root from g3-edge-update.service (core/update.ts).
 if (process.argv[2] === "update") process.exit(await runUpdate());
+// `g3-edge-agent ext-apply`, as root from g3-edge-ext-apply.service (core/sandbox-apply.ts).
+if (process.argv[2] === "ext-apply") process.exit(runSandboxApply());
+// `g3-edge-agent ext-install`, as root from the installers and the updater: the sandbox's units.
+if (process.argv[2] === "ext-install") process.exit(installSandbox());
 
 const config = loadConfig();
 const startedAt = Math.floor(Date.now() / 1000);
@@ -30,7 +36,15 @@ const sync = {
 };
 const headers = () => agentHeaders(config, startedAt, sync);
 
-const supervisor = new Supervisor(config, db, headers);
+// External apps' services run in the sandbox (core/sandbox.ts), never in the agent's process.
+const sandbox = config.mock ? null : new SystemdSandbox(config.workerUrl, headers);
+const supervisor = new Supervisor(config, db, headers, 1000, sandbox);
+// Updated by an updater from before the sandbox, which didn't install it: ask the root updater
+// (once per version), which installs it when there's nothing newer (core/update.ts).
+if (sandbox && !sandboxInstalled() && getMeta(db, "sandbox_asked") !== AGENT_VERSION) {
+  setMeta(db, "sandbox_asked", AGENT_VERSION);
+  if (requestUpdate()) console.log("[agent] asked the updater to install the sandbox");
+}
 let link: WorkerLink | null = null;
 const app = createAgentApp(supervisor, startedAt, config.agentKey, () => ({
   link: link?.status() ?? null,

@@ -173,21 +173,26 @@ async function loadServices() {
   const res = await api.services.$get({ query: {} });
   if (!res.ok) throw new Error(await getErrorMessage(res));
   const listing = await res.json();
-  // Only the services of apps the team has on, like everywhere else.
-  const apps = [...new Set(listing.services.map((s) => s.id.split(":")[0]))];
+  // Only the services of apps the team has on, like everywhere else (an external app's are on
+  // while it's on the team's list).
+  const builtIn = listing.services.filter((s) => !s.external);
+  const apps = [...new Set(builtIn.map((s) => s.id.split(":")[0]))];
   const on = new Set(
     (await Promise.all(apps.map(async (app) => ((await appOn(app)) ? app : null)))).filter(
       (app): app is string => app !== null,
     ),
   );
-  return { ...listing, services: listing.services.filter((s) => on.has(s.id.split(":")[0])) };
+  return {
+    ...listing,
+    services: listing.services.filter((s) => s.external || on.has(s.id.split(":")[0])),
+  };
 }
 
 type Listing = Awaited<ReturnType<typeof loadServices>>;
 type Service = Listing["services"][number];
 
 /** The service's own setup page in its app (`page` is a path there, or `<app>:<path>`). */
-function servicePageUrl(service: Service) {
+function servicePageUrl(service: Service & { page: string }) {
   const [app, path] = service.page.includes(":")
     ? (service.page.split(/:(.*)/s, 2) as [string, string])
     : [service.app, service.page];
@@ -204,7 +209,7 @@ function BoxServices({ box, onChanged }: { box: Box; onChanged: () => void }) {
       {data && data.services.length === 0 && (
         <p className="text-sm text-secondary-500">
           None of your team's apps run anything on edge boxes. Network, Shop and Orders do: switch
-          one on under Manage Apps.
+          one on under Manage Apps. Your team's own apps can too.
         </p>
       )}
       {data && data.services.length > 0 && (
@@ -245,22 +250,36 @@ function ServiceRow({
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
   const [moving, setMoving] = useState(false);
+  const [approving, setApproving] = useState(false);
   const missing = service.missing[box.id];
+  const external = service.external;
+  const unapproved = external?.permissions.filter((p) => !p.approved) ?? [];
   const one = service.boxes === "one";
   const movesFrom = one && elsewhere.length > 0 ? boxNames.get(elsewhere[0].boxId) : undefined;
 
-  async function save(run: boolean) {
+  async function save(run: boolean, approve = false) {
     setBusy(true);
     setError(null);
     setSaved(false);
     const res = await api.services[":id"].boxes[":boxId"].$put({
       param: { id: service.id, boxId: box.id },
-      json: { run, options: run ? options : undefined },
+      json: { run, options: run ? options : undefined, ...(approve ? { approve: true } : {}) },
     });
     setBusy(false);
     setMoving(false);
+    setApproving(false);
     if (!res.ok) return setError(await getErrorMessage(res));
     setSaved(true);
+    onChanged();
+  }
+
+  /** Approves what a newer version asks for, while an older one runs. */
+  async function approveNew() {
+    setBusy(true);
+    setError(null);
+    const res = await api.services[":id"].approval.$post({ param: { id: service.id } });
+    setBusy(false);
+    if (!res.ok) return setError(await getErrorMessage(res));
     onChanged();
   }
 
@@ -273,7 +292,8 @@ function ServiceRow({
           disabled={busy}
           label={label}
           onChange={(on) => {
-            if (on && movesFrom) setMoving(true);
+            if (on && unapproved.length > 0) setApproving(true);
+            else if (on && movesFrom) setMoving(true);
             else void save(on);
           }}
         />
@@ -287,6 +307,15 @@ function ServiceRow({
             )}
           </p>
           <p className="text-sm text-secondary-600">{service.summary}</p>
+          {external && (
+            <p className="text-xs text-secondary-500 mt-1">
+              From {service.appName}, your team's own app. Gearbox doesn't check it.
+              {external.running && external.running !== external.version
+                ? ` Version ${external.running} runs; ${external.version} waits for your approval.`
+                : ""}
+              {external.listError ? ` Its list couldn't be read: ${external.listError}` : ""}
+            </p>
+          )}
           {elsewhere.length > 0 && (
             <p className="text-xs text-secondary-400 mt-1">
               {mine ? "Also on" : "Runs on"}{" "}
@@ -295,14 +324,54 @@ function ServiceRow({
             </p>
           )}
         </div>
-        <a
-          href={servicePageUrl(service)}
-          className={`${buttonClass("secondary", "sm")} shrink-0`}
-          title={`Set up ${service.label} in ${service.appName}`}
-        >
-          Open in {service.appName}
-        </a>
+        {service.page && (
+          <a
+            href={servicePageUrl({ ...service, page: service.page })}
+            className={`${buttonClass("secondary", "sm")} shrink-0`}
+            title={`Set up ${service.label} in ${service.appName}`}
+          >
+            Open in {service.appName}
+          </a>
+        )}
       </div>
+      {(approving || (mine && unapproved.length > 0)) && (
+        <div className="ml-14 space-y-2 rounded-lg bg-inset p-3 text-sm text-secondary-700">
+          <p>
+            {mine
+              ? `Version ${external?.version} of ${service.label} also asks to:`
+              : `${service.label} asks to:`}
+          </p>
+          <ul className="list-disc pl-5">
+            {unapproved.map((p) => (
+              <li key={p.key}>
+                {p.label}
+                {p.warning && <span className="block text-red-700">{p.warning}</span>}
+              </li>
+            ))}
+          </ul>
+          <p className="text-xs text-secondary-500">
+            It runs on the box as its own user, with only what you approve.
+          </p>
+          <div className="flex flex-wrap gap-2">
+            <Button
+              size="sm"
+              disabled={busy}
+              onClick={() => void (mine ? approveNew() : save(true, true))}
+            >
+              {mine
+                ? "Approve"
+                : movesFrom
+                  ? `Approve and move here from ${movesFrom}`
+                  : "Approve and run"}
+            </Button>
+            {!mine && (
+              <Button size="sm" variant="secondary" onClick={() => setApproving(false)}>
+                Cancel
+              </Button>
+            )}
+          </div>
+        </div>
+      )}
       {moving && movesFrom && (
         <div className="ml-14 flex flex-wrap items-center gap-2 text-sm text-secondary-700">
           {service.label} runs on {movesFrom} now. Move it here?

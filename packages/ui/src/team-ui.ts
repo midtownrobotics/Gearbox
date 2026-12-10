@@ -28,6 +28,19 @@ let loadedStamp: string | undefined;
 let pending: Promise<void> | null = null;
 let originalTitle: string | null = null;
 const listeners = new Set<() => void>();
+/**
+ * Where a team's own app (an external app, `<gearbox-bar>`) loads the appearance from: the
+ * gateway's address on the app's host. Null on Gearbox's own pages. Such a page keeps its own tab
+ * title and icons.
+ */
+let outsideSource: string | null = null;
+
+/** For a page outside Gearbox (an external app's): load the team's appearance from `url`. */
+export function loadTeamUiFrom(url: string): Promise<void> {
+  outsideSource = url;
+  loadedAt = 0;
+  return refreshTeamUiSettings();
+}
 
 function notify() {
   for (const listener of listeners) listener();
@@ -106,7 +119,8 @@ function applyNeutrals(root: HTMLElement) {
 function applySettings() {
   const root = document.documentElement;
   applyColors(root.dataset.theme === "dark" ? "dark" : "light");
-  applyNeutrals(root);
+  // Another site's page keeps its own gray and color ramps: it only gets the --g3-* colors.
+  if (!outsideSource) applyNeutrals(root);
   syncThemeColor();
   root.style.setProperty(
     "--font-display",
@@ -118,6 +132,7 @@ function applySettings() {
   // and brand text take the dark accent, which theme.css builds from --g3-dark-accent: nothing
   // is set for them here.
   const base = brandColor(current);
+  if (outsideSource) return;
   const dark = root.dataset.theme === "dark";
   const steps = [50, 100, 200, 300, 400, 500, 600, 700, 800, 900];
   const blends = [90, 75, 55, 35, 18, 0, 15, 30, 45, 60];
@@ -167,7 +182,8 @@ export function refreshTeamUiSettings(force = false): Promise<void> {
   const endpoint =
     import.meta.env.VITE_G3ID_API_URL ?? (local ? "http://localhost:8787" : apiPath("id"));
   const query = stamp ? `?v=${stamp}` : "";
-  pending = fetch(`${endpoint}/team/ui${query}`, { cache: force ? "no-store" : "default" })
+  const url = outsideSource ?? `${endpoint}/team/ui`;
+  pending = fetch(`${url}${query}`, { cache: force ? "no-store" : "default" })
     .then(async (response) => {
       if (!response.ok) return;
       const data = (await response.json()) as TeamUiSettings;

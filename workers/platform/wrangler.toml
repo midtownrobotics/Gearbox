@@ -74,6 +74,8 @@ SLACK_CLIENT_ID = "4695117013.8723416088496"
 # Where members' reports become issues (src/reports.ts). Secret: GITHUB_TOKEN (none in local
 # dev, so reports stay in the local database).
 GITHUB_REPO = "midtownrobotics/Gearbox"
+# Secret: SECRETS_KEY encrypts external apps' gateway secrets in D1 (`openssl rand -base64 32`;
+# keep it, since it decrypts them).
 
 [env.production]
 name = "platform-production"

@@ -2,6 +2,7 @@
 import { type HelpPages, helpSlugFor } from "./help.ts";
 import { site } from "./site.ts";
 import {
+  externalAppLabel,
   parseExternalAppLabel,
   parseLegacyTeamLabel,
   teamHostLabel,
@@ -30,6 +31,9 @@ export {
   completeAppOrder,
   customTileKey,
   defaultAppOrder,
+  externalTileKey,
+  isExternalTileKey,
+  maxExternalTiles,
   defaultTeamUiSettings,
   fillColor,
   faviconUrl,
@@ -43,6 +47,7 @@ export {
   type ButtonText,
   type CustomLink,
   type CustomTileKey,
+  type ExternalTileKey,
   type PortalTileKey,
   type TeamUiColors,
   type TeamUiSettings,
@@ -185,7 +190,7 @@ export function apiPath(app: AppName | "platform"): string {
 // its number for an FRC team, "ftc<number>" for an FTC team): <label>.<platform domain>. Its home
 // (Portal) is the root, and each app a path: /orders, /skill-tree. One origin per team, so a
 // team's apps share nothing with another team's. A team's own app on its own server is on a host
-// of its own, <slug>-external-<label> (docs/roadmap/connections.md), never a path here. The
+// of its own, <app>-external-<label> (docs/roadmap/connections.md), never a path here. The
 // gateway answers them all, and sends the old one-host-per-app form (<label>-<app>) to the
 // current one (currentTeamUrl).
 
@@ -294,6 +299,85 @@ export function teamAddressOf(url: URL | string): { team: string; app: AppName }
 export function externalAppOf(hostname: string): { team: string; slug: string } | null {
   const label = labelOf(hostname);
   return label ? parseExternalAppLabel(label) : null;
+}
+
+/**
+ * A team's own app's origin (https://stats-external-1648.frcgearbox.com), or the same through the
+ * dev gateway (see teamOriginVia).
+ */
+export function externalAppOriginVia(
+  gateway: string | undefined,
+  teamId: string,
+  slug: string,
+): string {
+  const label = externalAppLabel(teamId, slug);
+  return gateway ? onGateway(gateway, label) : `https://${platformHost(label)}`;
+}
+
+/**
+ * What a team's external app may use through the platform API (docs/roadmap/connections.md), as
+ * the consent page and the admin's form describe each.
+ */
+export const EXTERNAL_APP_SCOPES = {
+  "members:read": "See your team's members, with their names and roles",
+  "chat:dm": "Send messages to your team's members on your team's chat",
+  "chat:post": "Post in a channel your team's admins chose",
+  "edge:shop:print": "Print on your team's printers",
+  "edge:orders:lookup": "Look up parts through your team's boxes",
+  "edge:own": "Use its own services on your team's boxes",
+  "edge:boxes": "Choose which of your team's boxes run its services",
+} as const;
+export type ExternalAppScope = keyof typeof EXTERNAL_APP_SCOPES;
+
+/** Whether a string is one of those scopes. */
+export const isExternalAppScope = (scope: string): scope is ExternalAppScope =>
+  Object.prototype.hasOwnProperty.call(EXTERNAL_APP_SCOPES, scope);
+
+/** Hosts an external app's server may never be on: the platform's own, staging's and G3's. */
+function reservedServerHost(host: string): boolean {
+  const own = [site.platformDomain, site.staging.domain, site.domain, DEV_DOMAIN];
+  if (own.some((domain) => host === domain || host.endsWith(`.${domain}`))) return true;
+  // A single label, or a local network's name.
+  if (!host.includes(".")) return true;
+  return /\.(localhost|local|internal|lan|home\.arpa|arpa|test|invalid|example)$/.test(host);
+}
+
+/** An IPv4 or IPv6 address written as a host ("10.0.0.2", "[::1]"), in any form URL accepts. */
+const isIpLiteral = (host: string) =>
+  host.startsWith("[") || /^[0-9.]+$/.test(host) || /^0x[0-9a-f.x]+$/i.test(host);
+
+/**
+ * An external app's server address as stored (docs/roadmap/connections.md), or why it can't be
+ * one: https on a public name (never an IP address, a local network's name or one of the
+ * platform's hosts, which would loop), no user name or password, no query. In local dev
+ * (`local`), http://localhost and 127.0.0.1 too, for a creator's own server. The platform checks
+ * it when an app is registered, and the gateway again before every request.
+ */
+export function externalServerUrl(
+  value: string,
+  local: boolean,
+): { url: string } | { error: string } {
+  let url: URL;
+  try {
+    url = new URL(value.trim());
+  } catch {
+    return { error: "Enter the app's address, starting with https://." };
+  }
+  const host = url.hostname.toLowerCase();
+  const localServer =
+    local && url.protocol === "http:" && (host === "localhost" || host === "127.0.0.1");
+  if (!localServer) {
+    if (url.protocol !== "https:") return { error: "The app's address must start with https://." };
+    if (isIpLiteral(host)) return { error: "Use the server's name, not its IP address." };
+    if (reservedServerHost(host)) {
+      return { error: "The app's address must be a public name of your own server." };
+    }
+  }
+  if (url.username || url.password) {
+    return { error: "The app's address can't hold a user name or password." };
+  }
+  if (url.search || url.hash) return { error: "The app's address can't have a ? or # part." };
+  return { url: url.toString().replace(/\/$/, "") };
 }
 
 /**
@@ -430,6 +514,15 @@ export function signInCallbackApiUrl(_teamId?: string): string {
   return `https://${platformHost("id")}/api`;
 }
 
+/**
+ * ID's address for no team (https://id.frcgearbox.com), or the same through the dev gateway (see
+ * teamOriginVia): where sign-in providers call back, and external apps' platform API
+ * (`/api/connect`).
+ */
+export function idOriginVia(gateway: string | undefined): string {
+  return gateway ? onGateway(gateway, "id") : `https://${platformHost("id")}`;
+}
+
 /** The app list every app links back to. */
 export const allAppsUrl = appUrl("portal");
 
@@ -440,31 +533,83 @@ export const wordmark = (app: string) => `${site.team.shortName} ${app}`.toUpper
 export const appTitle = (app: string) => `${site.team.shortName} ${app}`;
 
 export { teamLinks, teamLinksFor } from "./team-links.ts";
+export { type TeamLook, type TeamLookColors, teamLook } from "./team-look.ts";
+export {
+  PLAIN_SESSION_COOKIE,
+  SESSION_COOKIE,
+  sessionCookieName,
+  sessionIdsIn,
+  withoutPlainSessionCookie,
+  withoutSessionCookies,
+} from "./session-cookie.ts";
 
 /** A development machine's hostname: localhost, 127.0.0.1, or a name under localhost. */
 export function isLocalHostname(hostname: string): boolean {
   return hostname === "localhost" || hostname === "127.0.0.1" || hostname.endsWith(".localhost");
 }
 
+/** Hosts of no team with Gearbox's own pages, which may call any team's API. */
+const PLATFORM_PAGE_LABELS = new Set(["", "www", "id", "admin", "docs"]);
+
 /**
- * CORS: which browser origins may call the workers with credentials. The platform's addresses
- * (platformHost; staging's on staging) over https. Localhost only when `local`: the request came
- * in on a development machine's address, never in production or on staging. Nothing else (no
- * *.pages.dev previews: anyone can publish one).
+ * Whose pages are at `origin`: `{ team }` for a team's address, `{ team: null }` for the
+ * platform's own hosts (its root, www, id, admin, docs) and, when `local` (the request came in on a
+ * development machine's address), localhost; null for anything else. An external app's host
+ * (docs/roadmap/connections.md), an old one-host-per-app address (1648-orders) and other sites are
+ * nobody's: they never call Gearbox's APIs. https on the platform's domain (staging's on staging),
+ * no port; http on localhost and the dev gateway's hosts only when `local`. No *.pages.dev
+ * previews: anyone can publish one.
  */
-export function isAllowedOrigin(origin: string, local = false): boolean {
-  if (origin.startsWith("https://") && platformLabel(origin.slice("https://".length)) !== null) {
-    return true;
+export function originOwner(origin: string, local = false): { team: string | null } | null {
+  let url: URL;
+  try {
+    url = new URL(origin);
+  } catch {
+    return null;
   }
-  return local && /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(origin);
+  if (url.origin !== origin) return null;
+  const { protocol, hostname, port } = url;
+  let label: string | null = null;
+  if (protocol === "https:" && !port) label = platformLabel(hostname);
+  else if (local && protocol === "http:") {
+    if (hostname === "localhost" || hostname === "127.0.0.1") return { team: null };
+    if (hostname === DEV_DOMAIN) label = "";
+    else if (hostname.endsWith(`.${DEV_DOMAIN}`)) label = hostname.slice(0, -DEV_DOMAIN.length - 1);
+  }
+  if (label === null) return null;
+  if (PLATFORM_PAGE_LABELS.has(label)) return { team: null };
+  const team = teamOfHostLabel(label);
+  return team ? { team } : null;
 }
 
 /**
- * For Hono's cors({ origin }): the origin if it's allowed, else none. Localhost is allowed only
- * when the request itself is on a local address (dev servers, the dev gateway).
+ * Whether a page at `origin` may call an API with the member's session: a page of the request's
+ * own team (`team`, when the request has one) or of the platform's own hosts (see originOwner).
+ * Another team's pages and external apps' never may.
+ */
+export function isAllowedOrigin(origin: string, local = false, team?: string | null): boolean {
+  const owner = originOwner(origin, local);
+  if (!owner) return false;
+  return !team || owner.team === null || owner.team === team;
+}
+
+/** The header the gateway names a request's team in (`TEAM_HEADER` in `@g3/auth`). */
+const TEAM_HEADER = "X-Team-Id";
+
+/**
+ * For Hono's cors({ origin }): the origin if it's allowed (isAllowedOrigin, for the request's
+ * team), else none. Localhost is allowed only when the request itself is on a local address (dev
+ * servers, the dev gateway).
  */
 export const corsOrigin = (
   origin: string | undefined,
-  c: { req: { url: string } },
+  c: { req: { url: string; header?(name: string): string | undefined } },
 ): string | null =>
-  origin && isAllowedOrigin(origin, isLocalHostname(new URL(c.req.url).hostname)) ? origin : null;
+  origin &&
+  isAllowedOrigin(
+    origin,
+    isLocalHostname(new URL(c.req.url).hostname),
+    c.req.header?.(TEAM_HEADER) ?? null,
+  )
+    ? origin
+    : null;

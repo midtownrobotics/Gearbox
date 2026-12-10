@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import { exports } from "cloudflare:workers";
-import { site } from "@g3/site-config";
+import { site, teamKey } from "@g3/site-config";
 import { describe, expect, it } from "vitest";
+import { isServerOnlyPath } from "../src/external";
 import { toHttps } from "../src/index";
 
 const gateway = (url: string, init?: RequestInit) => exports.default.fetch(new Request(url, init));
@@ -119,6 +120,34 @@ describe("team addresses", () => {
     });
   });
 
+  it("sends external apps' tokens to G3ID on id.<platform>, and their consent page to the team's /id", async () => {
+    const id = `https://id.${site.platformDomain}`;
+    // An app's server: no team (the client says which), no cookies, no Origin.
+    expect(
+      await routed(`${id}/api/connect/token`, {
+        method: "POST",
+        headers: { "Content-Type": "application/x-www-form-urlencoded" },
+        body: "grant_type=client_credentials",
+      }),
+    ).toMatchObject({ app: "G3ID", path: "/api/connect/token", team: null });
+    // The consent page, where the member's session is.
+    expect(await routed(`${app(ours, "id")}/external?app=stats&to=%2F`)).toMatchObject({
+      app: "G3ID",
+      path: "/external?app=stats&to=%2F",
+      team: `frc${ours}`,
+    });
+    // An external app's page can't answer for the member.
+    const fromApp = await gateway(`${app(ours, "id")}/api/external/consent`, {
+      method: "POST",
+      headers: {
+        Origin: `https://stats-external-${ours}.${site.platformDomain}`,
+        "Content-Type": "application/json",
+      },
+      body: "{}",
+    });
+    expect(fromApp.status).toBe(403);
+  });
+
   it("answers G3's old addresses on its own domain with 410 Gone and the new address", async () => {
     const page = await gateway(`https://shop.${site.domain}/parts`, {
       headers: { Accept: "text/html" },
@@ -169,7 +198,10 @@ describe("sessions and identity", () => {
   const api = (url: string, session?: string, init: RequestInit = {}) =>
     routed(url, {
       ...init,
-      headers: { ...(session && { Cookie: `theme=dark; g3_session=${session}` }), ...init.headers },
+      headers: {
+        ...(session && { Cookie: `theme=dark; __Host-g3_session=${session}` }),
+        ...init.headers,
+      },
     });
 
   it("tells the app who's signed in, for the team's own members", async () => {
@@ -177,7 +209,7 @@ describe("sessions and identity", () => {
       user: "u-ours",
       sessionType: "oauth",
       roles: "admin",
-      cookie: "theme=dark; g3_session=ours",
+      cookie: "theme=dark; __Host-g3_session=ours",
     });
     expect(await api(`${app("4242", "orders")}/api/me`, "kiosk")).toMatchObject({
       user: "u-kiosk",
@@ -197,10 +229,41 @@ describe("sessions and identity", () => {
     });
   });
 
+  it("reads the host-only cookie, and drops both names for another team's member", async () => {
+    const cookie = (session: string) => ({ headers: { Cookie: `__Host-g3_session=${session}` } });
+    expect(await routed(`${app(ours, "orders")}/api/me`, cookie("ours"))).toMatchObject({
+      user: "u-ours",
+    });
+    expect(
+      await routed(`${app(ours, "orders")}/api/me`, {
+        headers: { Cookie: "theme=dark; __Host-g3_session=theirs; g3_session=theirs" },
+      }),
+    ).toMatchObject({ user: null, cookie: "theme=dark" });
+  });
+
+  it("never reads or passes on a plain g3_session over https (any host can set one)", async () => {
+    // The old domain-wide name, or one an external app's page set: signed out, and dropped.
+    expect(
+      await routed(`${app(ours, "orders")}/api/me`, {
+        headers: { Cookie: "theme=dark; g3_session=ours" },
+      }),
+    ).toMatchObject({ user: null, cookie: "theme=dark" });
+    expect(
+      await routed(`${app(ours, "orders")}/api/me`, {
+        headers: { Cookie: "g3_session=ours; __Host-g3_session=ours" },
+      }),
+    ).toMatchObject({ user: "u-ours", cookie: "__Host-g3_session=ours" });
+    // Nothing is traded for it.
+    const res = await gateway(`${app(ours, "orders")}/api/me`, {
+      headers: { Cookie: "g3_session=ours" },
+    });
+    expect(res.headers.get("Set-Cookie")).toBeNull();
+  });
+
   it("leaves an unknown session for the app to reject", async () => {
     expect(await api(`${app(ours, "orders")}/api/me`, "expired")).toMatchObject({
       user: null,
-      cookie: "theme=dark; g3_session=expired",
+      cookie: "theme=dark; __Host-g3_session=expired",
     });
   });
 
@@ -328,7 +391,7 @@ describe("the platform's sign-in callback host", () => {
     const echoed = await routed(
       `https://id.${site.platformDomain}/api/auth/google/callback?code=x`,
       {
-        headers: { "X-Team-Id": "frc4242", Cookie: "g3_session=theirs" },
+        headers: { "X-Team-Id": "frc4242", Cookie: "__Host-g3_session=theirs" },
       },
     );
     expect(echoed).toMatchObject({
@@ -336,7 +399,7 @@ describe("the platform's sign-in callback host", () => {
       path: "/api/auth/google/callback?code=x",
       team: null,
       user: null,
-      cookie: "g3_session=theirs",
+      cookie: "__Host-g3_session=theirs",
     });
   });
 });
@@ -354,9 +417,14 @@ describe("the platform", () => {
   it("serves the operators' console on admin.<platform>, for no team", async () => {
     expect(
       await routed(`https://admin.${site.platformDomain}/api/console/me`, {
-        headers: { Cookie: "g3_session=theirs" },
+        headers: { Cookie: "__Host-g3_session=theirs" },
       }),
-    ).toMatchObject({ app: "PLATFORM", team: null, user: null, cookie: "g3_session=theirs" });
+    ).toMatchObject({
+      app: "PLATFORM",
+      team: null,
+      user: null,
+      cookie: "__Host-g3_session=theirs",
+    });
   });
 
   it("serves the docs on docs.<platform>, for no team, whole", async () => {
@@ -576,15 +644,337 @@ describe("the old one-host-per-app addresses", () => {
 });
 
 describe("a team's own apps (docs/roadmap/connections.md)", () => {
-  it("isn't served yet: <slug>-external-<number> is no app", async () => {
-    const res = await gateway(`${team(`stats-external-${ours}`)}/`, {
-      headers: { Accept: "text/html" },
+  const stats = team(`stats-external-${ours}`);
+  // A member signed in on the app's address (the stand-in for G3ID knows session "s-good").
+  const signedIn = "__Host-g3_app_session=s-good";
+  const inApp = (url: string, init: RequestInit = {}) =>
+    gateway(url, { ...init, headers: { Cookie: signedIn, ...init.headers } });
+  const visit = (url: string, init: RequestInit = {}) =>
+    inApp(url, {
+      redirect: "manual",
+      ...init,
+      headers: { Accept: "text/html", "Sec-Fetch-Mode": "navigate", ...init.headers },
+    });
+  type Forwarded = { app: string; method: string; path: string; headers: Record<string, string> };
+  const forwarded = async (url: string, init: RequestInit = {}) =>
+    (await (await inApp(url, init)).json()) as Forwarded;
+
+  it("sends someone without a session to sign in on the team's address", async () => {
+    const res = await gateway(`${stats}/scores?event=2026gaalb`, {
+      redirect: "manual",
+      headers: { Accept: "text/html", "Sec-Fetch-Mode": "navigate" },
+    });
+    expect(res.status).toBe(302);
+    expect(res.headers.get("Cache-Control")).toBe("no-store");
+    const to = new URL(res.headers.get("Location") ?? "");
+    expect(`${to.origin}${to.pathname}`).toBe(`${team(ours)}/id/external`);
+    expect(to.searchParams.get("app")).toBe("stats");
+    expect(to.searchParams.get("to")).toBe("/scores?event=2026gaalb");
+    // A script's call, a form's post or a WebSocket gets 401, and the server nothing.
+    const call = await gateway(`${stats}/api/scores`);
+    expect(call.status).toBe(401);
+    expect(await call.json()).toMatchObject({ code: "sign_in" });
+    const posted = await gateway(`${stats}/api/scores`, { method: "POST", body: "{}" });
+    expect(posted.status).toBe(401);
+  });
+
+  it("signs out a session ID no longer takes, and sends the member to sign in again", async () => {
+    const res = await gateway(`${stats}/scores`, {
+      redirect: "manual",
+      headers: {
+        Accept: "text/html",
+        "Sec-Fetch-Mode": "navigate",
+        Cookie: "__Host-g3_app_session=s-gone",
+      },
+    });
+    expect(res.status).toBe(302);
+    expect(res.headers.get("Location")).toContain(`${team(ours)}/id/external?app=stats`);
+    expect(res.headers.get("Set-Cookie")).toContain("__Host-g3_app_session=; Max-Age=0");
+    // When ID can't say, nothing goes to the app.
+    const broken = await gateway(`${stats}/api/x`, {
+      headers: { Cookie: "__Host-g3_app_session=s-broken" },
+    });
+    expect(broken.status).toBe(503);
+  });
+
+  it("trades ID's code for a session on the app's address alone, then opens the page", async () => {
+    const res = await gateway(
+      `${stats}/.well-known/gearbox/signed-in?code=good-stats&to=${encodeURIComponent("/scores?x=1")}`,
+      { redirect: "manual" },
+    );
+    expect(res.status).toBe(303);
+    expect(res.headers.get("Location")).toBe("/scores?x=1");
+    const cookie = res.headers.get("Set-Cookie") ?? "";
+    expect(cookie).toBe(
+      "__Host-g3_app_session=s-good; Max-Age=2592000; Path=/; HttpOnly; SameSite=Lax; Secure",
+    );
+    // Never to another site.
+    for (const to of ["https://evil.example", "//evil.example", "/\\evil.example"]) {
+      const away = await gateway(
+        `${stats}/.well-known/gearbox/signed-in?code=good-stats&to=${encodeURIComponent(to)}`,
+        { redirect: "manual" },
+      );
+      expect(away.headers.get("Location")).toBe("/");
+    }
+    // Another app's code, or a used one, signs nobody in (and doesn't send them round again).
+    const wrong = await gateway(`${stats}/.well-known/gearbox/signed-in?code=good-down&to=/`, {
       redirect: "manual",
     });
+    expect(wrong.status).toBe(400);
+    expect(wrong.headers.get("Set-Cookie")).toBeNull();
+    expect(await wrong.text()).toContain("Couldn't sign you in to Robot &lt;Stats&gt;");
+    // The rest of /.well-known/gearbox/ is the gateway's, never the app's.
+    expect((await gateway(`${stats}/.well-known/gearbox/other`)).status).toBe(404);
+  });
+
+  it("passes on the app's icon without a session, as an image and nothing else", async () => {
+    // For its tile on the team's home, before the member has opened it. The server answers an
+    // image only when it was sent neither the member nor a cookie.
+    for (const cookie of ["", `${signedIn}; own=1`]) {
+      const res = await gateway(`${stats}/favicon.ico?x=1`, { headers: { Cookie: cookie } });
+      expect(res.status).toBe(200);
+      expect(res.headers.get("Content-Type")).toBe("image/png");
+      expect(res.headers.get("Set-Cookie")).toBeNull();
+      expect(res.headers.get("Clear-Site-Data")).toBeNull();
+      expect(new Uint8Array(await res.arrayBuffer())).toEqual(new Uint8Array([137, 80, 78, 71]));
+    }
+    // Anything but an image is no icon, and only GET or HEAD skips sign-in.
+    expect((await gateway(`${team(`big-external-${ours}`)}/favicon.ico`)).status).toBe(404);
+    expect((await gateway(`${stats}/favicon.ico`, { method: "POST" })).status).toBe(401);
+    expect((await gateway(`${stats}/favicon.png`)).status).toBe(401);
+  });
+
+  it("refuses another site's forms, calls and WebSockets", async () => {
+    const others: Record<string, string>[] = [
+      { Origin: "https://evil.example" },
+      { Origin: team(`other-external-${ours}`) },
+      { Origin: team(ours) },
+      { "Sec-Fetch-Site": "cross-site" },
+      { "Sec-Fetch-Site": "same-site" },
+    ];
+    for (const headers of others) {
+      const res = await inApp(`${stats}/api/scores`, { method: "POST", headers, body: "{}" });
+      expect(res.status, JSON.stringify(headers)).toBe(403);
+      expect(await res.json()).toMatchObject({ code: "cross_site" });
+    }
+    const socket = await inApp(`${stats}/live`, {
+      headers: { Upgrade: "websocket", Origin: "https://evil.example" },
+    });
+    expect(socket.status).toBe(403);
+    // Its own pages may, and anything may read.
+    const own = await forwarded(`${stats}/api/scores`, {
+      method: "POST",
+      headers: { Origin: stats, "Sec-Fetch-Site": "same-origin" },
+      body: "{}",
+    });
+    expect(own).toMatchObject({ app: "external", method: "POST" });
+    const read = await forwarded(`${stats}/api/scores`, {
+      headers: { Origin: "https://evil.example", "Sec-Fetch-Site": "cross-site" },
+    });
+    expect(read).toMatchObject({ app: "external", method: "GET" });
+  });
+
+  it("serves the team bar and the team's look on the app's own address, never from its server", async () => {
+    const bar = await gateway(`${stats}/.well-known/gearbox/bar.js`);
+    expect(bar.status).toBe(200);
+    expect(bar.headers.get("Content-Type")).toContain("text/javascript");
+    expect(bar.headers.get("X-Content-Type-Options")).toBe("nosniff");
+    // Checked on every page: unchanged, nothing to download again.
+    expect(bar.headers.get("Cache-Control")).toBe("no-cache");
+    const again = await gateway(`${stats}/.well-known/gearbox/bar.js`, {
+      headers: { "If-None-Match": bar.headers.get("ETag") ?? "" },
+    });
+    expect(again.status).toBe(304);
+    const script = await bar.text();
+    // @g3/ui's own bar, built (packages/team-bar).
+    expect(script).toContain("gearbox-bar");
+    expect(script).toContain("g3-nav-drawer");
+    expect(script).toContain(site.sourceUrl);
+    // The team's appearance, as Gearbox's pages load it, for that team.
+    const ui = await gateway(`${stats}/.well-known/gearbox/team-ui`);
+    expect(ui.status).toBe(200);
+    expect((await ui.json()) as { app: string; team: string }).toMatchObject({
+      app: "G3ID",
+      team: teamKey,
+    });
+    const font = await gateway(`${stats}/.well-known/gearbox/agency-fb.ttf`);
+    expect(font.headers.get("Content-Type")).toBe("font/ttf");
+    expect((await font.arrayBuffer()).byteLength).toBeGreaterThan(10_000);
+    const look = await gateway(`${stats}/.well-known/gearbox/team.json`);
+    expect(look.status).toBe(200);
+    const body = (await look.json()) as {
+      id: string;
+      home: string;
+      apps: unknown;
+      colors: { light: { fill: string }; dark: { onFill: string } };
+      links: unknown[];
+    };
+    expect(body).toMatchObject({ id: teamKey, home: `${team(ours)}/`, apps: null });
+    expect(body.colors.light.fill).toMatch(/^#[0-9a-f]{6}$/);
+    expect(Array.isArray(body.links)).toBe(true);
+    // Not for an app an operator switched off.
+    expect(
+      (await gateway(`${team(`off-external-${ours}`)}/.well-known/gearbox/bar.js`)).status,
+    ).toBe(403);
+  });
+
+  it("forwards a signed-in member's pages and calls to the team's server", async () => {
+    const page = await visit(`${stats}/scores?x=1`);
+    expect(((await page.json()) as Forwarded).path).toBe("/base/scores?x=1");
+    const call = await forwarded(`${stats}/api/scores`, {
+      method: "POST",
+      headers: { Accept: "application/json" },
+      body: "{}",
+    });
+    expect(call).toMatchObject({ app: "external", method: "POST", path: "/base/api/scores" });
+  });
+
+  it("never forwards /gearbox/, where only Gearbox calls the app's server", async () => {
+    // A box service's calls out arrive there with the gateway secret: a browser must not.
+    for (const path of [
+      "/gearbox/edge/hello/report",
+      "/gearbox",
+      "/GearBox/Edge/hello",
+      "/gearbox%2Fedge/hello",
+      "/%67earbox/edge",
+      "/gearbox%252Fedge",
+      "//gearbox/edge",
+      "/x/../gearbox/edge",
+      "/x/%2e%2e/gearbox/edge",
+      "/%5Cgearbox/edge",
+    ]) {
+      const res = await gateway(`${stats}${path}`, {
+        method: "POST",
+        headers: { Accept: "application/json" },
+        body: "{}",
+      });
+      expect(res.status, path).toBe(404);
+      expect(((await res.json()) as { app?: string }).app, path).toBeUndefined();
+    }
+    // Anything else is the app's.
+    for (const path of ["/gearboxes", "/api/gearbox/edge", "/x/gearbox"]) {
+      const call = await forwarded(`${stats}${path}`);
+      expect(call.app, path).toBe("external");
+    }
+  });
+
+  it("reads /gearbox/ the way a server might", () => {
+    expect(isServerOnlyPath("/gearbox/edge/x")).toBe(true);
+    expect(isServerOnlyPath("/a/%2E%2E/GEARBOX%5cedge")).toBe(true);
+    expect(isServerOnlyPath("/gearbox%2fedge%zz")).toBe(true);
+    expect(isServerOnlyPath("/./gearbox")).toBe(true);
+    expect(isServerOnlyPath("/gearbox.html")).toBe(false);
+    expect(isServerOnlyPath("/")).toBe(false);
+  });
+
+  it("sends who the member is and their token, and no Gearbox cookie or header from the browser", async () => {
+    const { headers } = await forwarded(`${stats}/api/x`, {
+      headers: {
+        Cookie: `__Host-g3_session=ours; g3_session=ours; g3_theme=dark; ${signedIn}; own=1`,
+        "X-Team-Id": "frc4242",
+        "X-User-Id": "u-theirs",
+        "X-User-Roles": "admin",
+        "X-Gearbox-Gateway": "forged",
+        "X-Gearbox-Team": "frc4242",
+        "X-Gearbox-Member": '{"id":"u-theirs"}',
+        "X-Gearbox-Token": "forged",
+      },
+    });
+    expect(headers.cookie).toBe("own=1");
+    expect(headers["x-gearbox-gateway"]).toBe("secret-stats");
+    expect(headers["x-gearbox-team"]).toBe("frc1648");
+    // The member, as JSON with only ASCII in it, and a token for the platform API as them.
+    expect(headers["x-gearbox-member"]).toBe(
+      '{"id":"u-ours","name":"Zo\\u00eb <Admin>","email":"zoe@example.org","roles":["admin"]}',
+    );
+    expect(JSON.parse(headers["x-gearbox-member"])).toMatchObject({ name: "Zoë <Admin>" });
+    expect(headers["x-gearbox-token"]).toBe("t-frc1648-stats");
+    // The member's light/dark choice, as a header of its own.
+    expect(headers["x-gearbox-theme"]).toBe("dark");
+    expect(headers["x-forwarded-host"]).toBe(`stats-external-${ours}.${site.platformDomain}`);
+    for (const name of ["x-team-id", "x-user-id", "x-user-roles"]) {
+      expect(headers[name]).toBeUndefined();
+    }
+  });
+
+  it("sends no theme when the member hasn't chosen one, and never one the browser made up", async () => {
+    const { headers } = await forwarded(`${stats}/api/x`, {
+      headers: { Cookie: `g3_theme=purple; ${signedIn}`, "X-Gearbox-Theme": "light" },
+    });
+    expect(headers["x-gearbox-theme"]).toBeUndefined();
+  });
+
+  it("drops cookies it sets for the whole domain or by Gearbox's names, and Clear-Site-Data", async () => {
+    const res = await inApp(`${stats}/api/x`);
+    expect(res.headers.get("Set-Cookie")).toBe("own=1; Path=/; Secure");
+    expect(res.headers.get("Clear-Site-Data")).toBeNull();
+  });
+
+  it("passes a redirect back to the browser instead of following it", async () => {
+    const res = await inApp(`${stats}/moved`, { redirect: "manual" });
+    expect(res.status).toBe(302);
+    expect(res.headers.get("Location")).toBe("https://example.com/elsewhere");
+  });
+
+  it("says when the team's server isn't answering, or its address is one it can't be", async () => {
+    const down = await visit(`${team(`down-external-${ours}`)}/`);
+    expect(down.status).toBe(502);
+    expect(await down.text()).toContain("down isn&#39;t answering.");
+    const call = await inApp(`${team(`down-external-${ours}`)}/api/x`);
+    expect(call.status).toBe(502);
+    expect(await call.json()).toEqual({ error: "down isn't answering." });
+    // An address on the platform's own domain would loop.
+    const loop = await gateway(`${team(`loop-external-${ours}`)}/api/x`);
+    expect(loop.status).toBe(502);
+    expect(await loop.json()).toEqual({ error: "loop isn't set up right." });
+  });
+
+  it("says Gearbox switched an app off, and sends it nothing", async () => {
+    const page = await visit(`${team(`off-external-${ours}`)}/`);
+    expect(page.status).toBe(403);
+    expect(await page.text()).toContain("Gearbox switched Bad App off.");
+    const call = await gateway(`${team(`off-external-${ours}`)}/api/x`);
+    expect(call.status).toBe(403);
+    expect(await call.json()).toEqual({ error: "Gearbox switched Bad App off." });
+    expect(
+      (await gateway(`${team(`off-external-${ours}`)}/.well-known/gearbox/signed-in?code=good-off`))
+        .status,
+    ).toBe(403);
+  });
+
+  it("cuts off an answer bigger than 25 MB", async () => {
+    const res = await inApp(`${team(`big-external-${ours}`)}/api/file`);
+    await expect(res.arrayBuffer()).rejects.toThrow();
+  });
+
+  it("is no app for an address part the team hasn't registered, or a team that isn't here", async () => {
+    const res = await visit(`${team(`nothing-external-${ours}`)}/`);
     expect(res.status).toBe(302);
     expect(res.headers.get("Location")).toContain("/not-found?host=");
     // Even when the slug is a built-in app's name.
     expect((await gateway(`${team(`orders-external-${ours}`)}/api/x`)).status).toBe(404);
+    expect((await gateway(`${team("stats-external-7777")}/api/x`)).status).toBe(404);
+  });
+
+  it("sends a moved team's app to its new address, and closes it while moving", async () => {
+    const moved = await gateway(`${team("stats-external-5555")}/scores?x=1`, {
+      redirect: "manual",
+    });
+    expect(moved.status).toBe(302);
+    expect(moved.headers.get("Location")).toBe(`${team("stats-external-ftc5555")}/scores?x=1`);
+    const post = await gateway(`${team("stats-external-5555")}/api/x`, {
+      method: "POST",
+      redirect: "manual",
+    });
+    expect(post.status).toBe(308);
+    expect((await gateway(`${team("stats-external-6666")}/api/x`)).status).toBe(503);
+  });
+
+  it("is https only", async () => {
+    const res = await gateway(`http://stats-external-${ours}.${site.platformDomain}/x`, {
+      redirect: "manual",
+    });
+    expect(res.status).toBe(308);
   });
 
   it("is never a path on the team's address: /external is the team's home", async () => {

@@ -233,7 +233,8 @@ it("keeps every team's checklists, archives, batteries, settings and log downloa
   });
   expect(problems).toEqual([]);
   expect(requests).toBeGreaterThan(80);
-}, 60_000);
+  // Every route, as each kind of member and from the team's own external app's page: slow on CI.
+}, 120_000);
 
 it("deletes a team's data when an operator deletes the team, and only that team's", async () => {
   const problems = await checkTeamDeletion({

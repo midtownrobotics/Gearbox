@@ -56,7 +56,7 @@ Staging deploys from `staging` unless the repository variable `STAGING_BRANCH` n
 2. **DNS** on g3robotics.com: a proxied wildcard record `*` → AAAA `100::`, if there isn't one already (it covers `dev` and every `-dev` name). Hostnames with their own records (`www`) keep them.
 3. **GitHub:** an environment named `staging` (Settings → Environments) with the secrets `CLOUDFLARE_API_TOKEN` (a token with the "Edit Cloudflare Workers" template plus D1 edit) and `CLOUDFLARE_ACCOUNT_ID`, and the same two in one named `production`.
 4. **Secrets** on the staging Workers (`wrangler secret put <NAME> --env staging` in each worker's folder):
-   - `SECRETS_KEY` on `g3id`, `orders` and `shop`: a new value for each (`openssl rand -base64 32`), never production's.
+   - `SECRETS_KEY` on `g3id`, `orders`, `shop` and `platform`: a new value for each (`openssl rand -base64 32`), never production's.
    - `GOOGLE_CLIENT_SECRET`, `GITHUB_CLIENT_SECRET` and `STEAM_API_KEY` on `g3id` (production's values: the same sign-in apps).
    - `TBA_AUTH_KEY` and `NEXUS_API_KEY` on `pit` and `scouting`.
 5. **Sign-in providers:** add `https://id-dev.g3robotics.com/api/auth/google/callback` to the Google client and `https://id-dev.g3robotics.com/api/auth/github/callback` to the GitHub app.
@@ -312,6 +312,10 @@ Portal no longer has G3's logo built in. After the release, a G3ID admin sets G3
 - The platform now has a daily cron (cleaning up apps switched off more than 90 days ago); `wrangler deploy` sets it up, nothing to do by hand.
 - The gateway asks the platform which apps a team has on. If it's deployed before the platform's new code, it sees no app list and leaves every app open, so the order doesn't break anything.
 - Slack's install now returns admins to the team's home (`<number>.frcgearbox.com/admin/slack`), still through G3ID's `id.<platform>` callback: nothing changes in the Slack app's settings.
+
+## External apps' secrets (once, external apps step C.2)
+
+The platform keeps each external app's gateway secret encrypted. Before the first team can add one (step C.5), set the platform's key: `pnpm --filter @g3/worker-platform exec wrangler secret put SECRETS_KEY --env production` (`openssl rand -base64 32`; keep it, since it decrypts the secrets), and a different one with `--env staging`. Until then nothing needs it.
 
 ## Problem reports on GitHub (once)
 

@@ -3,7 +3,8 @@ import { consoleUrl, teamOfHost } from "@g3/site-config";
 
 /**
  * Where a sign-in may send someone afterward: a page of the team they're signing in to, the
- * platform operators' console on the team's domain (an operator signs in through their own team),
+ * platform operators' console (an operator signs in through their own team; the session reaches
+ * the console through a handoff, lib/handoff.ts and routes/auth/handoff.ts),
  * a path on G3ID's own page, or localhost (dev). Anything else (another team's pages, other sites)
  * is dropped.
  */

@@ -6,6 +6,7 @@ import { join } from "node:path";
 import type { Subprocess } from "bun";
 import type { AgentConfig } from "./config";
 import { getMeta, setMeta } from "./db";
+import { EXTERNAL_NAME, type ExternalRunner, type SandboxInstance, newToken } from "./sandbox";
 import { EXIT_WRONG_API } from "./service";
 import { SERVICE_API } from "./service-api";
 
@@ -16,6 +17,10 @@ import { SERVICE_API } from "./service-api";
 // (core/service.ts), restarting it if it stops. A new bundle that keeps failing is marked bad and
 // the previous one runs again. The list is kept, so the box runs its services after a reboot
 // without internet. With EDGE_SERVICES_FROM_SOURCE=1 (local dev) services run from src/services.
+// A team's external apps' services (`external` in the list) never run as the agent's process: the
+// supervisor downloads them the same way and hands them to the sandbox (core/sandbox.ts), which
+// runs each as a systemd unit of its own; it follows their units and goes back to the previous
+// bundle the same way.
 
 /** What the worker says a service is (GET /agent/services). */
 export interface WantedService {
@@ -27,7 +32,23 @@ export interface WantedService {
   api: number;
   /** Its options on this box, as environment variables (EDGE_SWITCH_AUDIO_DEVICE, …). */
   env?: Record<string, string>;
+  /** Its id (`shop:print`, `external:stats:scale`): where its calls out go. */
+  service?: string;
+  /** An external app's service: runs only in the sandbox, with only these permissions. */
+  external?: { app: string; permissions: string[] };
 }
+
+/** An external service the sandbox runs, as the supervisor follows it. */
+interface ExternalRun {
+  instance: SandboxInstance;
+  /** When this version was handed to the sandbox (ms), and its unit's restarts since. */
+  appliedAt: number;
+  error: string | null;
+}
+
+/** An external version that restarts this often within this long of its start is rolled back. */
+const EXTERNAL_WATCH_MS = 5 * 60_000;
+const EXTERNAL_POLL_MS = 15_000;
 
 /** Kept per service in meta: the version running, the one before, and versions that failed. */
 interface Installed {
@@ -166,6 +187,10 @@ export class Supervisor {
   private problems = new Map<string, string>();
   private refreshTimer: Timer | null = null;
   private refreshing: Promise<void> | null = null;
+  /** External services the sandbox runs, by box name, and the list they came from. */
+  private external = new Map<string, ExternalRun>();
+  private externalWanted: WantedService[] = [];
+  private externalTimer: Timer | null = null;
   lastRefreshAt: number | null = null;
   lastRefreshError: string | null = null;
 
@@ -175,6 +200,8 @@ export class Supervisor {
     private headers: () => Record<string, string>,
     /** The first restart's delay, doubling after each quick exit (tests make it short). */
     private baseBackoffMs = 1000,
+    /** Where external apps' services run; none: this box doesn't run them. */
+    private sandbox: ExternalRunner | null = null,
   ) {}
 
   private get bundleDir() {
@@ -213,11 +240,15 @@ export class Supervisor {
     if (saved) await this.apply(JSON.parse(saved) as WantedService[]);
     void this.refresh();
     this.refreshTimer = setInterval(() => void this.refresh(), REFRESH_MS);
+    this.externalTimer = setInterval(() => void this.watchExternal(), EXTERNAL_POLL_MS);
   }
 
+  /** Stops the agent's own services. External ones are systemd's: they keep running. */
   async stop() {
     if (this.refreshTimer) clearInterval(this.refreshTimer);
+    if (this.externalTimer) clearInterval(this.externalTimer);
     await Promise.all([...this.services.values()].map((s) => s.stop()));
+    await this.sandbox?.stop();
   }
 
   /**
@@ -251,12 +282,16 @@ export class Supervisor {
         NAME.test(s.name) &&
         VERSION.test(s.version) &&
         /^[0-9a-f]{64}$/.test(s.sha256) &&
-        typeof s.api === "number",
+        typeof s.api === "number" &&
+        // An external service's name is always its own kind, and only it is one.
+        Boolean(s.external) === EXTERNAL_NAME.test(s.name),
     );
   }
 
   /** Makes the running services match `wanted`. */
-  async apply(wanted: WantedService[]) {
+  async apply(all: WantedService[]) {
+    const wanted = all.filter((s) => !s.external);
+    await this.applyExternal(all.filter((s) => s.external));
     const names = new Set(wanted.map((s) => s.name));
     for (const [name, svc] of this.services) {
       if (names.has(name)) continue;
@@ -274,6 +309,125 @@ export class Supervisor {
         console.error(`[supervisor] ${want.name}: ${message}`);
       }
     }
+  }
+
+  /**
+   * Has the sandbox run exactly these external services: each one's bundle downloaded and checked
+   * as a built-in one's, the version that hasn't failed here, its approved permissions and options.
+   */
+  private async applyExternal(wanted: WantedService[]) {
+    this.externalWanted = wanted;
+    if (!this.sandbox?.ready() || this.config.servicesFromSource) {
+      for (const want of wanted) {
+        this.problems.set(want.name, "This box can't run external apps' services yet. Update it.");
+      }
+      return;
+    }
+    const runs = new Map<string, ExternalRun>();
+    for (const want of wanted) {
+      try {
+        const version = await this.externalVersion(want);
+        if (!version) continue;
+        const before = this.external.get(want.name);
+        const instance: SandboxInstance = {
+          name: want.name,
+          service: want.service,
+          version,
+          permissions: want.external?.permissions ?? [],
+          env: safeEnv(want.env),
+          ...this.tokens(want.name),
+        };
+        const same = before && JSON.stringify(before.instance) === JSON.stringify(instance);
+        runs.set(want.name, same ? before : { instance, appliedAt: Date.now(), error: null });
+        this.problems.delete(want.name);
+      } catch (err) {
+        const message = err instanceof Error ? err.message : String(err);
+        this.problems.set(want.name, message);
+        console.error(`[supervisor] ${want.name}: ${message}`);
+      }
+    }
+    for (const name of this.external.keys()) {
+      if (!runs.has(name))
+        console.log(`[supervisor] stopped ${name}: this box doesn't run it any more`);
+    }
+    this.external = runs;
+    await this.sandbox.apply([...runs.values()].map((r) => r.instance));
+  }
+
+  /** The version of an external service to run: downloaded if new; null when none can run. */
+  private async externalVersion(want: WantedService): Promise<string | null> {
+    const installed = this.installed(want.name);
+    const have = (v: string | null) => v !== null && existsSync(this.bundlePath(want.name, v));
+    if (want.api !== SERVICE_API) {
+      if (have(installed.current)) {
+        this.problems.set(want.name, `${want.version} needs a newer agent. Update the box.`);
+        return installed.current;
+      }
+      throw new Error(
+        `${want.name} ${want.version} needs a newer agent (service API ${want.api}). Update the box.`,
+      );
+    }
+    if (installed.bad.includes(want.version))
+      return have(installed.current) ? installed.current : null;
+    if (installed.current === want.version && have(want.version)) return want.version;
+    await this.download(want);
+    this.saveInstalled(want.name, {
+      current: want.version,
+      previous: installed.current,
+      bad: installed.bad,
+    });
+    this.prune(want.name, [want.version, installed.current]);
+    console.log(
+      `[supervisor] ${want.name} ${installed.current ? `${installed.current} → ` : ""}${want.version} (sandbox)`,
+    );
+    return want.version;
+  }
+
+  /** The random names of an external service's sockets, kept so a restarted agent finds them again. */
+  private tokens(name: string): { serviceToken: string; agentToken: string } {
+    const key = `sandbox:${name}`;
+    const saved = getMeta(this.db, key);
+    if (saved) return JSON.parse(saved) as { serviceToken: string; agentToken: string };
+    const tokens = { serviceToken: newToken(), agentToken: newToken() };
+    setMeta(this.db, key, JSON.stringify(tokens));
+    return tokens;
+  }
+
+  /**
+   * Follows the external services' units: one that needs a newer agent says so, and a new version
+   * that systemd keeps restarting goes back to the version before, which isn't tried again.
+   */
+  async watchExternal() {
+    if (!this.sandbox) return;
+    let rolledBack = false;
+    for (const run of this.external.values()) {
+      const state = await this.sandbox.state(run.instance.name);
+      if (!state) continue;
+      if (!state.active && state.exitStatus === EXIT_WRONG_API) {
+        run.error = "It needs a newer agent. Update the box.";
+        continue;
+      }
+      run.error = state.active ? null : `It stopped (exit code ${state.exitStatus ?? "?"}).`;
+      const { name, version } = run.instance;
+      const installed = this.installed(name);
+      if (
+        state.restarts >= MAX_QUICK_EXITS &&
+        Date.now() - run.appliedAt < EXTERNAL_WATCH_MS &&
+        installed.current === version &&
+        installed.previous
+      ) {
+        this.saveInstalled(name, {
+          current: installed.previous,
+          previous: null,
+          bad: [...installed.bad.filter((v) => v !== version), version],
+        });
+        console.error(
+          `[supervisor] ${name} ${version} keeps failing: back to ${installed.previous}`,
+        );
+        rolledBack = true;
+      }
+    }
+    if (rolledBack) await this.applyExternal(this.externalWanted);
   }
 
   private async ensure(want: WantedService): Promise<void> {
@@ -397,7 +551,10 @@ export class Supervisor {
   }
 
   /** The service a request is for, if this box runs it (and it's up). */
-  get(name: string) {
+  get(name: string): { fetch(path: string, init?: RequestInit): Promise<Response> } | null {
+    const run = this.external.get(name);
+    const sandbox = this.sandbox;
+    if (run && sandbox) return { fetch: (path, init) => sandbox.fetch(run.instance, path, init) };
     const svc = this.services.get(name);
     return svc?.proc ? svc : null;
   }
@@ -436,8 +593,21 @@ export class Supervisor {
         };
       }),
     );
+    const helper = this.sandbox?.problems() ?? {};
+    for (const run of this.external.values()) {
+      const state = await this.sandbox?.state(run.instance.name);
+      rows.push({
+        name: run.instance.name,
+        version: run.instance.version,
+        running: Boolean(state?.active),
+        pid: state?.pid ?? null,
+        startedAt: Math.floor(run.appliedAt / 1000),
+        restarts: state?.restarts ?? 0,
+        error: this.problems.get(run.instance.name) ?? helper[run.instance.name] ?? run.error,
+      });
+    }
     for (const [name, error] of this.problems) {
-      if (!this.services.has(name)) {
+      if (!this.services.has(name) && !this.external.has(name)) {
         rows.push({
           name,
           version: null,

@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
+import { externalAppLabel, platformHost } from "@g3/site-config";
 import { type TeamUsers, type TestUser, asUser, newTeamId, teamUsers } from "./users";
 import { call } from "./worker";
 
@@ -8,6 +9,8 @@ import { call } from "./worker";
 // are any different afterward. It also calls every GET route with team A's own ids and fails if
 // A's rows change: a browser sends no Origin on a link or an image, so the gateway can't tell
 // which page a GET came from, and a GET that changed anything could be set off from any site.
+// Last, every route is called as A's admin from a page on A's own external app's host
+// (docs/roadmap/connections.md) and fails if it answers what a signed-out visitor couldn't get.
 
 export type Seeded = {
   /**
@@ -125,7 +128,51 @@ export async function checkIsolation(spec: IsolationSpec): Promise<IsolationResu
       }
     }
   }
+  problems.push(...(await checkExternalOrigin(spec, a, seededA, skip)));
+  requests += 2 * routesOf(spec.app).filter((r) => !skip.has(`${r.method} ${r.path}`)).length;
   return { requests, problems };
+}
+
+/**
+ * A page on an external app's host (`<app>-external-<team>`) shares the platform's domain, but
+ * gets nothing with a member's session that a signed-out visitor couldn't: each route, called as
+ * the team's admin from there, mustn't succeed where a request with no session fails.
+ */
+async function checkExternalOrigin(
+  spec: IsolationSpec,
+  team: TeamUsers,
+  seeded: Seeded,
+  skip: Set<string>,
+): Promise<string[]> {
+  const origin = `https://${platformHost(externalAppLabel(team.teamId, "probe"))}`;
+  const bodies = spec.bodies?.(seeded) ?? {};
+  const problems: string[] = [];
+  for (const route of routesOf(spec.app)) {
+    const key = `${route.method} ${route.path}`;
+    if (skip.has(key)) continue;
+    const path = fill(route.path, seeded.params);
+    const body = route.method === "GET" ? undefined : (bodies[key] ?? {});
+    const signedOut = await call(path, {
+      method: route.method,
+      headers: {
+        "X-Team-Id": team.teamId,
+        ...(body === undefined ? {} : { "Content-Type": "application/json" }),
+      },
+      body: body === undefined ? undefined : JSON.stringify(body),
+    });
+    await signedOut.body?.cancel();
+    const fromApp = await call(
+      path,
+      asUser(team.admin, { method: route.method, body, headers: { Origin: origin } }),
+    );
+    await fromApp.body?.cancel();
+    if (fromApp.ok && !signedOut.ok) {
+      problems.push(
+        `${key} from an external app's page (${fromApp.status}) answered what a signed-out visitor can't (${signedOut.status})`,
+      );
+    }
+  }
+  return problems;
 }
 
 export type DeletionSpec = Pick<IsolationSpec, "seed" | "snapshot"> & {

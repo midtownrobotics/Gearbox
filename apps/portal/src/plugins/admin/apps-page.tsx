@@ -11,6 +11,7 @@ import {
 } from "@g3/ui";
 import { useEffect, useState } from "react";
 import { type LibraryApp, downloadAppData, platform } from "../../lib/platform";
+import { ExternalApps } from "./external-apps";
 
 // The app library (roadmap 4.4): which apps the team has on. Switching one off hides it from
 // everyone at once (within a minute) and keeps its data for 90 days; switching it on again in that
@@ -169,6 +170,7 @@ export function AppsPage() {
             </li>
           ))}
       </ul>
+      <ExternalApps />
     </Page>
   );
 }

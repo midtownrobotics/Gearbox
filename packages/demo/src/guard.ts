@@ -48,6 +48,10 @@ export const DEMO_BLOCKED: readonly Blocked[] = [
   { app: "platform", method: "PUT", path: /^\/team\/storage\/policy$/ },
   { app: "id", method: "PUT", path: /^\/admin\/team\/storage-policy$/ },
   { app: "platform", method: "PUT", path: /^\/team\/notification-settings/ },
+  // An external app sends members to a server outside the platform.
+  { app: "platform", method: "POST", path: /^\/team\/external-apps/ },
+  { app: "platform", method: "PUT", path: /^\/team\/external-apps\// },
+  { app: "platform", method: "DELETE", path: /^\/team\/external-apps\// },
   // Reports become public GitHub issues.
   { app: "platform", method: "POST", path: /^\/team\/reports/ },
   // Integrations: keys, webhooks and boxes stay unconnected.

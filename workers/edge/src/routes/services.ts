@@ -8,7 +8,9 @@ import { edgeServiceBoxes } from "../db/schema";
 import { linkStatus } from "../lib/agent";
 import { writeAudit } from "../lib/audit";
 import { teamBoxes } from "../lib/box-key";
-import { type CatalogService, SERVICES, pokeBoxes, serviceBoxes } from "../lib/services";
+import { PERMISSIONS, approve } from "../lib/external-services";
+import { SERVICES, pokeBoxes, serviceBoxes } from "../lib/services";
+import { type TeamService, externalTeamServices, teamService } from "../lib/team-services";
 import type { AppEnv } from "../types";
 import type { HardwareReport } from "./boxes";
 
@@ -38,9 +40,9 @@ function parseHardware(raw: string | null): HardwareReport | null {
   }
 }
 
-type Choice = { boxIds: string[]; options: Record<string, Record<string, string>> };
+export type Choice = { boxIds: string[]; options: Record<string, Record<string, string>> };
 
-function readChoice(service: CatalogService, v: unknown): Choice | string {
+export function readChoice(service: TeamService, v: unknown): Choice | string {
   const body = v as { boxIds?: unknown; options?: unknown } | null;
   if (!Array.isArray(body?.boxIds) || !body.boxIds.every((id) => typeof id === "string")) {
     return "Say which boxes run it.";
@@ -64,17 +66,105 @@ function readChoice(service: CatalogService, v: unknown): Choice | string {
   return { boxIds, options };
 }
 
-/** Saves which boxes run a service, with its options on each, and tells the boxes. */
-async function saveChoice(c: Context<AppEnv>, service: CatalogService, choice: Choice) {
+/**
+ * An external service's permissions still to approve before it runs on a box: refused unless the
+ * admin approves them with this choice (`approve: true`), then approved. Null when it may go on.
+ */
+async function approvalProblem(
+  c: Context<AppEnv>,
+  service: TeamService,
+  choice: Choice,
+  approveNow: unknown,
+) {
+  const external = service.external;
+  if (!external || choice.boxIds.length === 0 || external.unapproved.length === 0) return null;
+  if (approveNow !== true) {
+    return c.json(
+      {
+        error: `${service.label} asks to: ${external.unapproved.map((p) => PERMISSIONS[p].label.toLowerCase()).join(", ")}. Approve that to run it.`,
+        code: "needs_approval",
+        permissions: external.unapproved,
+      },
+      409,
+    );
+  }
+  await approveService(c, service);
+  return null;
+}
+
+/** Approves what an external service asks for now, in the box's audit and the team's log. */
+async function approveService(c: Context<AppEnv>, service: TeamService) {
+  const external = service.external;
+  if (!external) return;
   const db = createEdgeDb(c.env.EDGE_DB);
   const teamId = c.get("teamId");
+  const user = { id: c.get("userId"), displayName: c.get("userDisplayName") };
+  await approve(db, teamId, service.id, external.listed, user);
+  await writeAudit(db, teamId, user, "service.approve", {
+    service: service.id,
+    version: external.listed.version,
+    permissions: external.listed.permissions,
+  }).run();
+  await logTeamChange(c.env, teamId, {
+    userId: user.id,
+    app: "edge",
+    what: `${service.appName}'s ${service.label} approved (version ${external.listed.version})`,
+    changed: [`${service.label} permissions`],
+  });
+}
+
+/** A service as the admins' pages show it. */
+export function serviceView(s: TeamService) {
+  return {
+    id: s.id,
+    label: s.label,
+    summary: s.summary,
+    /** The app it belongs to, and its page there that sets it up (`<app>:<path>` for another's). */
+    app: s.app,
+    appName: s.appName,
+    page: s.page,
+    boxes: s.boxes,
+    needs: s.needs,
+    options: s.options.map(({ key, label, help, default: fallback }) => ({
+      key,
+      label,
+      help: help ?? null,
+      default: fallback,
+    })),
+    /** An external app's service: what it asks for, what's approved, which version runs. */
+    external: s.external
+      ? {
+          version: s.external.listed.version,
+          running: s.external.runs?.version ?? null,
+          permissions: s.external.listed.permissions.map((p) => ({
+            key: p,
+            label: PERMISSIONS[p].label,
+            warning: PERMISSIONS[p].warning,
+            approved: !s.external?.unapproved.includes(p),
+          })),
+          approvedByName: s.external.approval?.approvedByName ?? null,
+          listError: s.external.listError,
+        }
+      : null,
+  };
+}
+
+/** Saves which boxes run a service, with its options on each, and tells the boxes. */
+export async function saveChoice(
+  c: Context<AppEnv>,
+  service: TeamService,
+  choice: Choice,
+  as?: { teamId: string; user: { id: string; displayName: string } },
+) {
+  const db = createEdgeDb(c.env.EDGE_DB);
+  const teamId = as?.teamId ?? c.get("teamId");
   const boxes = await teamBoxes(db, teamId);
   const names = new Map(boxes.map((b) => [b.id, b.name]));
   if (choice.boxIds.some((id) => !names.has(id))) {
     return c.json({ error: "Box not found." }, 404);
   }
   const before = await serviceBoxes(db, teamId, service.id);
-  const user = { id: c.get("userId"), displayName: c.get("userDisplayName") };
+  const user = as?.user ?? { id: c.get("userId"), displayName: c.get("userDisplayName") };
   const at = Math.floor(Date.now() / 1000);
   await db.batch([
     db
@@ -99,8 +189,9 @@ async function saveChoice(c: Context<AppEnv>, service: CatalogService, choice: C
   ]);
   const where = choice.boxIds.map((id) => names.get(id)).join(", ");
   await logTeamChange(c.env, teamId, {
-    userId: user.id,
-    app: service.app,
+    // An app choosing with its own token: no member did it.
+    userId: user.id.startsWith("app:") ? null : user.id,
+    app: service.external ? "edge" : service.app,
     what: where
       ? `${service.label} runs on ${where}`
       : `${service.label} doesn't run on any edge box`,
@@ -118,7 +209,14 @@ export const servicesRouter = new Hono<AppEnv>()
     const db = createEdgeDb(c.env.EDGE_DB);
     const teamId = c.get("teamId");
     const app = c.req.query("app");
-    const services = [...SERVICES.values()].filter((s) => !app || s.app === app);
+    const builtIn: TeamService[] = [...SERVICES.values()].filter((s) => !app || s.app === app);
+    const external =
+      !app || app.startsWith("external:")
+        ? await externalTeamServices(c.env, teamId, {
+            slug: app?.slice("external:".length),
+          })
+        : [];
+    const services = [...builtIn, ...external];
     const boxes = await teamBoxes(db, teamId);
     const [connected, assigned] = await Promise.all([
       Promise.all(
@@ -135,21 +233,7 @@ export const servicesRouter = new Hono<AppEnv>()
     return c.json({
       boxes: boxes.map((b, i) => ({ id: b.id, name: b.name, connected: connected[i] })),
       services: services.map((s, i) => ({
-        id: s.id,
-        label: s.label,
-        summary: s.summary,
-        /** The app it belongs to, and its page there that sets it up (`<app>:<path>` for another's). */
-        app: s.app,
-        appName: s.appName,
-        page: s.page,
-        boxes: s.boxes,
-        needs: s.needs,
-        options: s.options.map(({ key, label, help, default: fallback }) => ({
-          key,
-          label,
-          help: help ?? null,
-          default: fallback,
-        })),
+        ...serviceView(s),
         assigned: assigned[i],
         /** By box: what it seems to lack for this service (null: it hasn't said what it has). */
         missing: Object.fromEntries(
@@ -162,12 +246,15 @@ export const servicesRouter = new Hono<AppEnv>()
   .put(
     "/:id",
     requireAdmin,
-    validator("json", (v) => v as Choice),
+    validator("json", (v) => v as Choice & { approve?: unknown }),
     async (c) => {
-      const service = SERVICES.get(c.req.param("id"));
+      const service = await teamService(c.env, c.get("teamId"), c.req.param("id"));
       if (!service) return c.json({ error: "Service not found." }, 404);
-      const choice = readChoice(service, c.req.valid("json"));
+      const body = c.req.valid("json");
+      const choice = readChoice(service, body);
       if (typeof choice === "string") return c.json({ error: choice }, 400);
+      const refused = await approvalProblem(c, service, choice, body?.approve);
+      if (refused) return refused;
       return saveChoice(c, service, choice);
     },
   )
@@ -176,11 +263,11 @@ export const servicesRouter = new Hono<AppEnv>()
   .put(
     "/:id/boxes/:boxId",
     requireAdmin,
-    validator("json", (v) => v as { run?: unknown; options?: unknown }),
+    validator("json", (v) => v as { run?: unknown; options?: unknown; approve?: unknown }),
     async (c) => {
-      const service = SERVICES.get(c.req.param("id"));
+      const service = await teamService(c.env, c.get("teamId"), c.req.param("id"));
       if (!service) return c.json({ error: "Service not found." }, 404);
-      const { run, options } = c.req.valid("json") ?? {};
+      const { run, options, approve: approveNow } = c.req.valid("json") ?? {};
       if (typeof run !== "boolean")
         return c.json({ error: "Say whether it runs on the box." }, 400);
       const boxId = c.req.param("boxId");
@@ -196,6 +283,26 @@ export const servicesRouter = new Hono<AppEnv>()
         },
       });
       if (typeof choice === "string") return c.json({ error: choice }, 400);
+      const refused = run
+        ? await approvalProblem(c, service, { ...choice, boxIds: [boxId] }, approveNow)
+        : null;
+      if (refused) return refused;
       return saveChoice(c, service, choice);
     },
-  );
+  )
+  // Approves what an external app's service asks for now: a new version waiting for a permission
+  // runs once it's approved.
+  .post("/:id/approval", requireAdmin, async (c) => {
+    const teamId = c.get("teamId");
+    const service = await teamService(c.env, teamId, c.req.param("id"));
+    if (!service?.external) return c.json({ error: "Service not found." }, 404);
+    await approveService(c, service);
+    const running = await serviceBoxes(createEdgeDb(c.env.EDGE_DB), teamId, service.id);
+    c.executionCtx.waitUntil(
+      pokeBoxes(
+        c.env,
+        running.map((r) => r.boxId),
+      ),
+    );
+    return c.json({ ok: true });
+  });

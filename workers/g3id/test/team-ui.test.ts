@@ -279,6 +279,32 @@ describe("team UI settings", () => {
     expect((await put(defaultAppOrder)).status).toBe(200);
   });
 
+  it("keeps the team's external apps' tiles where it puts them in the grid", async () => {
+    const admin = await sessionCookie(await createUser({ isAdmin: true }));
+    const put = (appOrder: unknown) =>
+      g3id("/admin/team/ui", {
+        method: "PUT",
+        cookie: admin,
+        body: { ...defaultTeamUiSettings, appOrder },
+      });
+    const order = ["external:stats", ...defaultAppOrder.slice(0, 2), "external:scale"];
+    const full = [...order, ...defaultAppOrder.slice(2)];
+    expect((await put(full)).status).toBe(200);
+    expect(((await (await g3id("/team/ui")).json()) as { appOrder: string[] }).appOrder).toEqual(
+      full,
+    );
+    // Read back as saved, never moved or dropped.
+    expect(
+      readTeamUiSettings(JSON.stringify({ ...defaultTeamUiSettings, appOrder: full })).appOrder,
+    ).toEqual(full);
+    // Not a web address part, twice, or more than a team can have.
+    expect((await put(["external:Not OK", ...defaultAppOrder])).status).toBe(400);
+    expect((await put(["external:stats", "external:stats", ...defaultAppOrder])).status).toBe(400);
+    const many = Array.from({ length: 11 }, (_, i) => `external:app${i}`);
+    expect((await put([...many, ...defaultAppOrder])).status).toBe(400);
+    expect((await put(defaultAppOrder)).status).toBe(200);
+  });
+
   it("saves custom links with their tiles in the grid, and rejects bad ones", async () => {
     const admin = await sessionCookie(await createUser({ isAdmin: true }));
     const customLinks = [{ id: "wiki1", label: "Team wiki", url: "https://wiki.example.com" }];

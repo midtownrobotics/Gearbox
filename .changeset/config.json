@@ -28,6 +28,7 @@
     "@g3/demo",
     "@g3/site-config",
     "@g3/slack",
+    "@g3/team-bar",
     "@g3/testing",
     "@g3/ui",
     "@g3/worker-gateway"

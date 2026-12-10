@@ -11,6 +11,7 @@ Only `LOCAL_DEV=true` on a recognized localhost hostname bypasses these checks.
 | API mutations per connecting IP (anything except GET, HEAD and OPTIONS) | 300 |
 | Costly API routes per connecting IP, all methods combined | 60 |
 | All API requests across all clients | 20,000 |
+| Each team's external app, all clients (`EXTERNAL_APP_LIMITER`, keyed by team and slug; `src/external.ts`) | 600 |
 
 Costly routes include authentication (except session/me reads), signup, Slack, kiosk activation,
 vendor lookup, Onshape, reports, exports, imports, sync, refresh, printing, analysis and pit monitor
