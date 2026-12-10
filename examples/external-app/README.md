@@ -21,7 +21,7 @@ Its page shows what the gateway sent: the gateway secret checked, the team, the 
    Or start it with none (`node examples/external-app/server.mjs`) and paste them into the form on its page; it saves them in `.secrets.json` beside it (kept out of git) for the next start.
 5. Open `http://stats-external-1648.gearbox.localhost:8796/` (or its tile on the home page). The first time, ID asks you to allow the app, then sends you back signed in. The gateway remembers the team's apps for a minute, so a new app can say "No such app" until then.
 
-Settings (environment): `PORT` (3000), `ID_API` (`http://id.gearbox.localhost:8796/api`), `LOCALHOST` (where `*.localhost` names are, `127.0.0.1`).
+Settings (environment): `PORT` (3000), `ID_API` (`http://id.gearbox.localhost:8796/api`; also **ID's API** on the setup form, saved with the secrets, for trying it on staging: `https://id-dev.g3robotics.com/api`), `LOCALHOST` (where `*.localhost` names are, `127.0.0.1`). The environment wins over what's saved.
 
 ## API
 
