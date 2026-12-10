@@ -318,6 +318,8 @@ export class DisplayManager {
   mode: DisplayMode = "off";
   /** What a desktop's session shows (core/desktop-run.ts asks for it at GET /screen/displays). */
   desktopDisplays: WantedDisplay[] = [];
+  /** The box's name in Gearbox (its status screen), as Edge last said. */
+  boxName: string | null = null;
   /** What the desktop's session helper last said about its windows. */
   private desktopReport: DesktopReport | null = null;
   /** Each display's address as last resolved (null: it couldn't be), and why not. */
@@ -336,6 +338,7 @@ export class DisplayManager {
   ) {}
 
   async start() {
+    this.boxName = getMeta(this.db, "box_name") ?? null;
     const saved = getMeta(this.db, "displays_wanted");
     if (saved) {
       try {
@@ -363,8 +366,16 @@ export class DisplayManager {
       // A worker from before displays: nothing changes.
       if (res.status === 404) return;
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      const body = (await res.json()) as { displays: AssignedDisplay[] };
+      const body = (await res.json()) as {
+        displays: AssignedDisplay[];
+        box?: { name?: unknown };
+      };
       setMeta(this.db, "displays_wanted", JSON.stringify(body.displays));
+      const name = body.box?.name;
+      if (typeof name === "string" && name.length <= 100) {
+        this.boxName = name;
+        setMeta(this.db, "box_name", name);
+      }
       this.lastRefreshError = null;
       this.apply(body.displays);
     } catch (err) {

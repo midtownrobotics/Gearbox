@@ -17,7 +17,7 @@ import { writeAudit } from "../lib/audit";
 import { newPairingCode, normalizeCode, sha256, teamBox, teamBoxes } from "../lib/box-key";
 import type { InterfacesResponse } from "../lib/interface-types";
 import { latestRelease } from "../lib/releases";
-import { SERVICES } from "../lib/services";
+import { SERVICES, pokeBoxes } from "../lib/services";
 import { externalTeamServices } from "../lib/team-services";
 import type { AppEnv } from "../types";
 
@@ -240,6 +240,8 @@ export const boxesRouter = new Hono<AppEnv>()
         .where(inTeam(edgeBoxes, teamId, eq(edgeBoxes.id, box.id))),
       writeAudit(db, teamId, user, "box.rename", { box: box.name, name }),
     ]);
+    // Its status screen shows its name.
+    await pokeBoxes(c.env, [box.id]);
     return c.json({ ok: true });
   })
   .delete("/:id", requireAdmin, async (c) => {

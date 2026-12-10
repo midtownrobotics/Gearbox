@@ -216,9 +216,11 @@ export const displaysRouter = new Hono<AppEnv>()
  */
 export const agentDisplaysRouter = new Hono<AppEnv>().get("/", requireAgentKey, async (c) => {
   const teamId = c.get("teamId");
-  const [rows, screens] = await Promise.all([
-    boxDisplays(createEdgeDb(c.env.EDGE_DB), teamId, c.get("boxId")),
+  const db = createEdgeDb(c.env.EDGE_DB);
+  const [rows, screens, box] = await Promise.all([
+    boxDisplays(db, teamId, c.get("boxId")),
     teamScreens(c.env, teamId),
+    teamBox(db, teamId, c.get("boxId")),
   ]);
   // An external app's screens are only listed while it's the team's (teamScreens).
   const apps = [
@@ -239,5 +241,6 @@ export const agentDisplaysRouter = new Hono<AppEnv>().get("/", requireAgentKey, 
     .filter((r) => !off.has(screens.get(r.screen)?.app ?? ""))
     .map((r) => agentDisplay(c.env, teamId, r, screens))
     .filter((d) => d !== null);
-  return c.json({ displays });
+  // Its name, for its status screen.
+  return c.json({ displays, box: { name: box?.name ?? null } });
 });

@@ -121,6 +121,8 @@ export const agentServicesRouter = new Hono<AppEnv>()
         {
           name: service.bundle,
           service: id,
+          // How people know it (the box's status screen).
+          label: `${service.appName}: ${service.label}`,
           version: release.version,
           sha256: bundle.sha256,
           size: bundle.size,
@@ -144,6 +146,7 @@ export const agentServicesRouter = new Hono<AppEnv>()
               return {
                 name: service.bundle,
                 service: id,
+                label: `${service.appName}: ${service.label}`,
                 version: runs.version,
                 sha256: runs.sha256,
                 size: runs.size,

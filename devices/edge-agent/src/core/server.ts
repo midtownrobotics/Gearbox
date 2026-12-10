@@ -24,6 +24,7 @@ export function createAgentApp(
     status(): Promise<unknown>;
     refresh(): Promise<void>;
     statusScreen(): Promise<string>;
+    statusView(): Promise<unknown>;
     /** What a desktop's session shows (core/desktop-run.ts). */
     desktop(): { mode: string; displays: unknown[] };
     /** The desktop's session helper's report on its windows; whether it was one. */
@@ -51,6 +52,10 @@ export function createAgentApp(
     // no key, like /health.
     .get("/screen/status", async (c) =>
       displays ? c.html(await displays.statusScreen()) : c.notFound(),
+    )
+    // What the status screen redraws from, every few seconds.
+    .get("/screen/status.json", async (c) =>
+      displays ? c.json(await displays.statusView()) : c.notFound(),
     )
     // What the desktop's session helper opens (core/desktop-run.ts, run as the signed-in user):
     // the displays' addresses, nothing secret. No key.

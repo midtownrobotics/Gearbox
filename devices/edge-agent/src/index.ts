@@ -12,7 +12,7 @@ import { pair } from "./core/pair";
 import { SystemdSandbox, sandboxInstalled } from "./core/sandbox";
 import { installSandbox, runSandboxApply } from "./core/sandbox-apply";
 import { createAgentApp, startServer } from "./core/server";
-import { statusScreen } from "./core/status-screen";
+import { statusScreen, statusView } from "./core/status-screen";
 import { Supervisor } from "./core/supervisor";
 import { requestUpdate, runUpdate } from "./core/update";
 import { AGENT_VERSION } from "./core/version";
@@ -65,6 +65,25 @@ let link: WorkerLink | null = null;
 // What the box's displays show (core/display.ts): a service's screen is reached through the
 // supervisor.
 const displays = new DisplayManager(config, db, headers, (bundle) => supervisor.get(bundle));
+/** What the box's status screen shows (core/status-screen.ts). */
+async function statusData() {
+  const [interfaces, services] = await Promise.all([
+    readAllInterfaces().catch(() => []),
+    supervisor.status(),
+  ]);
+  return {
+    workerUrl: config.workerUrl,
+    boxName: displays.boxName,
+    version: AGENT_VERSION,
+    connected: link?.status().connected ?? false,
+    addresses: interfaces.map((i) => ({
+      name: i.name,
+      addresses: i.addresses.filter((a) => a.family === "ipv4").map((a) => a.address),
+    })),
+    services: services.map((s) => ({ name: supervisor.labelOf(s.name), running: s.running })),
+  };
+}
+
 const app = createAgentApp(
   supervisor,
   startedAt,
@@ -78,22 +97,8 @@ const app = createAgentApp(
       mode: displays.mode,
       displays: displays.mode === "desktop" ? displays.desktopDisplays : [],
     }),
-    statusScreen: async () => {
-      const [interfaces, services] = await Promise.all([
-        readAllInterfaces().catch(() => []),
-        supervisor.status(),
-      ]);
-      return statusScreen({
-        workerUrl: config.workerUrl,
-        version: AGENT_VERSION,
-        connected: link?.status().connected ?? false,
-        addresses: interfaces.map((i) => ({
-          name: i.name,
-          addresses: i.addresses.filter((a) => a.family === "ipv4").map((a) => a.address),
-        })),
-        services: services.map((s) => ({ name: s.name, running: s.running })),
-      });
-    },
+    statusScreen: async () => statusScreen(await statusData()),
+    statusView: async () => statusView(await statusData()),
   },
 );
 link = new WorkerLink(config.workerUrl, headers, app.fetch, config.agentKey);
