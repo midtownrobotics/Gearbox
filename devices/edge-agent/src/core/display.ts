@@ -1,10 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { AgentConfig } from "./config";
 import { getMeta, type openDb, setMeta } from "./db";
-import { DISPLAY_USER, desktopRunning } from "./hardware";
+import { type DesktopReport, displayStatuses, parseDesktopReport } from "./display-status";
+import { DISPLAY_USER, desktopRunning, displays as readOutputs } from "./hardware";
 import { type UnitState, parseShow } from "./sandbox";
 
 // Screens on the box's displays (docs/roadmap/edge.md, E.12). Every screen is a web page shown
@@ -243,6 +244,8 @@ export interface AssignedDisplay {
 /** What the helper last did. */
 export interface DisplayHelperStatus {
   at: number;
+  /** "installing" while apt runs; "done" otherwise. */
+  state: "done" | "installing";
   errors: string[];
 }
 
@@ -253,10 +256,11 @@ export function readDisplayStatus(paths: DisplayPaths = DEFAULT_DISPLAY_PATHS) {
     ) as DisplayHelperStatus;
     return {
       at: Number(status.at) || 0,
-      errors: Array.isArray(status.errors) ? status.errors : [],
-    };
+      state: status.state === "installing" ? "installing" : "done",
+      errors: Array.isArray(status.errors) ? status.errors.map(String) : [],
+    } as DisplayHelperStatus;
   } catch {
-    return { at: 0, errors: [] as string[] };
+    return { at: 0, state: "done", errors: [] } as DisplayHelperStatus;
   }
 }
 
@@ -314,6 +318,11 @@ export class DisplayManager {
   mode: DisplayMode = "off";
   /** What a desktop's session shows (core/desktop-run.ts asks for it at GET /screen/displays). */
   desktopDisplays: WantedDisplay[] = [];
+  /** What the desktop's session helper last said about its windows. */
+  private desktopReport: DesktopReport | null = null;
+  /** Each display's address as last resolved (null: it couldn't be), and why not. */
+  private resolved = new Map<string, string | null>();
+  private resolveErrors: string[] = [];
   lastRefreshError: string | null = null;
   /** Why nothing is drawn, when that's so. */
   note: string | null = null;
@@ -437,6 +446,10 @@ export class DisplayManager {
     this.assigned = assigned;
     const { displays, errors } = this.resolve(assigned);
     for (const error of errors) console.warn(`[display] ${error}`);
+    this.resolveErrors = errors;
+    this.resolved = new Map(
+      assigned.map((d) => [d.output, displays.find((w) => w.output === d.output)?.url ?? null]),
+    );
     this.note = null;
     this.desktopDisplays = [];
     if (displays.length === 0) {
@@ -477,7 +490,23 @@ export class DisplayManager {
     }
   }
 
-  /** For /health and the box's page. */
+  /** The desktop's session helper's report (POST /screen/desktop). Whether it was one. */
+  reportDesktop(value: unknown) {
+    const report = parseDesktopReport(value, Math.floor(Date.now() / 1000));
+    if (report) this.desktopReport = report;
+    return report !== null;
+  }
+
+  /** When the agent last asked the root helper for something: wanted.json's time. */
+  private askedAt(): number | null {
+    try {
+      return Math.floor(statSync(join(this.paths.agentDir, "wanted.json")).mtimeMs / 1000);
+    } catch {
+      return null;
+    }
+  }
+
+  /** For /health and the box's page: each display's state, in words for the admin. */
   async status() {
     const helper = readDisplayStatus(this.paths);
     let unit: UnitState | null = null;
@@ -495,13 +524,31 @@ export class DisplayManager {
       const text = await new Response(proc.stdout).text();
       unit = (await proc.exited) === 0 ? parseShow(text) : null;
     }
-    return {
-      displays: this.assigned.map((d) => ({ output: d.output, screen: d.screen, label: d.label })),
+    const outputs = displayStatuses({
+      displays: this.assigned.map((d) => ({
+        output: d.output,
+        screen: d.screen,
+        label: d.label,
+        url: this.resolved.get(d.output) ?? null,
+        ...(d.show.kind === "service" ? { bundle: d.show.bundle } : {}),
+      })),
+      resolveErrors: this.resolveErrors,
       mode: this.mode,
-      running: unit?.active ?? false,
-      restarts: unit?.restarts ?? 0,
       note: this.note,
-      errors: helper.errors,
+      helper,
+      askedAt: this.askedAt(),
+      now: Math.floor(Date.now() / 1000),
+      connected: readOutputs()
+        .filter((o) => o.connected)
+        .map((o) => o.output),
+      serviceRunning: (bundle) => this.config.mock || this.service(bundle) !== null,
+      unit,
+      desktop: this.desktopReport,
+    });
+    return {
+      mode: this.mode,
+      note: this.note,
+      outputs,
       lastRefreshError: this.lastRefreshError,
     };
   }

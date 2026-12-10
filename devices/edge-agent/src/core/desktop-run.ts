@@ -3,6 +3,7 @@ import { existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSyn
 import { homedir } from "node:os";
 import { basename, join } from "node:path";
 import { type WantedDisplay, checkDisplays, screenDir } from "./display";
+import type { DesktopWindow } from "./display-status";
 
 // `g3-edge-agent desktop-run`: on a desktop box (docs/roadmap/edge.md, E.12), the screens open as
 // windows in the signed-in person's session, never over it. The desktop starts this in each
@@ -45,6 +46,16 @@ export const DESKTOP_BROWSERS = [
   "chromium-browser",
   "firefox",
 ] as const;
+
+/** Each browser's name for people. */
+const BROWSER_NAMES: Record<(typeof DESKTOP_BROWSERS)[number], string> = {
+  cog: "Cog",
+  "google-chrome-stable": "Chrome",
+  "google-chrome": "Chrome",
+  chromium: "Chromium",
+  "chromium-browser": "Chromium",
+  firefox: "Firefox",
+};
 
 export type DesktopBrowser = { name: (typeof DESKTOP_BROWSERS)[number]; path: string };
 
@@ -157,28 +168,39 @@ export async function runDesktop(): Promise<number> {
   const windows = new Map<string, { proc: ReturnType<typeof Bun.spawn>; closing: boolean }>();
   const dismissed = new Set<string>();
   const failures = new Map<string, number>();
+  /** What to tell the agent about each window, for the box's page. */
+  const states = new Map<string, DesktopWindow>();
   let warnedNoBrowser = false;
 
   function open(d: WantedDisplay) {
     const key = windowKey(d);
     const browser = findBrowser();
+    const about = { output: d.output, url: d.url };
     if (!browser) {
       if (!warnedNoBrowser)
         console.error("[desktop-run] no Cog, Chrome, Chromium or Firefox here.");
       warnedNoBrowser = true;
+      states.set(key, { ...about, state: "no-browser" });
       return;
     }
     warnedNoBrowser = false;
     const cmd = desktopCommand(d, home, browser, snapFirefoxHome(browser));
-    mkdirSync(cmd.dir, { recursive: true });
     const startedAt = Date.now();
-    const proc = Bun.spawn(cmd.args, {
-      env: { ...process.env, ...cmd.env },
-      stdout: "ignore",
-      stderr: "inherit",
-    });
+    let proc: ReturnType<typeof Bun.spawn>;
+    try {
+      mkdirSync(cmd.dir, { recursive: true });
+      proc = Bun.spawn(cmd.args, {
+        env: { ...process.env, ...cmd.env },
+        stdout: "ignore",
+        stderr: "inherit",
+      });
+    } catch (err) {
+      states.set(key, { ...about, state: "failed", error: `${browser.name} didn't start: ${err}` });
+      return;
+    }
     const entry = { proc, closing: false };
     windows.set(key, entry);
+    states.set(key, { ...about, state: "open", browser: BROWSER_NAMES[browser.name] });
     console.log(`[desktop-run] opened ${d.url} with ${browser.name}`);
     void proc.exited.then((code) => {
       windows.delete(key);
@@ -186,12 +208,21 @@ export async function runDesktop(): Promise<number> {
       if (code === 0) {
         // The person closed it: it stays closed until the screen changes or they sign in again.
         dismissed.add(key);
+        states.set(key, { ...about, state: "closed" });
         console.log(`[desktop-run] closed by you: ${d.url}`);
         return;
       }
       const failed = Date.now() - startedAt < 30_000 ? (failures.get(key) ?? 0) + 1 : 1;
       failures.set(key, failed);
       console.warn(`[desktop-run] ${browser.name} stopped (${code}) for ${d.url}`);
+      states.set(key, {
+        ...about,
+        state: "failed",
+        error:
+          failed >= MAX_FAILURES
+            ? `${BROWSER_NAMES[browser.name]} stopped ${failed} times, so it was left closed`
+            : `${BROWSER_NAMES[browser.name]} stopped (exit code ${code}), trying again`,
+      });
       // Left closed after failing too often; the next poll opens it again otherwise.
       if (failed >= MAX_FAILURES) dismissed.add(key);
     });
@@ -211,6 +242,8 @@ export async function runDesktop(): Promise<number> {
       dismissed.delete(key);
       failures.delete(key);
     }
+    const wantedKeys = new Set(wanted.map(windowKey));
+    for (const key of states.keys()) if (!wantedKeys.has(key)) states.delete(key);
     for (const key of plan.stop) {
       const entry = windows.get(key);
       if (!entry) continue;
@@ -218,6 +251,14 @@ export async function runDesktop(): Promise<number> {
       entry.proc.kill("SIGTERM");
     }
     for (const d of plan.start) open(d);
+    // What happened, for the box's page.
+    const report = wanted.flatMap((d) => states.get(windowKey(d)) ?? []);
+    await fetch(`${agent}/screen/desktop`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ windows: report }),
+      signal: AbortSignal.timeout(5000),
+    }).catch(() => undefined);
   }
 
   await poll();

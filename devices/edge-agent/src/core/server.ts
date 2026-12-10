@@ -26,6 +26,8 @@ export function createAgentApp(
     statusScreen(): Promise<string>;
     /** What a desktop's session shows (core/desktop-run.ts). */
     desktop(): { mode: string; displays: unknown[] };
+    /** The desktop's session helper's report on its windows; whether it was one. */
+    reportDesktop(value: unknown): boolean;
   },
 ) {
   const authorized = (header: string | undefined) => bearerMatches(header, agentKey);
@@ -55,6 +57,25 @@ export function createAgentApp(
     .get("/screen/displays", (c) =>
       displays ? c.json(displays.desktop()) : c.json({ mode: "off", displays: [] }),
     )
+    // The session helper's report on its windows, shown on the box's page. Only JSON: a page in
+    // a browser can't send that here without asking first, which the agent never allows.
+    .post("/screen/desktop", async (c) => {
+      if (!displays) return c.notFound();
+      if (!c.req.header("Content-Type")?.startsWith("application/json")) {
+        return c.json({ error: "JSON only." }, 415);
+      }
+      const text = await c.req.text();
+      if (text.length > 64 * 1024) return c.json({ error: "Too big." }, 413);
+      let value: unknown;
+      try {
+        value = JSON.parse(text);
+      } catch {
+        return c.json({ error: "Not JSON." }, 400);
+      }
+      return displays.reportDesktop(value)
+        ? c.json({ ok: true })
+        : c.json({ error: "Not a report." }, 400);
+    })
     // The worker's "something changed" poke: which services to run may have changed, and the
     // services fetch their own desired state from the worker.
     .post("/sync", (c) => {

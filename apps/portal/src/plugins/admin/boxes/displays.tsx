@@ -5,13 +5,12 @@ import {
   Card,
   ErrorBanner,
   Field,
-  SuccessBanner,
   TextField,
   appOn,
   inputClass,
   tones,
 } from "@g3/ui";
-import { type FormEvent, useState } from "react";
+import { type FormEvent, useEffect, useState } from "react";
 import type { Box } from "./boxes-page";
 import { api, getErrorMessage, useLoad } from "./shared";
 
@@ -49,19 +48,62 @@ async function loadDisplays(boxId: string) {
 
 type Listing = Awaited<ReturnType<typeof loadDisplays>>;
 
-/** The box's displays, live: what it's showing and anything that went wrong. */
+/** How each display is doing, asked of the box live. */
 async function loadLive(boxId: string) {
-  const res = await api.boxes[":id"].services.$get({ param: { id: boxId } });
-  if (!res.ok) return null;
-  return (await res.json()).displays;
+  const res = await api.boxes[":id"].displays.status.$get({ param: { id: boxId } });
+  if (!res.ok) throw new Error(await getErrorMessage(res));
+  return res.json();
 }
+
+type Live = Awaited<ReturnType<typeof loadLive>>;
+type LiveOutput = Live["outputs"][number];
+
+/** How often the page asks the box while a change is on its way, and for how long. */
+const WATCH_MS = 3000;
+const WATCH_FOR_MS = 3 * 60_000;
+
+const STATE_LABELS: Record<LiveOutput["state"], { label: string; colors: string }> = {
+  showing: { label: "Showing", colors: tones.success },
+  starting: { label: "Setting up", colors: tones.info },
+  waiting: { label: "Waiting", colors: tones.warning },
+  problem: { label: "Problem", colors: tones.danger },
+};
 
 export function BoxDisplays({ box }: { box: Box }) {
   const { data, error, reload } = useLoad(() => loadDisplays(box.id), [box.id]);
-  const live = useLoad(
-    async () => (box.connected ? loadLive(box.id) : null),
-    [box.id, box.connected],
-  );
+  const [live, setLive] = useState<Live | null>(null);
+  const [liveError, setLiveError] = useState<string | null>(null);
+  // After a save, the page keeps asking until the box has answered for every display.
+  const [watchUntil, setWatchUntil] = useState(0);
+
+  useEffect(() => {
+    let canceled = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    async function ask() {
+      try {
+        const answer = await loadLive(box.id);
+        if (canceled) return;
+        setLive(answer);
+        setLiveError(null);
+        const settled =
+          data !== null &&
+          data.displays.every((d) => {
+            const o = answer.outputs.find((x) => x.output === d.output);
+            return o && o.screen === d.screen && o.state !== "starting";
+          }) &&
+          answer.outputs.every((o) => data.displays.some((d) => d.output === o.output));
+        if (!settled && Date.now() < watchUntil) timer = setTimeout(ask, WATCH_MS);
+      } catch (err) {
+        if (!canceled) setLiveError(err instanceof Error ? err.message : String(err));
+      }
+    }
+    void ask();
+    return () => {
+      canceled = true;
+      if (timer) clearTimeout(timer);
+    };
+  }, [box.id, data, watchUntil]);
+
   return (
     <Card title="Displays">
       {error && <ErrorBanner message={error} />}
@@ -74,15 +116,21 @@ export function BoxDisplays({ box }: { box: Box }) {
       {data?.reported && data.outputs.length === 0 && (
         <p className="text-sm text-secondary-500">This box has no display outputs.</p>
       )}
-      {data?.reported && data.desktop && (
-        <p className="text-sm text-secondary-500 mb-3">
-          Someone's desktop is running on this box, so its displays show the desktop for now.
+      {liveError && <ErrorBanner message={liveError} />}
+      {live && !live.connected && data?.displays.length ? (
+        <p className="text-sm text-amber-800 mb-3">
+          This box isn't connected, so it can't show your choices yet. It shows them once it
+          connects.
         </p>
+      ) : null}
+      {live?.connected && !live.supported && data?.displays.length ? (
+        <p className="text-sm text-amber-800 mb-3">
+          This box's agent can't show screens yet. Update it on Boxes.
+        </p>
+      ) : null}
+      {live?.note && live.mode !== "off" && (
+        <p className="text-sm text-secondary-500 mb-3">{live.note}</p>
       )}
-      {live.data?.note && <p className="text-sm text-secondary-500 mb-3">{live.data.note}</p>}
-      {live.data?.errors.map((e) => (
-        <ErrorBanner key={e} message={e} />
-      ))}
       {data?.reported && data.outputs.length > 0 && (
         <ul className="divide-y divide-line">
           {data.outputs.map((output) => (
@@ -91,9 +139,10 @@ export function BoxDisplays({ box }: { box: Box }) {
               box={box}
               output={output}
               listing={data}
+              live={live?.connected && live.supported ? live.outputs : null}
               onChanged={() => {
+                setWatchUntil(Date.now() + WATCH_FOR_MS);
                 reload();
-                live.reload();
               }}
             />
           ))}
@@ -112,11 +161,14 @@ function DisplayRow({
   box,
   output,
   listing,
+  live,
   onChanged,
 }: {
   box: Box;
   output: Listing["outputs"][number];
   listing: Listing;
+  /** What the box says about its displays, when it can say (connected, an agent that shows screens). */
+  live: LiveOutput[] | null;
   onChanged: () => void;
 }) {
   const current = listing.displays.find((d) => d.output === output.output);
@@ -126,7 +178,6 @@ function DisplayRow({
   const [touchscreen, setTouchscreen] = useState(current?.touchscreen ?? "");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [saved, setSaved] = useState(false);
   const chosen = listing.screens.find((s) => s.id === screen);
   const param = { id: box.id, output: output.output };
   const touchscreens = [
@@ -140,7 +191,6 @@ function DisplayRow({
     e.preventDefault();
     setBusy(true);
     setError(null);
-    setSaved(false);
     const res =
       screen === NOTHING
         ? await api.boxes[":id"].displays[":output"].$delete({ param })
@@ -155,11 +205,10 @@ function DisplayRow({
           });
     setBusy(false);
     if (!res.ok) return setError(await getErrorMessage(res));
-    setSaved(true);
     onChanged();
   }
 
-  const change = () => setSaved(false);
+  const change = () => setError(null);
   return (
     <li className="py-4 first:pt-0 last:pb-0 space-y-3">
       <p className="flex flex-wrap items-center gap-2 font-medium text-secondary-900">
@@ -257,8 +306,48 @@ function DisplayRow({
           Save
         </Button>
         {error && <ErrorBanner message={error} />}
-        {saved && <SuccessBanner message="Saved. The box shows it within a minute." />}
+        <DisplayStatusLine current={current} live={live} output={output.output} />
       </form>
     </li>
+  );
+}
+
+/**
+ * What the box says about one display: showing, setting up, waiting or a problem, in words. Until
+ * the box has the latest choice, it says the choice is on its way.
+ */
+function DisplayStatusLine({
+  current,
+  live,
+  output,
+}: {
+  current: Listing["displays"][number] | undefined;
+  live: LiveOutput[] | null;
+  output: string;
+}) {
+  if (!live) return null;
+  const now = live.find((o) => o.output === output);
+  if (!current) {
+    return now ? (
+      <p className="text-sm text-secondary-500">Going back to the box's console.</p>
+    ) : null;
+  }
+  const arrived = now && now.screen === current.screen && (!current.url || now.url === current.url);
+  if (!arrived) {
+    return (
+      <p className="flex flex-wrap items-center gap-2 text-sm text-secondary-600">
+        <Badge colors={tones.info}>Sending</Badge>
+        Waiting for the box to answer.
+      </p>
+    );
+  }
+  const { label, colors } = STATE_LABELS[now.state];
+  return (
+    <p
+      className={`flex flex-wrap items-center gap-2 text-sm ${now.state === "problem" ? "text-red-700" : "text-secondary-600"}`}
+    >
+      <Badge colors={colors}>{label}</Badge>
+      {now.message && <span className="min-w-0">{now.message}</span>}
+    </p>
   );
 }

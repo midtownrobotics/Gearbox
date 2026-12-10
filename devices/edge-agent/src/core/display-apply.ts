@@ -72,12 +72,16 @@ export function touchRule(displays: WantedDisplay[]): string | null {
   return `# Written by g3-edge-agent display-apply: which display each touchscreen works.\n${lines.join("\n")}\n`;
 }
 
-function writeStatus(paths: DisplayPaths, errors: string[]) {
+/**
+ * What it did, for the agent (status.json): `done` with any errors, or `installing` while apt runs
+ * (a few minutes the first time), so the box's page can say so.
+ */
+function writeStatus(paths: DisplayPaths, errors: string[], state: "done" | "installing" = "done") {
   try {
     mkdirSync(paths.agentDir, { recursive: true });
     writeRoot(
       join(paths.agentDir, "status.json"),
-      JSON.stringify({ at: Math.floor(Date.now() / 1000), errors }),
+      JSON.stringify({ at: Math.floor(Date.now() / 1000), state, errors }),
       0o644,
     );
   } catch (err) {
@@ -102,7 +106,11 @@ function ensureUser(paths: DisplayPaths, run: Run): boolean {
 }
 
 /** Installs Cog and Weston when they aren't there; an error when it can't. */
-function ensurePackages(run: Run, packages: string[] = DISPLAY_PACKAGES): string | null {
+function ensurePackages(
+  run: Run,
+  packages: string[] = DISPLAY_PACKAGES,
+  installing: () => void = () => {},
+): string | null {
   const names = packages.map((p) => PACKAGE_NAMES[p] ?? p).join(" and ");
   if (packages.every((p) => run("dpkg-query", ["-W", "-f=${Status}", p]))) {
     // dpkg-query answers for a removed package too: check the programs themselves.
@@ -111,6 +119,7 @@ function ensurePackages(run: Run, packages: string[] = DISPLAY_PACKAGES): string
   if (!run("sh", ["-c", "command -v apt-get"])) {
     return `This box's system has no apt-get: install ${names} on it by hand.`;
   }
+  installing();
   const env = { DEBIAN_FRONTEND: "noninteractive" };
   const install = ["install", "-y", "--no-install-recommends", ...packages];
   if (run("apt-get", install, env)) return null;
@@ -166,7 +175,9 @@ export function applyDisplaysOnce(
     stopScreens(paths, run);
     // Cog where the system has it; otherwise the desktop's own browser is used (desktop-run.ts).
     const available = run("apt-cache", ["show", "cog"]);
-    const missing = available ? ensurePackages(run, ["cog"]) : null;
+    const missing = available
+      ? ensurePackages(run, ["cog"], () => writeStatus(paths, errors, "installing"))
+      : null;
     writeStatus(paths, missing ? [...errors, missing] : errors);
     console.log("[display-apply] a desktop box: screens open in its session");
     return 0;
@@ -181,7 +192,9 @@ export function applyDisplaysOnce(
     writeStatus(paths, [...errors, "Couldn't make the user the screens run as."]);
     return 0;
   }
-  const missing = ensurePackages(run);
+  const missing = ensurePackages(run, DISPLAY_PACKAGES, () =>
+    writeStatus(paths, errors, "installing"),
+  );
   if (missing) {
     writeStatus(paths, [...errors, missing]);
     return 0;

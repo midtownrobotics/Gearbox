@@ -76,6 +76,8 @@ The first time, the box installs what it needs to show screens, which takes a fe
 
 Anyone near the display can see what it shows. A web address isn't signed in to Gearbox.
 
+Under each display, the box says how it's going: **Showing**, **Setting up** (the first time, it installs what it needs, which takes a few minutes), **Waiting** (for someone to sign in to its desktop, say) or **Problem**, with what went wrong, such as nothing plugged in or a service that isn't running. After you save, it says **Sending** until the box has your choice.
+
 On a box with a desktop (a laptop, or a computer that signs someone in to a desktop), the screen opens as a full-screen window while someone is signed in to it, and Alt+Tab still switches away. A window someone closes stays closed until you choose another screen or they sign in again. The desktop decides which display it opens on, and its rotation and touchscreen settings are the desktop's own. It uses the box's Chrome, Chromium or Firefox if it can't install Cog. Someone who is already signed in sees it after signing in again.
 
 ## Keep boxes up to date

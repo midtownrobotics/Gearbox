@@ -5,6 +5,7 @@ import { Hono } from "hono";
 import { validator } from "hono/validator";
 import { createEdgeDb } from "../db";
 import { edgeBoxDisplays } from "../db/schema";
+import { AgentError, boxFetch } from "../lib/agent";
 import { writeAudit } from "../lib/audit";
 import { teamBox } from "../lib/box-key";
 import {
@@ -50,6 +51,21 @@ const displayValidator = validator("json", (v, c) => {
 });
 
 const now = () => Math.floor(Date.now() / 1000);
+
+/** A display's state as its box says it (devices/edge-agent/src/core/display-status.ts). */
+type DisplayState = "showing" | "starting" | "waiting" | "problem";
+const STATES: DisplayState[] = ["showing", "starting", "waiting", "problem"];
+type BoxDisplays = {
+  mode: "console" | "desktop" | "off";
+  note: string | null;
+  outputs: {
+    output: string;
+    screen: string;
+    url: string | null;
+    state: DisplayState;
+    message: string | null;
+  }[];
+};
 
 export const displaysRouter = new Hono<AppEnv>()
   // The box's displays (from its hardware report, and any chosen before), its touchscreens, the
@@ -137,6 +153,38 @@ export const displaysRouter = new Hono<AppEnv>()
     ]);
     c.executionCtx.waitUntil(pokeBoxes(c.env, [box.id]));
     return c.json({ ok: true });
+  })
+  // How each display is doing, asked live: showing, still setting up, waiting for something on
+  // the box, or a problem in words (devices/edge-agent/src/core/display-status.ts).
+  .get("/:id/displays/status", requireAdmin, async (c) => {
+    const box = await teamBox(createEdgeDb(c.env.EDGE_DB), c.get("teamId"), c.req.param("id"));
+    if (!box) return c.json({ error: "Box not found." }, 404);
+    const offline = { connected: false, supported: true, mode: null, note: null, outputs: [] };
+    try {
+      const res = await boxFetch(c.env, box.id, "/health", { timeoutMs: 8_000 });
+      if (!res.ok) return c.json(offline);
+      const health = (await res.json()) as { displays?: Partial<BoxDisplays> | null };
+      const d = health.displays;
+      if (!d || !Array.isArray(d.outputs)) {
+        return c.json({ ...offline, connected: true, supported: false });
+      }
+      return c.json({
+        connected: true,
+        supported: true,
+        mode: d.mode ?? null,
+        note: d.note ?? null,
+        outputs: d.outputs.map((o) => ({
+          output: String(o.output),
+          screen: String(o.screen),
+          url: typeof o.url === "string" ? o.url : null,
+          state: STATES.includes(o.state) ? o.state : "problem",
+          message: typeof o.message === "string" ? o.message.slice(0, 300) : null,
+        })),
+      });
+    } catch (err) {
+      if (err instanceof AgentError) return c.json(offline);
+      throw err;
+    }
   })
   // Back to the box's own console.
   .delete("/:id/displays/:output", requireAdmin, async (c) => {

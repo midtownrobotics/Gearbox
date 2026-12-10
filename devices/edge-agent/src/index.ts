@@ -73,6 +73,7 @@ const app = createAgentApp(
   {
     status: () => displays.status(),
     refresh: () => displays.refresh(),
+    reportDesktop: (value) => displays.reportDesktop(value),
     desktop: () => ({
       mode: displays.mode,
       displays: displays.mode === "desktop" ? displays.desktopDisplays : [],
