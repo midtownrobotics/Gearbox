@@ -1,10 +1,16 @@
 // SPDX-License-Identifier: AGPL-3.0-only
+import { currentTeamUrl } from "@g3/site-config";
+
 export interface AgentConfig {
-  /** Base URL of workers/edge's API, e.g. https://edge.<domain>/api */
+  /** Base URL of workers/edge's API, e.g. https://1648.<platform>/edge/api */
   workerUrl: string;
-  /** The team's box key, made on the Edge app's Edge Box page. */
+  /** This box's key, written into agent.env by `g3-edge-agent pair`. */
   agentKey: string;
   dbPath: string;
+  /** The agent's own folder: its database, its services' bundles and their sockets. */
+  stateDir: string;
+  /** Local dev: run services from src/services instead of downloaded bundles. */
+  servicesFromSource: boolean;
   httpPort: number;
   /** Use fake counters/leases instead of nft, sysfs, and dnsmasq (for local dev). */
   mock: boolean;
@@ -54,12 +60,30 @@ function int(name: string, fallback: number) {
   return value;
 }
 
+/**
+ * The worker's API base without a trailing slash, at its current address: a box set up with the
+ * old one-host-per-app form (https://1648-edge.<platform>/api) uses https://1648.<platform>/edge/api.
+ * The gateway redirects every other request from the old form, but a WebSocket upgrade (the box's
+ * link) can't follow one.
+ */
+export function workerUrlOf(value: string): string {
+  const trimmed = value.trim().replace(/\/$/, "");
+  try {
+    return (currentTeamUrl(trimmed) ?? trimmed).replace(/\/$/, "");
+  } catch {
+    return trimmed;
+  }
+}
+
 /** Reads config from the environment (systemd loads /etc/g3-edge/agent.env). */
 export function loadConfig(): AgentConfig {
+  const stateDir = (process.env.EDGE_STATE_DIR ?? "/var/lib/g3-edge").replace(/\/$/, "");
   return {
-    workerUrl: required("EDGE_WORKER_URL").replace(/\/$/, ""),
+    workerUrl: workerUrlOf(required("EDGE_WORKER_URL")),
     agentKey: required("EDGE_AGENT_KEY"),
-    dbPath: process.env.EDGE_DB_PATH ?? "/var/lib/g3-edge/agent.db",
+    dbPath: process.env.EDGE_DB_PATH ?? `${stateDir}/agent.db`,
+    stateDir,
+    servicesFromSource: process.env.EDGE_SERVICES_FROM_SOURCE === "1",
     httpPort: int("EDGE_HTTP_PORT", 8700),
     mock: process.env.EDGE_MOCK === "1",
     wanInterface: process.env.EDGE_WAN_IF ?? "wan0",

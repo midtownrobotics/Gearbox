@@ -18,6 +18,9 @@
   "devDependencies": {
     "@cloudflare/workers-types": "catalog:",
     "@g3/worker-edge": "workspace:*",
+    "@g3/worker-network": "workspace:*",
+    "@g3/worker-orders": "workspace:*",
+    "@g3/worker-shop": "workspace:*",
     "@types/bun": "^1.2.0",
     "typescript": "^5.8.0"
   }

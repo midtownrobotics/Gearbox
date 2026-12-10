@@ -11,3 +11,6 @@ SLACK_CLIENT_SECRET=
 SECRETS_KEY=
 
 STEAM_API_KEY=
+
+# Signing keys for external apps' sign-in: `pnpm --filter @g3/worker-g3id oidc:key`
+OIDC_SIGNING_KEYS=

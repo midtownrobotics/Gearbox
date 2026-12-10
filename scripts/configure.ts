@@ -30,6 +30,7 @@ const WORKERS: Record<string, Exclude<AppName, "portal">> = {
   edge: "edge",
   g3id: "id",
   inventory: "inventory",
+  network: "network",
   orders: "orders",
   pit: "pit",
   schedule: "schedule",
@@ -92,7 +93,7 @@ const stagingRoutes = () => {
   ].join("");
 };
 
-/** A production address as staging's: https://1648-orders.frcgearbox.com → https://1648-orders-dev.g3robotics.com. */
+/** A production address as staging's: https://1648.frcgearbox.com/orders → https://1648-dev.g3robotics.com/orders. */
 function stagingUrl(url: string): string {
   const { hostname, pathname } = new URL(url);
   const { domain, suffix } = site.staging;
@@ -223,10 +224,6 @@ const FILES: [path: string, rules: Rule[]][] = [
   ...Object.entries(WORKERS).map(
     ([dir, app]) => [`workers/${dir}/wrangler.toml`, wranglerRules(app)] as [string, Rule[]],
   ),
-  [
-    "infra/edge/etc/g3-edge/agent.env.example",
-    [[/^(EDGE_WORKER_URL=)https:\/\/\S*/gm, (m) => `${m[1]}${apiUrl("edge")}`]],
-  ],
 ];
 
 const resources = JSON.parse(

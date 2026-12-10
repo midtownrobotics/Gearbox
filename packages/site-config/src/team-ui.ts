@@ -32,7 +32,7 @@ export const portalAppLabels = {
   schedule: "Schedule",
   planner: "Planner",
   attendance: "Attendance",
-  edge: "Edge",
+  network: "Network",
 } as const;
 
 /**
@@ -62,8 +62,23 @@ export function faviconUrl(url: string): string | undefined {
   }
 }
 
-/** A tile on Portal's grid: one of the team's apps, one of its links, or a custom link. */
-export type PortalTileKey = keyof typeof portalAppLabels | TeamUiLinkKey | CustomTileKey;
+/** One of the team's external apps' tiles (docs/roadmap/connections.md): by its web address part. */
+export type ExternalTileKey = `external:${string}`;
+export const externalTileKey = (slug: string): ExternalTileKey => `external:${slug}`;
+export const isExternalTileKey = (key: unknown): key is ExternalTileKey =>
+  typeof key === "string" && /^external:[a-z][a-z0-9-]{0,29}$/.test(key);
+/** The most external apps' tiles a saved order may name (a team has at most 10 apps). */
+export const maxExternalTiles = 10;
+
+/**
+ * A tile on Portal's grid: one of the team's apps, one of its links, a custom link, or one of its
+ * external apps.
+ */
+export type PortalTileKey =
+  | keyof typeof portalAppLabels
+  | TeamUiLinkKey
+  | CustomTileKey
+  | ExternalTileKey;
 
 /** The grid's order before a team changes it: the apps, then the team's links. */
 export const defaultAppOrder: PortalTileKey[] = [
@@ -82,20 +97,29 @@ export const defaultAppOrder: PortalTileKey[] = [
 const portalTiles = new Set<string>(defaultAppOrder);
 export const isPortalTileKey = (key: unknown): key is PortalTileKey =>
   typeof key === "string" &&
-  (portalTiles.has(key) || (key.startsWith("custom:") && isCustomLinkId(key.slice(7))));
+  (portalTiles.has(key) ||
+    (key.startsWith("custom:") && isCustomLinkId(key.slice(7))) ||
+    isExternalTileKey(key));
 
 /**
  * A saved grid order made whole: its tiles in its order (unknown ones, custom links the team no
  * longer has and repeats dropped), then any it doesn't name, in their default places' order (a
- * tile added after the team saved), then its custom links it doesn't name.
+ * tile added after the team saved), then its custom links it doesn't name, then its external apps
+ * it doesn't name. Without `externalApps` (where the team's external apps aren't known: G3ID, the
+ * menu), the external apps the order names keep their places.
  */
 export function completeAppOrder(
   order: readonly unknown[],
   customLinks: readonly Pick<CustomLink, "id">[] = [],
+  externalApps?: readonly string[],
 ): PortalTileKey[] {
+  const external = externalApps
+    ? externalApps.map(externalTileKey)
+    : order.filter(isExternalTileKey);
   const all: PortalTileKey[] = [
     ...defaultAppOrder,
     ...customLinks.map((link) => customTileKey(link.id)),
+    ...external,
   ];
   const known = order
     .filter((key): key is PortalTileKey => all.includes(key as PortalTileKey))

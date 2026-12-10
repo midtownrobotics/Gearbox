@@ -60,9 +60,15 @@ export function createNetworkModule(ctx: ModuleContext): EdgeModule {
     () => devices(),
   );
   // Every worker response says which state version is current; fetch it if ours is behind.
-  const pusher = new Pusher(store, sites, ctx.worker, (version) => {
-    if (version > ctx.sync.applied) void enforcer.sync();
-  });
+  const pusher = new Pusher(
+    store,
+    sites,
+    ctx.network,
+    (version) => {
+      if (version > ctx.sync.applied) void enforcer.sync();
+    },
+    () => enforcer.recordSites,
+  );
   const dnsPending = new Map<string, string>();
   const interval = ctx.config.collectIntervalSeconds;
   let timer: Timer | null = null;

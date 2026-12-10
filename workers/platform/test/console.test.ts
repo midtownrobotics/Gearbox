@@ -5,6 +5,7 @@ import { site, teamKey } from "@g3/site-config";
 import { type TestUser, admin, asUser, kioskAdmin, student } from "@g3/testing/users";
 import { beforeAll, describe, expect, it } from "vitest";
 import { tellOperators } from "../src/console";
+import { addExternalApp } from "../src/external-apps";
 import type { AppEnv } from "../src/types";
 
 // The operators' console (roadmap 2.8). G3ID is stubbed in vitest.config.mts: every team has a
@@ -104,7 +105,7 @@ describe("who may use the console", () => {
         origin,
       });
     expect((await suspend(null)).status).toBe(403);
-    expect((await suspend(`https://1234-orders.${site.platformDomain}`)).status).toBe(403);
+    expect((await suspend(`https://orders-1234.${site.platformDomain}`)).status).toBe(403);
     expect((await suspend(`https://admin.${site.domain}`)).status).toBe(403);
     expect((await suspend(`https://admin.${site.platformDomain}`)).status).toBe(200);
   });
@@ -236,8 +237,91 @@ describe("teams", () => {
     ).toBeNull();
   });
 
+  it("switches off a team's external app with a reason, telling its admins, and back on", async () => {
+    const { id } = await createTeam();
+    await addExternalApp(
+      testEnv,
+      id,
+      { slug: "stats", name: "Stats", serverUrl: "https://stats.example.org", openTo: "everyone" },
+      null,
+    );
+    // Its sign-in client in G3ID (stubbed).
+    const saved = (await (
+      await testEnv.G3ID.fetch(
+        new Request(`http://g3id/api/internal/teams/${id}/app-clients`, {
+          method: "PUT",
+          body: JSON.stringify({ slug: "stats", name: "Stats" }),
+        }),
+      )
+    ).json()) as { clientId: string };
+    await testEnv.PLATFORM_DB.prepare(
+      "UPDATE external_apps SET client_id = ? WHERE team_id = ? AND slug = 'stats'",
+    )
+      .bind(saved.clientId, id)
+      .run();
+    const client = async () =>
+      (
+        (await (
+          await testEnv.G3ID.fetch(`http://g3id/api/internal/teams/${id}/app-clients`)
+        ).json()) as [string, { switchedOff?: boolean }][]
+      )[0][1];
+    const routes = async () =>
+      (
+        (await (
+          await exports.default.fetch(
+            new Request(`http://platform/api/internal/teams/${id}/external-apps`),
+          )
+        ).json()) as { apps: { slug: string; switchedOff: boolean }[] }
+      ).apps;
+    const toAdmins = async () =>
+      (await (
+        await testEnv.G3ID.fetch(`http://g3id/api/internal/teams/${id}/chat/dm-admins`)
+      ).json()) as { text: string }[];
+    const sw = (body: unknown, user: TestUser = operator) =>
+      call(user, `/teams/${id}/external-apps/stats/switch`, { method: "POST", body });
+
+    expect((await sw({ off: true })).status).toBe(400);
+    expect((await sw({ reason: "Phishing", off: true }, student)).status).toBe(403);
+    expect(
+      (
+        await call(operator, `/teams/${id}/external-apps/nope/switch`, {
+          method: "POST",
+          body: { reason: "Phishing", off: true },
+        })
+      ).status,
+    ).toBe(404);
+    expect((await sw({ reason: "Phishing page", off: true })).status).toBe(200);
+    expect((await sw({ reason: "Again", off: true })).status).toBe(409);
+
+    expect(await routes()).toMatchObject([{ slug: "stats", switchedOff: true }]);
+    expect(await client()).toMatchObject({ switchedOff: true });
+    expect((await toAdmins()).at(-1)?.text).toContain("Phishing page");
+    expect(await lastAction(id)).toMatchObject({
+      action: "switch_off_external_app",
+      reason: "Phishing page",
+    });
+    const detail = (await (
+      await call(operator, `/teams/${id}/details`, { method: "POST", body: { reason: "Check" } })
+    ).json()) as { externalApps: { slug: string; switchedOff: { reason: string } | null }[] };
+    expect(detail.externalApps).toMatchObject([
+      { slug: "stats", switchedOff: { reason: "Phishing page" } },
+    ]);
+    expect(JSON.stringify(detail)).not.toContain("gatewaySecret");
+
+    expect((await sw({ reason: "Fixed", off: false })).status).toBe(200);
+    expect(await routes()).toMatchObject([{ slug: "stats", switchedOff: false }]);
+    expect(await client()).toMatchObject({ switchedOff: false });
+    expect(await lastAction(id)).toMatchObject({ action: "switch_on_external_app" });
+  });
+
   it("deletes a team, once the operator gives a reason and types its number", async () => {
     const { id, number } = await createTeam();
+    await addExternalApp(
+      testEnv,
+      id,
+      { slug: "stats", name: "Stats", serverUrl: "https://stats.example.org", openTo: "everyone" },
+      null,
+    );
     const del = (body: unknown) => call(operator, `/teams/${id}`, { method: "DELETE", body });
     expect((await del({ confirmNumber: number })).status).toBe(400);
     expect((await del({ reason: "False registration", confirmNumber: number + 1 })).status).toBe(
@@ -246,6 +330,7 @@ describe("teams", () => {
     expect((await del({ reason: "False registration", confirmNumber: number })).status).toBe(200);
 
     expect(await row("SELECT id FROM teams WHERE id = ?", id)).toBeNull();
+    expect(await row("SELECT slug FROM external_apps WHERE team_id = ?", id)).toBeNull();
     // Its data in every team-scoped app went first.
     for (const app of TEAM_APP_BINDINGS) {
       const deleted = (await (
@@ -525,5 +610,27 @@ describe("stats", () => {
     // ID and Portal are always on.
     expect(after.apps.map((a) => a.slug)).not.toContain("id");
     expect(after.members).toMatchObject({ active: 12, online: 1, activeWeek: 8 });
+  });
+});
+
+describe("signing in to the console", () => {
+  it("passes a session handed over from the operator's team to G3ID, on the console's host only", async () => {
+    const handed = await exports.default.fetch(
+      new Request(`${CONSOLE}/api/auth/handoff?token=abc`, { redirect: "manual" }),
+    );
+    expect(handed.status).toBe(302);
+    expect(handed.headers.get("Location")).toBe(`${CONSOLE}/console`);
+    expect(handed.headers.get("Set-Cookie")).toBe(
+      `__Host-g3_session=handed-admin.${site.platformDomain}`,
+    );
+    for (const elsewhere of [
+      `https://${site.platformDomain}`,
+      `https://1648.${site.platformDomain}`,
+    ]) {
+      const res = await exports.default.fetch(
+        new Request(`${elsewhere}/api/auth/handoff?token=abc`),
+      );
+      expect(res.status).toBe(404);
+    }
   });
 });

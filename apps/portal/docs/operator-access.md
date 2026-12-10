@@ -10,7 +10,7 @@ Gearbox is run by volunteers. Rarely, an operator has to look at a team, for exa
 
 ## Team details
 
-**Team details** lists each time an operator opened your team's details, handed over its ownership, changed its program (FRC or FTC), or suspended or reactivated it. An operator opens your team's details only with a reason, which is shown here.
+**Team details** lists each time an operator opened your team's details, handed over its ownership, changed its program (FRC or FTC), suspended or reactivated it<!-- hidden -->, or switched one of its external apps off or back on<!-- /hidden -->. An operator opens your team's details only with a reason, which is shown here.
 
 ## What operators see
 

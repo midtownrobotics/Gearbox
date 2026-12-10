@@ -35,11 +35,6 @@
       "name": "Scouting",
       "url": "http://localhost:5182"
     },
-    "edge": {
-      "port": 5183,
-      "name": "Edge (Network)",
-      "url": "http://localhost:5183"
-    },
     "orders": {
       "port": 5184,
       "name": "Orders",
@@ -60,10 +55,15 @@
       "name": "Schedule",
       "url": "http://localhost:5187"
     },
-    "planner": {
+    "network": {
       "port": 5188,
-      "name": "Planner",
+      "name": "Network",
       "url": "http://localhost:5188"
+    },
+    "planner": {
+      "port": 5189,
+      "name": "Planner",
+      "url": "http://localhost:5189"
     }
   },
   "workers": {
@@ -133,11 +133,17 @@
       "name": "Schedule Worker",
       "url": "http://localhost:8798"
     },
-    "planner": {
+    "network": {
       "port": 8799,
       "inspectorPort": 9241,
-      "name": "Planner Worker",
+      "name": "Network Worker",
       "url": "http://localhost:8799"
+    },
+    "planner": {
+      "port": 8800,
+      "inspectorPort": 9242,
+      "name": "Planner Worker",
+      "url": "http://localhost:8800"
     },
     "gateway": {
       "port": 8796,

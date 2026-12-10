@@ -1,24 +1,32 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import { resolveUserId } from "@g3/auth";
 import { eq } from "drizzle-orm";
-import { getCookie } from "hono/cookie";
 import { createMiddleware } from "hono/factory";
 import { createDb } from "../db";
 import { coreUsers, kioskDevices } from "../db/schema";
+import { plainSessionCookie, sessionIdOf } from "../lib/cookie";
 import type { AppEnv } from "../types";
 
 export const requireAuth = createMiddleware<AppEnv>(async (c, next) => {
-  const userId = await resolveUserId(c.req.header("Cookie") ?? "", c.env);
+  const userId = await resolveUserId(
+    c.req.header("Cookie") ?? "",
+    c.env,
+    plainSessionCookie(c.env),
+  );
   if (!userId) return c.json({ error: "Unauthorized." }, 401);
   c.set("userId", userId);
   await next();
 });
 
 export const requireAdmin = createMiddleware<AppEnv>(async (c, next) => {
-  const userId = await resolveUserId(c.req.header("Cookie") ?? "", c.env);
+  const userId = await resolveUserId(
+    c.req.header("Cookie") ?? "",
+    c.env,
+    plainSessionCookie(c.env),
+  );
   if (!userId) return c.json({ error: "Unauthorized." }, 401);
 
-  const sessionId = getCookie(c, "g3_session");
+  const sessionId = await sessionIdOf(c);
   if (sessionId) {
     const metaData = await c.env.SESSIONS.get(`session:${sessionId}:meta`);
     if (metaData) {
@@ -49,7 +57,11 @@ export const requireAdmin = createMiddleware<AppEnv>(async (c, next) => {
 });
 
 export const requireActive = createMiddleware<AppEnv>(async (c, next) => {
-  const userId = await resolveUserId(c.req.header("Cookie") ?? "", c.env);
+  const userId = await resolveUserId(
+    c.req.header("Cookie") ?? "",
+    c.env,
+    plainSessionCookie(c.env),
+  );
   if (!userId) return c.json({ error: "Unauthorized." }, 401);
 
   const db = createDb(c.env.DB);

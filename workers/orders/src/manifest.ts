@@ -61,4 +61,19 @@ export const manifest = defineManifest({
     },
   ],
   plugins: [],
+  // What Orders runs on the team's edge boxes (docs/roadmap/edge.md, E.6): admins choose the boxes
+  // on Orders' Admin page.
+  services: [
+    {
+      name: "lookup",
+      label: "Part lookup",
+      summary:
+        "Fills in a part's details from vendor links Orders can't read by itself, such as Amazon, McMaster-Carr and DigiKey.",
+      bundle: "lookup",
+      boxes: "many",
+      needs: [],
+      page: "/admin",
+      options: [],
+    },
+  ],
 });

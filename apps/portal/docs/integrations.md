@@ -20,13 +20,16 @@ To get direct messages, each member links the chat to their account on their [Ac
 
 To switch from one to the other, disconnect the one you have first.
 
+## Edge boxes
+
+**Edge boxes** are switched on here: small computers in your shop that apps run on (Edge boxes, the next page, says how to add one). Once they're on, **Boxes** is in Admin. Switched off, your boxes disconnect and apps stop using them; they're kept for 90 days if you switch back on.
+
 ## Everything else
 
 The same page lists each app's integrations, whether they're connected and where to set them up:
 
 | Integration | App | Where it's set up |
 | --- | --- | --- |
-| Edge box | Edge (and Orders' part lookup for sites like Amazon, Shop's printing) | Edge's Edge Box page (Set up Edge, in Edge's section) |
 | Onshape | Shop | Shop's Admin page (Set up Shop) |
 | Share-A-Cart | Orders | Orders' Admin page (Set up Orders) |
 | The Blue Alliance and Nexus | Pit, Scouting | Pit needs only your event key. Scouting needs your own keys: Scouting's Admin page (Set up Scouting) |

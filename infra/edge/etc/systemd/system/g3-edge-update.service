@@ -1,0 +1,11 @@
+[Unit]
+Description=Update the g3-edge agent to the latest published version
+
+[Service]
+Type=oneshot
+# Root: it installs the new version under /opt/g3-edge and restarts the agent. It downloads only
+# what the edge worker publishes, with the box's key, and checks its hash
+# (devices/edge-agent/src/core/update.ts). If the new version doesn't start, it goes back.
+EnvironmentFile=/etc/g3-edge/agent.env
+ExecStart=/opt/g3-edge/current/g3-edge-agent update
+TimeoutStartSec=20min

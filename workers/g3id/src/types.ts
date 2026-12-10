@@ -51,6 +51,17 @@ export type AppEnv = {
      * other apps send it. Optional: a missing log line never stops a change.
      */
     PLATFORM?: Fetcher;
+    /**
+     * Edge, for external apps' calls to the team's box services (routes/connect.ts:
+     * `edge:shop:print`, `edge:orders:lookup`). Without it, those answer that no box is connected.
+     */
+    EDGE?: Fetcher;
+    /**
+     * Limits on external apps' platform API calls (routes/connect.ts), per app: every call, and
+     * the messages it sends. Without them, nothing is limited (tests).
+     */
+    CONNECT_LIMITER?: RateLimit;
+    CONNECT_MESSAGE_LIMITER?: RateLimit;
     /** Local dev only: the dev gateway (http://localhost:8796), for other teams' addresses. */
     LOCAL_GATEWAY_URL?: string;
     ENVIRONMENT?: string;
