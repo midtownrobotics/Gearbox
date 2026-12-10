@@ -74,7 +74,9 @@ A box with a monitor or TV plugged in can show a screen on it full screen, such 
 
 The first time, the box installs what it needs to show screens, which takes a few minutes and needs its internet. While it shows a screen, the box's own login prompt moves off that display. Choose **Nothing (the box's console)** to give it back.
 
-Anyone near the display can see what it shows. A web address isn't signed in to Gearbox. A box with someone's desktop running on it keeps showing the desktop for now.
+Anyone near the display can see what it shows. A web address isn't signed in to Gearbox.
+
+On a box with a desktop (a laptop, or a computer that signs someone in to a desktop), the screen opens as a full-screen window while someone is signed in to it, and Alt+Tab still switches away. A window someone closes stays closed until you choose another screen or they sign in again. The desktop decides which display it opens on, and its rotation and touchscreen settings are the desktop's own. It uses the box's Chrome, Chromium or Firefox if it can't install Cog. Someone who is already signed in sees it after signing in again.
 
 ## Keep boxes up to date
 

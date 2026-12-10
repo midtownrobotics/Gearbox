@@ -155,8 +155,17 @@ export function touchscreens(text = read("/proc/bus/input/devices") ?? ""): stri
 /** The user the box's own screens run as (core/display-apply.ts): its session isn't a desktop. */
 export const DISPLAY_USER = "g3-edge-display";
 
-/** Whether a graphical session (Wayland or X11) of someone other than the box's screens is on seat0. */
-export function desktopRunning(dir = "/run/systemd/sessions"): boolean {
+/**
+ * Whether the box is a desktop: a display manager is enabled (GDM, LightDM, SDDM: its login screen
+ * owns a console even before anyone signs in), or a graphical session (Wayland or X11) of someone
+ * other than the box's screens is on seat0. A desktop's displays are never taken over: screens
+ * open as windows in it (core/desktop-run.ts).
+ */
+export function desktopRunning(
+  dir = "/run/systemd/sessions",
+  displayManager = "/etc/systemd/system/display-manager.service",
+): boolean {
+  if (existsSync(displayManager)) return true;
   return list(dir).some((file) => {
     const text = read(`${dir}/${file}`);
     if (!text) return false;
@@ -164,7 +173,7 @@ export function desktopRunning(dir = "/run/systemd/sessions"): boolean {
     return (
       (field("TYPE") === "wayland" || field("TYPE") === "x11") &&
       field("SEAT") === "seat0" &&
-      field("CLASS") === "user" &&
+      (field("CLASS") === "user" || field("CLASS") === "greeter") &&
       field("USER") !== DISPLAY_USER
     );
   });

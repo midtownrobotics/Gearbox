@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import { loadConfig } from "./core/config";
 import { getMeta, openDb, setMeta } from "./core/db";
+import { runDesktop } from "./core/desktop-run";
 import { DisplayManager } from "./core/display";
 import { installDisplays, runDisplayApply } from "./core/display-apply";
 import { runDisplays } from "./core/display-run";
@@ -36,6 +37,8 @@ if (process.argv[2] === "ext-install") {
 if (process.argv[2] === "display-apply") process.exit(runDisplayApply());
 // `g3-edge-agent display-run`, as the display user from g3-edge-display.service (core/display-run.ts).
 if (process.argv[2] === "display-run") process.exit(await runDisplays());
+// `g3-edge-agent desktop-run`, as the signed-in user on a desktop box (core/desktop-run.ts).
+if (process.argv[2] === "desktop-run") process.exit(await runDesktop());
 
 const config = loadConfig();
 const startedAt = Math.floor(Date.now() / 1000);
@@ -70,6 +73,10 @@ const app = createAgentApp(
   {
     status: () => displays.status(),
     refresh: () => displays.refresh(),
+    desktop: () => ({
+      mode: displays.mode,
+      displays: displays.mode === "desktop" ? displays.desktopDisplays : [],
+    }),
     statusScreen: async () => {
       const [interfaces, services] = await Promise.all([
         readAllInterfaces().catch(() => []),

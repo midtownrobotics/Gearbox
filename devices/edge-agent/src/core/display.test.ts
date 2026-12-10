@@ -3,6 +3,7 @@ import { afterAll, describe, expect, it } from "bun:test";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { desktopCommand, findBrowser, parseAnswer, planWindows, windowKey } from "./desktop-run";
 import {
   type DisplayPaths,
   type WantedDisplay,
@@ -33,6 +34,7 @@ function paths(): DisplayPaths {
     home: join(dir, "home"),
     binary: "/opt/g3-edge/current/g3-edge-agent",
     groupFile: join(dir, "group"),
+    autostart: join(dir, "xdg", "autostart", "g3-edge-display.desktop"),
   };
   mkdirSync(p.agentDir, { recursive: true });
   writeFileSync(p.groupFile, "video:x:44:\ninput:x:105:\n");
@@ -276,9 +278,126 @@ describe("the hardware report", () => {
     const dir = mkdtempSync(join(root, "sessions-"));
     const session = (user: string) =>
       `TYPE=wayland\nCLASS=user\nSEAT=seat0\nUSER=${user}\nACTIVE=1\n`;
+    const noManager = join(dir, "no-display-manager");
     writeFileSync(join(dir, "3"), session("g3-edge-display"));
-    expect(desktopRunning(dir)).toBe(false);
+    expect(desktopRunning(dir, noManager)).toBe(false);
     writeFileSync(join(dir, "4"), session("pat"));
-    expect(desktopRunning(dir)).toBe(true);
+    expect(desktopRunning(dir, noManager)).toBe(true);
+  });
+});
+
+describe("a desktop box", () => {
+  it("counts a box with a login screen as a desktop, before anyone signs in", () => {
+    const dir = mkdtempSync(join(root, "dm-"));
+    const sessions = join(dir, "sessions");
+    mkdirSync(sessions);
+    const manager = join(dir, "display-manager.service");
+    expect(desktopRunning(sessions, manager)).toBe(false);
+    writeFileSync(join(sessions, "c1"), "TYPE=wayland\nCLASS=greeter\nSEAT=seat0\nUSER=gdm\n");
+    expect(desktopRunning(sessions, manager)).toBe(true);
+    rmSync(join(sessions, "c1"));
+    writeFileSync(manager, "");
+    expect(desktopRunning(sessions, manager)).toBe(true);
+  });
+
+  it("only installs Cog, and never takes the console", () => {
+    const p = paths();
+    writeFileSync(join(p.agentDir, "wanted.json"), JSON.stringify({ displays: [], desktop: true }));
+    // Cog isn't there yet, and the screens never took the console.
+    const { calls, run } = runner(
+      (command, args) =>
+        command !== "dpkg-query" && !(command === "systemctl" && args[0].startsWith("is-")),
+    );
+    expect(applyDisplaysOnce(p, run)).toBe(0);
+    expect(calls).toContain("apt-get install -y --no-install-recommends cog");
+    // A system without a Cog package: nothing to install, and no error (its browser is used).
+    const none = runner(
+      (command, args) =>
+        command !== "apt-cache" && !(command === "systemctl" && args[0].startsWith("is-")),
+    );
+    applyDisplaysOnce(p, none.run);
+    expect(none.calls.some((c) => c.startsWith("apt-get"))).toBe(false);
+    expect(JSON.parse(readFileSync(join(p.agentDir, "status.json"), "utf8")).errors).toEqual([]);
+    expect(calls.some((c) => c.includes("getty@tty1"))).toBe(false);
+    expect(calls.some((c) => c.includes("useradd"))).toBe(false);
+    expect(calls.some((c) => / (start|restart|enable) g3-edge-display\.service/.test(c))).toBe(
+      false,
+    );
+    expect(existsSync(p.config)).toBe(false);
+  });
+
+  it("gives the console back only if the screens took it", () => {
+    const p = paths();
+    want(p, []);
+    const { calls, run } = runner(
+      (command, args) => !(command === "systemctl" && args[0].startsWith("is-")),
+    );
+    applyDisplaysOnce(p, run);
+    expect(calls.some((c) => c.includes("getty@tty1"))).toBe(false);
+  });
+
+  it("starts the session's helper with the desktop", () => {
+    const p = paths();
+    installDisplays(p, runner().run);
+    const entry = readFileSync(p.autostart, "utf8");
+    expect(entry).toContain("Exec=/opt/g3-edge/current/g3-edge-agent desktop-run");
+    expect(entry).toContain("NoDisplay=true");
+  });
+
+  it("opens only what the agent says for a desktop, checked", () => {
+    expect(parseAnswer({ mode: "desktop", displays: [HDMI] })).toEqual([HDMI]);
+    expect(parseAnswer({ mode: "console", displays: [HDMI] })).toEqual([]);
+    expect(
+      parseAnswer({ mode: "desktop", displays: [{ ...HDMI, url: "file:///etc/passwd" }] }),
+    ).toEqual([]);
+    expect(parseAnswer(null)).toEqual([]);
+  });
+
+  it("opens a window as an ordinary full-screen window, with its own data", () => {
+    const home = "/home/pat/.local/share/g3-edge";
+    const cog = desktopCommand(HDMI, home, { name: "cog", path: "/usr/bin/cog" });
+    expect(cog.args).toEqual(["/usr/bin/cog", "--platform=wl", "https://example.com/"]);
+    expect(cog.env.COG_PLATFORM_WL_VIEW_FULLSCREEN).toBe("1");
+    expect(cog.env.XDG_DATA_HOME).toBe(join(screenDir(home, HDMI), "data"));
+    const chrome = desktopCommand(HDMI, home, {
+      name: "google-chrome",
+      path: "/usr/bin/google-chrome",
+    });
+    expect(chrome.args).toContain("--app=https://example.com/");
+    expect(chrome.args).toContain("--start-fullscreen");
+    expect(chrome.args).toContain(`--user-data-dir=${join(screenDir(home, HDMI), "chrome")}`);
+    const snap = desktopCommand(
+      HDMI,
+      home,
+      { name: "firefox", path: "/usr/bin/firefox" },
+      "/home/pat/snap/firefox/common/g3-edge",
+    );
+    expect(snap.args.slice(1, 4)).toEqual([
+      "--new-instance",
+      "--profile",
+      join("/home/pat/snap/firefox/common/g3-edge", screenDir(home, HDMI).split("/").pop() ?? ""),
+    ]);
+  });
+
+  it("uses Cog first, then Chrome or Chromium, then Firefox", () => {
+    const has = (names: string[]) => (name: string) =>
+      names.includes(name) ? `/usr/bin/${name}` : null;
+    expect(findBrowser(has(["firefox", "cog"]))?.name).toBe("cog");
+    expect(findBrowser(has(["firefox", "google-chrome"]))?.name).toBe("google-chrome");
+    expect(findBrowser(has(["firefox"]))?.name).toBe("firefox");
+    expect(findBrowser(has([]))).toBeNull();
+  });
+
+  it("keeps a window closed once closed, until its screen changes", () => {
+    const other = { ...HDMI, url: "https://other.example/" };
+    const key = windowKey(HDMI);
+    // Closed by the person: not opened again.
+    expect(planWindows([HDMI], new Set(), new Set([key])).start).toEqual([]);
+    // The admin chose another screen: the new one opens, the old closing is forgotten.
+    const next = planWindows([other], new Set(), new Set([key]));
+    expect(next.start).toEqual([other]);
+    expect(next.forget).toEqual([key]);
+    // A screen no longer chosen closes.
+    expect(planWindows([], new Set([key]), new Set()).stop).toEqual([key]);
   });
 });

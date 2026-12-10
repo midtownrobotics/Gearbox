@@ -24,6 +24,8 @@ export function createAgentApp(
     status(): Promise<unknown>;
     refresh(): Promise<void>;
     statusScreen(): Promise<string>;
+    /** What a desktop's session shows (core/desktop-run.ts). */
+    desktop(): { mode: string; displays: unknown[] };
   },
 ) {
   const authorized = (header: string | undefined) => bearerMatches(header, agentKey);
@@ -47,6 +49,11 @@ export function createAgentApp(
     // no key, like /health.
     .get("/screen/status", async (c) =>
       displays ? c.html(await displays.statusScreen()) : c.notFound(),
+    )
+    // What the desktop's session helper opens (core/desktop-run.ts, run as the signed-in user):
+    // the displays' addresses, nothing secret. No key.
+    .get("/screen/displays", (c) =>
+      displays ? c.json(displays.desktop()) : c.json({ mode: "off", displays: [] }),
     )
     // The worker's "something changed" poke: which services to run may have changed, and the
     // services fetch their own desired state from the worker.

@@ -49,6 +49,8 @@ export interface DisplayPaths {
   binary: string;
   /** /etc/group, for the display user's groups. */
   groupFile: string;
+  /** The desktop's autostart entry: starts core/desktop-run.ts in each signed-in session. */
+  autostart: string;
 }
 
 export const DEFAULT_DISPLAY_PATHS: DisplayPaths = {
@@ -59,6 +61,7 @@ export const DEFAULT_DISPLAY_PATHS: DisplayPaths = {
   home: "/var/lib/g3-edge-display",
   binary: "/opt/g3-edge/current/g3-edge-agent",
   groupFile: "/etc/group",
+  autostart: "/etc/xdg/autostart/g3-edge-display.desktop",
 };
 
 export const DISPLAY_UNIT = "g3-edge-display.service";
@@ -206,6 +209,19 @@ TimeoutStartSec=15min
 `;
 }
 
+/** The autostart entry: a desktop session starts the helper that opens the screens as windows. */
+export function autostartEntry(paths: DisplayPaths = DEFAULT_DISPLAY_PATHS) {
+  return `[Desktop Entry]
+Type=Application
+Name=Gearbox edge screens
+Comment=Opens the screens your team chose for this box's displays
+Exec=${paths.binary} desktop-run
+NoDisplay=true
+Terminal=false
+X-GNOME-Autostart-enabled=true
+`;
+}
+
 // ---- The agent's side (unprivileged) ----
 
 /** What Edge says a display shows (workers/edge/src/lib/displays.ts, AgentDisplay). */
@@ -279,6 +295,11 @@ export const isScreenPath = (path: string) =>
   (path === "/screen" || path.startsWith("/screen/")) && !path.split("/").includes("..");
 
 const REFRESH_MS = 10 * 60_000;
+/** How often it looks again at whether the box is a desktop (someone signed in, or out). */
+const RECHECK_MS = 60_000;
+
+/** How the box shows its screens: on its console, as windows on its desktop, or not at all. */
+export type DisplayMode = "console" | "desktop" | "off";
 
 /**
  * Keeps the box's displays showing what Edge says: asks on start, every 10 minutes and on the
@@ -288,7 +309,11 @@ const REFRESH_MS = 10 * 60_000;
 export class DisplayManager {
   private timer: Timer | null = null;
   private proxies = new Map<string, ReturnType<typeof Bun.serve>>();
+  private recheckTimer: Timer | null = null;
   private assigned: AssignedDisplay[] = [];
+  mode: DisplayMode = "off";
+  /** What a desktop's session shows (core/desktop-run.ts asks for it at GET /screen/displays). */
+  desktopDisplays: WantedDisplay[] = [];
   lastRefreshError: string | null = null;
   /** Why nothing is drawn, when that's so. */
   note: string | null = null;
@@ -310,10 +335,12 @@ export class DisplayManager {
     }
     await this.refresh();
     this.timer = setInterval(() => void this.refresh(), REFRESH_MS);
+    this.recheckTimer = setInterval(() => this.apply(this.assigned), RECHECK_MS);
   }
 
   stop() {
     if (this.timer) clearInterval(this.timer);
+    if (this.recheckTimer) clearInterval(this.recheckTimer);
     for (const server of this.proxies.values()) server.stop(true);
     this.proxies.clear();
   }
@@ -411,25 +438,37 @@ export class DisplayManager {
     const { displays, errors } = this.resolve(assigned);
     for (const error of errors) console.warn(`[display] ${error}`);
     this.note = null;
-    if (displays.length > 0 && desktopRunning()) {
-      this.note = "This box has a desktop running, so its displays are the desktop's.";
-      return this.write([]);
+    this.desktopDisplays = [];
+    if (displays.length === 0) {
+      this.mode = "off";
+      return this.write([], false);
     }
-    if (displays.length > 0 && !displaysInstalled(this.paths)) {
+    if (!displaysInstalled(this.paths)) {
+      this.mode = "off";
       this.note = "Update this box's agent to show screens on its displays.";
       return;
     }
-    this.write(displays);
+    if (desktopRunning()) {
+      // Never take over a desktop's displays: the session's own helper opens each screen as a
+      // window in it. The root helper only installs Cog.
+      this.mode = "desktop";
+      this.desktopDisplays = displays;
+      this.note =
+        "This box has a desktop, so screens open as full-screen windows in it while someone is signed in.";
+      return this.write([], true);
+    }
+    this.mode = "console";
+    this.write(displays, false);
   }
 
-  private write(displays: WantedDisplay[]) {
+  private write(displays: WantedDisplay[], desktop: boolean) {
     if (this.config.mock) return;
     const file = join(this.paths.agentDir, "wanted.json");
-    const text = JSON.stringify({ displays });
+    const text = JSON.stringify(desktop ? { displays, desktop: true } : { displays });
     try {
       if (existsSync(file) && readFileSync(file, "utf8") === text) return;
       // Nothing to show and never shown anything: leave the box's console alone.
-      if (!existsSync(file) && displays.length === 0) return;
+      if (!existsSync(file) && displays.length === 0 && !desktop) return;
       mkdirSync(this.paths.agentDir, { recursive: true });
       writeFileSync(`${file}.new`, text);
       renameSync(`${file}.new`, file);
@@ -442,7 +481,7 @@ export class DisplayManager {
   async status() {
     const helper = readDisplayStatus(this.paths);
     let unit: UnitState | null = null;
-    if (!this.config.mock && this.assigned.length > 0) {
+    if (!this.config.mock && this.mode === "console") {
       const proc = Bun.spawn(
         [
           "systemctl",
@@ -458,6 +497,7 @@ export class DisplayManager {
     }
     return {
       displays: this.assigned.map((d) => ({ output: d.output, screen: d.screen, label: d.label })),
+      mode: this.mode,
       running: unit?.active ?? false,
       restarts: unit?.restarts ?? 0,
       note: this.note,

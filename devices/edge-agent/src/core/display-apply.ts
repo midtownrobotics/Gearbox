@@ -9,6 +9,7 @@ import {
   DISPLAY_UNIT,
   type DisplayPaths,
   type WantedDisplay,
+  autostartEntry,
   checkDisplays,
   displayApplyPathUnit,
   displayApplyUnit,
@@ -42,6 +43,8 @@ const realRun: Run = (command, args, env) => {
 const MAX_WANTED_BYTES = 64 * 1024;
 /** The packages that draw: Cog (WPE WebKit) and Weston, for boxes with several displays. */
 export const DISPLAY_PACKAGES = ["cog", "weston"];
+/** How the packages are named for people. */
+const PACKAGE_NAMES: Record<string, string> = { cog: "Cog", weston: "Weston" };
 /** The display user's groups, where the box has them: the screens, the GPU and input. */
 const DISPLAY_GROUPS = ["video", "render", "input"];
 
@@ -99,19 +102,20 @@ function ensureUser(paths: DisplayPaths, run: Run): boolean {
 }
 
 /** Installs Cog and Weston when they aren't there; an error when it can't. */
-function ensurePackages(run: Run): string | null {
-  if (DISPLAY_PACKAGES.every((p) => run("dpkg-query", ["-W", "-f=${Status}", p]))) {
+function ensurePackages(run: Run, packages: string[] = DISPLAY_PACKAGES): string | null {
+  const names = packages.map((p) => PACKAGE_NAMES[p] ?? p).join(" and ");
+  if (packages.every((p) => run("dpkg-query", ["-W", "-f=${Status}", p]))) {
     // dpkg-query answers for a removed package too: check the programs themselves.
-    if (run("sh", ["-c", "command -v cog && command -v weston"])) return null;
+    if (run("sh", ["-c", packages.map((p) => `command -v ${p}`).join(" && ")])) return null;
   }
   if (!run("sh", ["-c", "command -v apt-get"])) {
-    return "This box's system has no apt-get: install cog and weston on it by hand.";
+    return `This box's system has no apt-get: install ${names} on it by hand.`;
   }
   const env = { DEBIAN_FRONTEND: "noninteractive" };
-  const install = ["install", "-y", "--no-install-recommends", ...DISPLAY_PACKAGES];
+  const install = ["install", "-y", "--no-install-recommends", ...packages];
   if (run("apt-get", install, env)) return null;
   if (run("apt-get", ["update"], env) && run("apt-get", install, env)) return null;
-  return "Couldn't install Cog and Weston: check the box's internet and that its system has them.";
+  return `Couldn't install ${names}: check the box's internet and that its system has them.`;
 }
 
 /** Writes a file when its text changed; whether it did. */
@@ -124,8 +128,14 @@ function writeIfChanged(path: string, text: string, mode: number) {
 
 /** Stops showing screens: the box's console comes back. */
 function stopScreens(paths: DisplayPaths, run: Run) {
-  run("systemctl", ["disable", "--now", DISPLAY_UNIT]);
-  run("systemctl", ["start", "getty@tty1.service"]);
+  // Only a console the screens took is given back: on a desktop box, the login screen may own it.
+  const took =
+    run("systemctl", ["is-active", "--quiet", DISPLAY_UNIT]) ||
+    run("systemctl", ["is-enabled", "--quiet", DISPLAY_UNIT]);
+  if (took) {
+    run("systemctl", ["disable", "--now", DISPLAY_UNIT]);
+    run("systemctl", ["start", "getty@tty1.service"]);
+  }
   rmSync(paths.config, { force: true });
   if (existsSync(paths.udevRule)) {
     rmSync(paths.udevRule, { force: true });
@@ -150,6 +160,17 @@ export function applyDisplaysOnce(
     return 1;
   }
   const { displays, errors } = checkDisplays(parsed);
+  // A desktop box (core/display.ts): its session's helper shows the screens as windows. Here,
+  // only Cog is installed (where the system has it), and the console is never taken.
+  if ((parsed as { desktop?: unknown }).desktop === true) {
+    stopScreens(paths, run);
+    // Cog where the system has it; otherwise the desktop's own browser is used (desktop-run.ts).
+    const available = run("apt-cache", ["show", "cog"]);
+    const missing = available ? ensurePackages(run, ["cog"]) : null;
+    writeStatus(paths, missing ? [...errors, missing] : errors);
+    console.log("[display-apply] a desktop box: screens open in its session");
+    return 0;
+  }
   if (displays.length === 0) {
     stopScreens(paths, run);
     writeStatus(paths, errors);
@@ -223,6 +244,8 @@ export function installDisplays(paths: DisplayPaths = DEFAULT_DISPLAY_PATHS, run
   writeRoot(join(paths.unitDir, DISPLAY_UNIT), displayUnit(paths), 0o644);
   writeRoot(join(paths.unitDir, DISPLAY_APPLY_PATH_UNIT), displayApplyPathUnit(paths), 0o644);
   writeRoot(join(paths.unitDir, DISPLAY_APPLY_UNIT), displayApplyUnit(paths), 0o644);
+  mkdirSync(dirname(paths.autostart), { recursive: true });
+  writeRoot(paths.autostart, autostartEntry(paths), 0o644);
   run("systemctl", ["daemon-reload"]);
   if (!run("systemctl", ["enable", "--now", DISPLAY_APPLY_PATH_UNIT])) {
     console.error(`Couldn't start ${DISPLAY_APPLY_PATH_UNIT}.`);
