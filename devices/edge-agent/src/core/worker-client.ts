@@ -3,6 +3,7 @@ import type { EdgeApp } from "@g3/worker-edge";
 import type { AgentApp as NetworkAgentApp } from "@g3/worker-network/agent-app";
 import { hc } from "hono/client";
 import type { AgentConfig } from "./config";
+import { sandboxInstalled } from "./sandbox";
 import { AGENT_VERSION } from "./version";
 
 /** The time zone the box is set to (`timedatectl set-timezone`); the team's days are counted in it. */
@@ -19,6 +20,9 @@ export function agentHeaders(config: AgentConfig, startedAt: number, sync: SyncS
     "X-G3-Agent-Started": String(startedAt),
     "X-G3-Agent-State-Version": String(sync.applied),
     "X-G3-Agent-Time-Zone": TIME_ZONE,
+    // This box runs external apps' services apart from itself (core/sandbox.ts): Edge sends them
+    // only then.
+    ...(sandboxInstalled() ? { "X-G3-Agent-Sandbox": "1" } : {}),
   };
 }
 

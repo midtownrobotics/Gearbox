@@ -13,6 +13,11 @@ service = "g3id"
 binding = "NETWORK"
 service = "network"
 
+# The platform: the team's external apps, whose own services boxes run (src/lib/external-services.ts).
+[[services]]
+binding = "PLATFORM"
+service = "platform"
+
 [[d1_databases]]
 binding = "EDGE_DB"
 database_name = "g3-edge-local"
@@ -56,6 +61,10 @@ service = "g3id-production"
 binding = "NETWORK"
 service = "network-production"
 
+[[env.production.services]]
+binding = "PLATFORM"
+service = "platform-production"
+
 [[env.production.d1_databases]]
 binding = "EDGE_DB"
 database_name = "g3-edge-prod"
@@ -88,6 +97,10 @@ service = "g3id-staging"
 [[env.staging.services]]
 binding = "NETWORK"
 service = "network-staging"
+
+[[env.staging.services]]
+binding = "PLATFORM"
+service = "platform-staging"
 
 [[env.staging.d1_databases]]
 binding = "EDGE_DB"

@@ -54,6 +54,37 @@ export const edgeServiceBoxes = sqliteTable(
  * Codes an admin makes to pair a box (or re-pair one: `boxId`); used once, within 30 minutes. Once
  * used, `boxId` is the box it paired.
  */
+/**
+ * A team's external app's service list, as last read from its server (migration 0011;
+ * lib/external-services.ts).
+ */
+export const edgeExternalLists = sqliteTable(
+  "edge_external_lists",
+  {
+    teamId: teamId(),
+    slug: text("slug").notNull(),
+    services: text("services").notNull().default("[]"),
+    error: text("error"),
+    fetchedAt: integer("fetched_at").notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.teamId, t.slug] })],
+);
+
+/** The permissions an admin approved for an external app's service (migration 0011). */
+export const edgeExternalApprovals = sqliteTable(
+  "edge_external_approvals",
+  {
+    teamId: teamId(),
+    service: text("service").notNull(),
+    permissions: text("permissions").notNull().default("[]"),
+    approvedService: text("approved_service"),
+    approvedBy: text("approved_by").notNull(),
+    approvedByName: text("approved_by_name").notNull(),
+    approvedAt: integer("approved_at").notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.teamId, t.service] })],
+);
+
 export const edgePairingCodes = sqliteTable("edge_pairing_codes", {
   id: integer("id").primaryKey({ autoIncrement: true }),
   teamId: teamId(),

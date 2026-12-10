@@ -100,7 +100,10 @@ export function ServiceList({ boxId, connected }: { boxId: string; connected: bo
       {data.services.map((s) => (
         <li key={s.name} className="text-sm">
           <span className="flex flex-wrap items-center gap-2">
-            <span className="font-medium text-secondary-900">{s.name}</span>
+            <span className="font-medium text-secondary-900 min-w-0" title={s.name}>
+              {s.label ?? s.name}
+            </span>
+            {s.appName && <span className="text-secondary-500">{s.appName}</span>}
             {s.version && <span className="text-secondary-400">{s.version}</span>}
             <Badge colors={s.running ? tones.success : tones.danger}>
               {s.running ? "Running" : "Stopped"}

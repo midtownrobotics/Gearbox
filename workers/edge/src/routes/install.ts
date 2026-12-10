@@ -2,14 +2,22 @@
 import { inTeam, requestTeamId } from "@g3/auth";
 import { teamAppUrlVia } from "@g3/site-config";
 import { eq } from "drizzle-orm";
-import { Hono } from "hono";
+import { type Context, Hono } from "hono";
 import { createEdgeDb } from "../db";
 import { edgeBoxes } from "../db/schema";
 import { normalizeCode } from "../lib/box-key";
+import {
+  MAX_BUNDLE_BYTES,
+  keepApproved,
+  parseExternalId,
+  readLimited,
+  serverRequest,
+} from "../lib/external-services";
 import { installScript, refusalScript } from "../lib/install-script";
 import { INVALID_CODE, usableCode } from "../lib/pairing";
 import { ARCHES, type Arch, latestRelease } from "../lib/releases";
 import { SERVICES, boxServices, optionsEnv } from "../lib/services";
+import { teamService } from "../lib/team-services";
 import { requireAgentKey } from "../middleware/auth";
 import type { AppEnv } from "../types";
 
@@ -100,8 +108,9 @@ export const releaseRouter = new Hono<AppEnv>()
 export const agentServicesRouter = new Hono<AppEnv>()
   .get("/", requireAgentKey, async (c) => {
     const db = createEdgeDb(c.env.EDGE_DB);
+    const teamId = c.get("teamId");
     const [assigned, release] = await Promise.all([
-      boxServices(db, c.get("teamId"), c.get("boxId")),
+      boxServices(db, teamId, c.get("boxId")),
       latestRelease(c.env.RELEASES),
     ]);
     const services = assigned.flatMap(({ service: id, options }) => {
@@ -120,13 +129,76 @@ export const agentServicesRouter = new Hono<AppEnv>()
         },
       ];
     });
-    return c.json({ services });
+    // An external app's services only go to a box whose agent runs them apart from itself, as
+    // their own user with only the permissions approved (docs/roadmap/connections.md, C.8).
+    const sandbox = Number(c.req.header("X-G3-Agent-Sandbox") ?? 0) >= 1;
+    const external = sandbox
+      ? await Promise.all(
+          assigned
+            .filter(({ service: id }) => parseExternalId(id))
+            .map(async ({ service: id, options }) => {
+              const service = await teamService(c.env, teamId, id);
+              const runs = service?.external?.runs;
+              if (!service?.external || !runs) return null;
+              await keepApproved(db, teamId, id, runs, service.external.approval);
+              return {
+                name: service.bundle,
+                service: id,
+                version: runs.version,
+                sha256: runs.sha256,
+                size: runs.size,
+                api: runs.api,
+                env: optionsEnv(runs, options),
+                external: { app: service.external.app.slug, permissions: runs.permissions },
+              };
+            }),
+        )
+      : [];
+    return c.json({ services: [...services, ...external.filter((s) => s !== null)] });
   })
   .get("/:name/download", requireAgentKey, async (c) => {
-    const bundle = (await latestRelease(c.env.RELEASES))?.services[c.req.param("name")];
+    const name = c.req.param("name");
+    if (name.startsWith("x-")) return externalBundle(c, name);
+    const bundle = (await latestRelease(c.env.RELEASES))?.services[name];
     const res = bundle && (await download(c.env.RELEASES, bundle.key));
     return res || c.json({ error: NOT_PUBLISHED }, 404);
   });
+
+/**
+ * An external service's bundle, for a box that runs it: fetched from its app's server with the
+ * gateway secret, and passed on only if its size and SHA-256 are the approved version's. Nothing
+ * is kept here.
+ */
+async function externalBundle(c: Context<AppEnv>, name: string) {
+  const teamId = c.get("teamId");
+  const assigned = await boxServices(createEdgeDb(c.env.EDGE_DB), teamId, c.get("boxId"));
+  for (const { service: id } of assigned) {
+    if (!parseExternalId(id)) continue;
+    const service = await teamService(c.env, teamId, id);
+    const runs = service?.external?.runs;
+    if (!service?.external || !runs || service.bundle !== name) continue;
+    const res = await fetch(serverRequest(service.external.app, teamId, runs.bundle)).catch(
+      () => null,
+    );
+    if (!res?.ok) return c.json({ error: "The app's server didn't give its bundle." }, 502);
+    const bytes = await readLimited(res, Math.min(runs.size, MAX_BUNDLE_BYTES));
+    if (!bytes || bytes.byteLength !== runs.size) {
+      return c.json({ error: "The bundle isn't the size its app listed." }, 502);
+    }
+    const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", bytes));
+    const hex = [...digest].map((b) => b.toString(16).padStart(2, "0")).join("");
+    if (hex !== runs.sha256)
+      return c.json({ error: "The bundle isn't the one its app listed." }, 502);
+    return new Response(bytes, {
+      headers: {
+        "Content-Type": "application/octet-stream",
+        "Content-Length": String(bytes.byteLength),
+        "Cache-Control": "no-store",
+      },
+    });
+  }
+  return c.json({ error: "This box doesn't run that service." }, 404);
+}
 
 /** A report bigger than this isn't one the agent sent. */
 const MAX_HARDWARE_BYTES = 16 * 1024;

@@ -8,6 +8,7 @@ import packageJson from "../package.json";
 import { CONNECT_PATH, agentLink } from "./lib/agent-link";
 import { recordAgentContact, requireAgentKey } from "./middleware/auth";
 import { boxesRouter } from "./routes/boxes";
+import { externalRouter } from "./routes/external";
 import {
   agentServicesRouter,
   hardwareRouter,
@@ -72,7 +73,8 @@ const app = base
   // A box's service sending to the app that owns it (and Network's paths from before services).
   .route("/agent", agentOutRouter)
   .route("/internal", internalRouter)
-  .route("/internal", serviceCallsRouter);
+  .route("/internal", serviceCallsRouter)
+  .route("/internal", externalRouter);
 
 export type EdgeApp = typeof app;
 export { app };

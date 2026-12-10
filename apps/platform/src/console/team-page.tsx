@@ -14,6 +14,7 @@ import {
 import { type ReactNode, useCallback, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import {
+  type ConsoleExternalApp,
   type MemberCounts,
   type MemberList,
   type TeamDetail,
@@ -83,7 +84,7 @@ function Team({ id }: { id: string }) {
     );
   }
   if (!data) return <PageLoading />;
-  const { team, members, reports, actions } = data;
+  const { team, members, reports, actions, externalApps } = data;
 
   return (
     <Page
@@ -137,6 +138,10 @@ function Team({ id }: { id: string }) {
         </Card>
       )}
 
+      {externalApps.length > 0 && (
+        <ExternalApps teamId={team.id} apps={externalApps} onChange={reload} />
+      )}
+
       <div className="grid gap-4 lg:grid-cols-2">
         {!team.isSite && team.status !== "pending" && (
           <ActionForm
@@ -183,6 +188,109 @@ function Team({ id }: { id: string }) {
         <ActionList actions={actions} showTeam={false} />
       </Card>
     </Page>
+  );
+}
+
+const OPEN_TO = { everyone: "Everyone", mentors: "Mentors and admins", admins: "Admins" };
+
+/**
+ * The team's external apps (apps it runs on its own server), each with Switch off for one that's
+ * reported or abusive, and Switch on again.
+ */
+function ExternalApps({
+  teamId,
+  apps,
+  onChange,
+}: {
+  teamId: string;
+  apps: ConsoleExternalApp[];
+  onChange: () => Promise<void>;
+}) {
+  return (
+    <Card title={`External apps (${apps.length})`}>
+      <ul className="space-y-4">
+        {apps.map((app) => (
+          <li key={app.slug} className="space-y-2">
+            <div className="min-w-0">
+              <p className="font-semibold text-secondary-900">
+                {app.name}
+                {app.switchedOff && <span className="ml-2 text-sm text-red-700">Switched off</span>}
+              </p>
+              {app.summary && <p className="text-sm text-secondary-600">{app.summary}</p>}
+            </div>
+            <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1 text-xs">
+              <dt className="text-secondary-500">Address</dt>
+              <dd className="truncate text-secondary-800" title={app.url}>
+                {app.url}
+              </dd>
+              <dt className="text-secondary-500">Server</dt>
+              <dd className="truncate text-secondary-800" title={app.serverUrl}>
+                {app.serverUrl}
+              </dd>
+              <dt className="text-secondary-500">Open to</dt>
+              <dd className="text-secondary-800">{OPEN_TO[app.openTo]}</dd>
+              <dt className="text-secondary-500">Added</dt>
+              <dd className="text-secondary-800">{formatTime(app.createdAt)}</dd>
+              {app.switchedOff && (
+                <>
+                  <dt className="text-secondary-500">Switched off</dt>
+                  <dd className="text-secondary-800">
+                    {formatTime(app.switchedOff.at)}: {app.switchedOff.reason}
+                  </dd>
+                </>
+              )}
+            </dl>
+            <SwitchApp teamId={teamId} app={app} onChange={onChange} />
+          </li>
+        ))}
+      </ul>
+    </Card>
+  );
+}
+
+/** Switch off (or on) one external app, with the operator's reason. */
+function SwitchApp({
+  teamId,
+  app,
+  onChange,
+}: {
+  teamId: string;
+  app: ConsoleExternalApp;
+  onChange: () => Promise<void>;
+}) {
+  const [open, setOpen] = useState(false);
+  const off = !app.switchedOff;
+  return (
+    <>
+      <Button size="sm" variant={off ? "danger" : "secondary"} onClick={() => setOpen(true)}>
+        {off ? "Switch off" : "Switch on"}
+      </Button>
+      {open && (
+        <Dialog
+          onClose={() => setOpen(false)}
+          title={`${off ? "Switch off" : "Switch on"} ${app.name}`}
+        >
+          <ActionForm
+            title={off ? "Switch off" : "Switch on"}
+            description={
+              off
+                ? "Its address shows a page saying Gearbox switched it off, its sign-in and tokens stop working, and its box services drop off the team's boxes, within a minute. The team's admins are told on chat, with your reason."
+                : "Gives the app its address, sign-in and box services back. The team's admins are told on chat."
+            }
+            button={off ? "Switch off" : "Switch on"}
+            danger={off}
+            onSubmit={async (reason) => {
+              await send("POST", `/teams/${teamId}/external-apps/${app.slug}/switch`, {
+                reason,
+                off,
+              });
+              setOpen(false);
+              await onChange();
+            }}
+          />
+        </Dialog>
+      )}
+    </>
   );
 }
 

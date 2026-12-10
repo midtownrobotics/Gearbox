@@ -16,6 +16,9 @@ import {
   writeSync,
 } from "node:fs";
 import { basename, join } from "node:path";
+import { workerUrlOf } from "./config";
+import { sandboxInstalled } from "./sandbox";
+import { installSandbox } from "./sandbox-apply";
 import { AGENT_VERSION } from "./version";
 
 // Updating the agent from the Edge app's Boxes page (docs/roadmap/edge.md, E.3):
@@ -132,7 +135,11 @@ export async function runUpdate(): Promise<number> {
     return 1;
   };
   rmSync(join(UPDATE_DIR, REQUEST), { force: true });
-  const workerUrl = process.env.EDGE_WORKER_URL?.replace(/\/$/, "");
+  // At its current address, like the agent's own (config.ts): a box set up with the old
+  // one-host-per-app address would be redirected to another host, which drops the key.
+  const workerUrl = process.env.EDGE_WORKER_URL
+    ? workerUrlOf(process.env.EDGE_WORKER_URL)
+    : undefined;
   const key = process.env.EDGE_AGENT_KEY;
   if (!workerUrl || !key) return fail("agent.env has no EDGE_WORKER_URL or EDGE_AGENT_KEY.");
   const arch = buildArch();
@@ -150,6 +157,13 @@ export async function runUpdate(): Promise<number> {
   const to = release.version;
   if (!/^[0-9A-Za-z.+-]{1,40}$/.test(to)) return fail("The worker sent a version that isn't one.");
   if (to === from) {
+    // Updated to this version by an updater from before the sandbox (which didn't install it):
+    // the agent asks once, and it's installed now, then the agent restarts to get its folder.
+    if (!sandboxInstalled() && installSandbox() === 0) {
+      try {
+        restartAgent();
+      } catch {}
+    }
     writeStatus({ state: "current", from, to, error: null });
     return 0;
   }
@@ -186,6 +200,10 @@ export async function runUpdate(): Promise<number> {
   writeStatus({ state: "installing", from, to, error: null });
   const previous = basename(readlinkSync(join(BASE, "current")));
   pointCurrentAt(to);
+  // The new version's units for external apps' services (core/sandbox-apply.ts), so boxes get
+  // them with an update. Not fatal: without them the box just runs no external services.
+  const sandbox = Bun.spawnSync([file, "ext-install"]);
+  if (sandbox.exitCode !== 0) console.error(`ext-install failed: ${sandbox.stderr}`);
   Bun.spawnSync(["sync"]);
 
   writeStatus({ state: "restarting", from, to, error: null });

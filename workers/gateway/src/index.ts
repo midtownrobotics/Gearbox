@@ -7,15 +7,18 @@ import {
   DEMO_HOST_LABEL,
   DEV_DOMAIN,
   DOCS_HOSTS,
+  SESSION_COOKIE,
   appOfPath,
   currentTeamUrl,
   demoTeamId,
   externalAppOf,
+  externalAppOriginVia,
   isAllowedOrigin,
   isStaging,
   platformHost,
   platformLabel,
   portalAppLabels,
+  sessionIdsIn,
   site,
   teamAppUrl,
   teamAppUrlVia,
@@ -23,10 +26,13 @@ import {
   teamKey,
   teamOfHost,
   teamOriginVia,
+  withoutPlainSessionCookie,
+  withoutSessionCookies,
 } from "@g3/site-config";
 import devPorts from "../../../.dev-ports.json";
 import { limitRequestBody } from "./body-limit";
 import { type DemoEnv, checkDemoRequest } from "./demo";
+import { type ExternalEnv, externalAppOfTeam, serveExternal } from "./external";
 import { teamIcon } from "./icons";
 import { type RateLimitEnv, checkRateLimit } from "./rate-limit";
 
@@ -51,12 +57,14 @@ import { type RateLimitEnv, checkRateLimit } from "./rate-limit";
 //                                    came to the new address: an edge box's link, until its agent
 //                                    rewrites its address
 //   <app>-external-<number>.<platform>
-//                                  → a team's own app on its own server (planned:
-//                                    docs/roadmap/connections.md), never a path on the team's
-//                                    address; "No such app" for now
+//                                  → a team's own app, forwarded to its own server (./external.ts,
+//                                    docs/roadmap/connections.md); never a path on the team's
+//                                    address, so it never shares the team's origin
 //   demo.<platform>/               → redirected to the public demo team's home (roadmap Phase 5)
 //   id.<platform>/                 → G3ID, for no team: where sign-in providers call back
-//                                    (`signInCallbackApiUrl`); the team is in the sign-in's state
+//                                    (`signInCallbackApiUrl`); the team is in the sign-in's state.
+//                                    Also external apps' platform API (/api/connect), which
+//                                    their servers call with a token
 //   <app>.<domain>, api.<app>.<domain>, id.<domain>, admin.<domain>
 //                                  → 410 Gone, naming the new address: G3's old addresses, retired
 //   any other <x>.<platform>       → the platform's not-found page (JSON 404 for API calls)
@@ -99,6 +107,7 @@ type Worker = AppName | "platform";
 
 export type Env = Record<(typeof BINDINGS)[Worker], Fetcher> &
   DemoEnv &
+  ExternalEnv &
   RateLimitEnv & {
     /** "true" in local dev (see above). */
     LOCAL_DEV?: string;
@@ -197,33 +206,32 @@ function gone(request: Request, moved: string): Response {
  */
 type Target = Route & { prefix: string; rest: string };
 
+/** A team's own app's host: its team and slug (./external.ts). */
+type ExternalTarget = { external: { team: string; slug: string } };
+
 /**
- * The app and team an address is for; "unknown app" for a team's own app (not served yet:
- * docs/roadmap/connections.md); null for a hostname that isn't an app at all. On a team's address
- * the first path segment names the app (appOfPath); anything else is Portal's.
+ * The app and team an address is for; `external` for a team's own app (./external.ts); null for
+ * a hostname that isn't an app at all. On a team's address the first path segment names the app
+ * (appOfPath); anything else is Portal's.
  */
-export function route(hostname: string, pathname = "/"): Target | "unknown app" | null {
+export function route(hostname: string, pathname = "/"): Target | ExternalTarget | null {
   const known = PLATFORM_ROUTES.get(hostname);
   if (known) return { ...known, prefix: "", rest: pathname };
   const team = teamOfHost(hostname);
-  if (team === null) return externalAppOf(hostname) ? "unknown app" : null;
+  if (team === null) {
+    const external = externalAppOf(hostname);
+    return external ? { external } : null;
+  }
   return { team, ...appOfPath(pathname) };
 }
 
 /**
  * Whether a page at `origin` may call a team's API: one of the team's own pages, or a page of no
- * team (www, the platform's hosts; localhost in local dev). A platform host's API takes any of the
- * domain's but a team's own app's.
+ * team (www, the platform's hosts; localhost and the dev gateway in local dev). A platform host's
+ * API takes any team's pages. Never a team's own app's (an external app) or an old address's.
  */
 function originAllowed(origin: string, team: string | null, local: boolean): boolean {
-  // A page on the dev gateway is checked as the platform address it stands for.
-  const stands = local ? fromLocalHost(new URL(origin).hostname) : null;
-  const checked = stands ? `https://${stands}` : origin;
-  if (!isAllowedOrigin(checked, local)) return false;
-  const host = new URL(checked).hostname;
-  if (externalAppOf(host) || currentTeamUrl(checked)) return false;
-  const from = teamOfHost(host);
-  return team === null || from === null || from === team;
+  return isAllowedOrigin(origin, local, team);
 }
 
 // Lookups through the platform and G3ID, remembered for a minute in this isolate: a team never disappears in a
@@ -276,6 +284,36 @@ async function loadTeamApps(env: Env, team: string): Promise<TeamApps> {
   if (moving) return "moving";
   // A platform from before the app library: every app.
   return apps ?? "all";
+}
+
+/**
+ * A request to one of a team's own apps (<slug>-external-<team>): forwarded to its server when the
+ * team has an app there. A team that moved sends it to the app's address under its new id.
+ */
+async function externalHost(
+  request: Request,
+  url: URL,
+  env: Env,
+  { team, slug }: ExternalTarget["external"],
+  local: boolean,
+): Promise<Response> {
+  let app: Awaited<ReturnType<typeof externalAppOfTeam>>;
+  try {
+    const found = await teamApps(team, () => loadTeamApps(env, team));
+    if (found === null) return nothingHere(request, url, local, "No such app.");
+    if (found === "moving") return moving(request);
+    if (typeof found === "object" && "movedTo" in found) {
+      const origin = externalAppOriginVia(local ? url.origin : undefined, found.movedTo, slug);
+      const status = request.method === "GET" || request.method === "HEAD" ? 302 : 308;
+      return Response.redirect(`${origin}${url.pathname}${url.search}`, status);
+    }
+    app = await externalAppOfTeam(env, team, slug);
+  } catch (err) {
+    console.error("[gateway] external app lookup", err);
+    return json(503, "Please try again in a minute.");
+  }
+  if (!app) return nothingHere(request, url, local, "No such app.");
+  return serveExternal(request, url, env, team, app, local);
 }
 
 /** The apps of a team that's here: what the platform said, its moves aside. */
@@ -417,15 +455,6 @@ async function loadIdentity(env: Env, sessionCookie: string): Promise<Identity |
   return res.ok ? ((await res.json()) as Identity) : null;
 }
 
-const SESSION_COOKIE = /(?:^|;\s*)g3_session=([^;]*)/;
-
-function withoutSessionCookie(cookie: string): string {
-  return cookie
-    .split(/;\s*/)
-    .filter((part) => !part.startsWith("g3_session="))
-    .join("; ");
-}
-
 /**
  * Every app is https only. A page opened over http would send an http Origin, which no app's API
  * accepts, so an http request goes to https first (308 keeps the method and body). Null for https.
@@ -527,10 +556,9 @@ export default {
         return new Response("Nothing is here.", { status: 502 });
       }
     }
-    if (target === "unknown app") return nothingHere(request, url, local, "No such app.");
-
     const insecure = local ? null : toHttps(url);
     if (insecure) return insecure;
+    if ("external" in target) return externalHost(request, url, env, target.external, local);
 
     let { team } = target;
     // The path the app sees: its own (/requests, /api/requests), without its path on the team's
@@ -590,7 +618,15 @@ export default {
     const headers = new Headers(request.headers);
     for (const name of Object.values(IDENTITY_HEADERS)) headers.delete(name);
     if (team !== null) headers.set(IDENTITY_HEADERS.team, team);
-
+    // Over https a plain g3_session is never Gearbox's (any host on the domain, an external app's
+    // included, can set one): no app gets it. Local dev's session cookie has that name.
+    const cookie = local
+      ? (request.headers.get("Cookie") ?? "")
+      : withoutPlainSessionCookie(request.headers.get("Cookie") ?? "");
+    if (!local) {
+      if (cookie) headers.set("Cookie", cookie);
+      else headers.delete("Cookie");
+    }
     if (isApi) {
       const origin = request.headers.get("Origin");
       if (origin && !originAllowed(origin, team, local)) {
@@ -602,11 +638,11 @@ export default {
         );
       }
 
-      const cookie = request.headers.get("Cookie") ?? "";
-      const session = cookie.match(SESSION_COOKIE)?.[1];
+      // The host-only cookie; a plain g3_session only in local dev.
+      const session = sessionIdsIn(cookie, local)[0];
       if (session && team !== null) {
         const user = await sessionIdentity(session, () =>
-          loadIdentity(env, `g3_session=${session}`),
+          loadIdentity(env, `${SESSION_COOKIE}=${session}`),
         );
         if (user && user.teamId === team) {
           headers.set(IDENTITY_HEADERS.user, user.id);
@@ -615,7 +651,7 @@ export default {
           headers.set(IDENTITY_HEADERS.roles, roles.join(","));
         } else if (user) {
           // Another team's member: to this team's apps they aren't signed in.
-          headers.set("Cookie", withoutSessionCookie(cookie));
+          headers.set("Cookie", withoutSessionCookies(cookie));
         }
       }
     }

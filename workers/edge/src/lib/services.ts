@@ -89,7 +89,10 @@ export function parseOptions(raw: string): Record<string, string> {
  * A service's options as the environment its process gets on the box: each set option's variable.
  * Unset ones are left out, so the box's own agent.env or the service's default applies.
  */
-export function optionsEnv(service: CatalogService, options: Record<string, string>) {
+export function optionsEnv(
+  service: Pick<CatalogService, "options">,
+  options: Record<string, string>,
+) {
   const env: Record<string, string> = {};
   for (const option of service.options) {
     const value = options[option.key]?.trim();
@@ -101,19 +104,26 @@ export function optionsEnv(service: CatalogService, options: Record<string, stri
 /** No box runs the service: `code` lets an app say it needs one, not that a box is offline. */
 export class NoServiceBox extends AgentError {
   readonly code = "no_box";
-  constructor(service: string) {
+  constructor(service: string, label?: string) {
     const known = SERVICES.get(service);
     super(
-      `No edge box runs ${known?.label ?? service}. An admin chooses one on ${known?.appName ?? "the app"}'s Admin page.`,
+      known
+        ? `No edge box runs ${known.label}. An admin chooses one on ${known.appName}'s Admin page.`
+        : `No edge box runs ${label ?? service}. An admin chooses one on the team's Boxes page.`,
       503,
     );
   }
 }
 
 /** The box a call to a service goes to: its box, or the first connected one of many. */
-export async function serviceBox(env: AppEnv["Bindings"], teamId: string, service: string) {
+export async function serviceBox(
+  env: AppEnv["Bindings"],
+  teamId: string,
+  service: string,
+  label?: string,
+) {
   const boxes = await serviceBoxes(createEdgeDb(env.EDGE_DB), teamId, service);
-  if (boxes.length === 0) throw new NoServiceBox(service);
+  if (boxes.length === 0) throw new NoServiceBox(service, label);
   if (boxes.length === 1) return boxes[0].boxId;
   for (const { boxId } of boxes) {
     const link = await linkStatus(env, boxId).catch(() => null);

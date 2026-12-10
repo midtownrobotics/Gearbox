@@ -1,6 +1,6 @@
 # Gearbox Privacy Policy
 
-Last updated: 1 December 2026.
+Last updated: 6 December 2026.
 
 ## In short
 
@@ -41,7 +41,7 @@ We collect only what the apps need to work.
 | Uploaded files | Whatever your team uploads | Members |
 | Technical logs | Internet address, browser type, the page requested and the time | Recorded automatically by our hosting provider |
 | Problem reports | What you write when you report a problem or an idea from an app's menu, the page's address (without anything after `?`), the app and Gearbox versions, your browser, your team, that you sent it, your reporter ID (a random ID given to you with your first report) and, if you choose to add it, your name | You, when you send one |
-| Visits to our public page | How many visits frcgearbox.com's home page had each day, and how many of them were by someone signed in. Only these daily totals: nothing that identifies a visitor | Counted when the page opens |
+| Visits to our public page | How many visits frcgearbox.com's home page had each day. Only these daily totals: nothing that identifies a visitor | Counted when the page opens |
 | Team record | Team name, program (FRC or FTC) and team number, country, branding, which apps are on, and acceptance of our terms | The team owner |
 
 We do not ask for, and teams should not enter, home addresses, government identifiers, health information or payment card details.
@@ -173,7 +173,7 @@ We use no advertising or analytics cookies and no third-party trackers. Every co
 
 | Cookie | What it does | How long |
 | --- | --- | --- |
-| `g3_session` | Keeps you signed in | 7 days |
+| `__Host-g3_session` | Keeps you signed in. Sent only to your team's own address (and, for Gearbox's operators, to their console) | 7 days |
 | `g3_theme` | Your choice of light or dark mode | 1 year |
 | `g3_team` | The program and number of the team this browser last opened, so its home and our public page can take you back to it. Never who you are | 1 year |
 | `g3_tutorial` | That Tutorial mode is open; removed when you close it | 1 year |

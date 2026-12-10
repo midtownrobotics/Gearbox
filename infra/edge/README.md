@@ -25,6 +25,7 @@ Files under `etc/` mirror where they go on the box. `local/` is **gitignored** a
 | `etc/dnsmasq.d/lan.conf` | LAN DHCP/DNS, the query log, the agent's generated config, `drive.local` |
 | `etc/netplan/`, `etc/systemd/network/`, `etc/sysctl.d/` | `lan0`/`wan0` naming and addressing, IPv4 forwarding |
 | `etc/tmpfiles.d/`, `etc/logrotate.d/` | Directories for the DNS query log and generated config; log rotation |
+| (none: written by the agent) | External apps' services run in a sandbox whose units the agent writes itself, as root, with `g3-edge-agent ext-install` (run by `install-agent.sh`, the one-command install and every Update): `g3-edge-ext@.service` (each service as a user of its own), `g3-edge-ext-apply.path`/`.service` (the root helper) and a drop-in giving the agent `/run/g3-edge-agent` |
 | `etc/systemd/journald.conf.d/` | Logs kept on disk and saved every 10 s, so a power cut keeps its last moments (copy to `/etc/systemd/journald.conf.d/`, then `sudo systemctl restart systemd-journald`) |
 
 ## On your computer (once)
@@ -156,4 +157,5 @@ curl -s http://127.0.0.1:8700/health
 - **Printer "Stopped":** click **Resume** on the Printers page once it's back; `lpstat -p -d` and `sudo journalctl -u cups -n 50` on the box.
 - **No LAN IP on the Boxes page, no DHCP:** the box has no `lan0`. It names only its own USB adapter `lan0`, by its MAC (`local/etc/netplan/10-router.yaml`); another adapter, even the same model, shows up as `enx…` and isn't used. Plug USB devices in with the box off: plugging one in while it runs can reset the board.
 - **Stuck in a busybox shell saying `/dev/mmcblk0p1` does not exist:** see "Make the boot script's fallback the root drive" under First-time box setup. To recover, plug the drive into a Linux computer, let it mount, eject it and put it back.
+- **An external app's service doesn't run:** `systemctl status 'g3-edge-ext@*'` and `journalctl -u 'g3-edge-ext@x-*'`; the helper's last result is `/var/lib/g3-edge/ext/status.json` (`journalctl -u g3-edge-ext-apply`). A box without the sandbox (`ls /etc/systemd/system/g3-edge-ext@.service`) gets none: **Update** it, or run `sudo /opt/g3-edge/current/g3-edge-agent ext-install` and restart the agent.
 - If the hotspot is down, usage is buffered in `/var/lib/g3-edge/agent.db` and uploaded later. Don't delete `/var/lib/g3-edge`.

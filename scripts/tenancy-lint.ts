@@ -140,6 +140,8 @@ const APPS: App[] = [
       edgeBoxes: "edge_boxes",
       edgePairingCodes: "edge_pairing_codes",
       edgeServiceBoxes: "edge_service_boxes",
+      edgeExternalLists: "edge_external_lists",
+      edgeExternalApprovals: "edge_external_approvals",
       edgeAudit: "edge_audit",
       netClients: "net_clients",
       netUsage: "net_usage",

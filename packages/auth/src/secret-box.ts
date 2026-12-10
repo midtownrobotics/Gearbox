@@ -9,10 +9,13 @@ const fromBase64 = (text: string) => Uint8Array.from(atob(text), (ch) => ch.char
 
 async function key(secretsKey: string | undefined): Promise<CryptoKey> {
   if (!secretsKey) throw new Error("SECRETS_KEY isn't set.");
-  return crypto.subtle.importKey("raw", fromBase64(secretsKey), "AES-GCM", false, [
-    "encrypt",
-    "decrypt",
-  ]);
+  const raw = fromBase64(secretsKey);
+  // AES-256 only: Web Crypto would take a 16-byte key too, and quietly use AES-128
+  // (docs/security/post-quantum-review.md, finding 8).
+  if (raw.length !== 32) {
+    throw new Error("SECRETS_KEY must be 32 random bytes, base64 (`openssl rand -base64 32`).");
+  }
+  return crypto.subtle.importKey("raw", raw, "AES-GCM", false, ["encrypt", "decrypt"]);
 }
 
 /** "<iv>.<ciphertext>", both base64. */
