@@ -1,5 +1,4 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-import { generateKeyPairSync } from "node:crypto";
 import { workerTestConfig } from "@g3/testing/config";
 import { fakeDiscord } from "@g3/testing/discord";
 
@@ -219,13 +218,6 @@ export default workerTestConfig({
     GITHUB_CLIENT_SECRET: "test-github-secret",
     // Production addresses for other teams, not the dev gateway's.
     LOCAL_GATEWAY_URL: "",
-    // External apps' sign-in (src/lib/oidc.ts): a key made for this run.
-    OIDC_SIGNING_KEYS: JSON.stringify([
-      {
-        ...generateKeyPairSync("rsa", { modulusLength: 2048 }).privateKey.export({ format: "jwk" }),
-        kid: "test-key",
-      },
-    ]),
   },
   services: { PLATFORM: platform, EDGE: edge },
   outbound: slack,
