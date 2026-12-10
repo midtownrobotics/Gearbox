@@ -9,7 +9,7 @@
     "./limits": "./src/limits.ts"
   },
   "scripts": {
-    "dev": "wrangler dev --port 8799 --inspector-port 9241",
+    "dev": "wrangler dev --port 8800 --inspector-port 9242",
     "build": "wrangler deploy --env production --dry-run",
     "deploy": "wrangler deploy --env production",
     "deploy:staging": "wrangler deploy --env staging",

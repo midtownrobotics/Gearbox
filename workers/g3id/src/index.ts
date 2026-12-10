@@ -10,12 +10,19 @@ import { discordAuthRouter } from "./routes/auth/discord";
 import { emailAuthRouter } from "./routes/auth/email";
 import { githubAuthRouter } from "./routes/auth/github";
 import { googleAuthRouter } from "./routes/auth/google";
+import { handoffRouter } from "./routes/auth/handoff";
 import { pinAuthRouter } from "./routes/auth/pin";
 import { signupNameRouter } from "./routes/auth/signup-name";
 import { slackAuthRouter } from "./routes/auth/slack";
 import { steamAuthRouter } from "./routes/auth/steam";
+import { connectRouter } from "./routes/connect";
 import { demoAuthRouter, demoInternalRouter } from "./routes/demo";
 import { discordRouter } from "./routes/discord";
+import {
+  connectTokenRouter,
+  externalAppsInternalRouter,
+  externalAppsRouter,
+} from "./routes/external-apps";
 import { internalRouter } from "./routes/internal";
 import { kioskRouter } from "./routes/kiosk";
 import { adminSignInRouter, teamChatRouter, teamSignInRouter } from "./routes/sign-in-methods";
@@ -51,6 +58,7 @@ const app = base
   .route("/auth", pinAuthRouter)
   .route("/auth", slackAuthRouter)
   .route("/auth", discordAuthRouter)
+  .route("/auth", handoffRouter)
   .route("/auth", steamAuthRouter)
   .route("/auth", demoAuthRouter)
   .route("/auth", signupNameRouter)
@@ -63,6 +71,11 @@ const app = base
   .route("/teams", teamsRouter)
   .route("/internal", internalRouter)
   .route("/internal", demoInternalRouter)
+  .route("/internal", externalAppsInternalRouter)
+  .route("/external", externalAppsRouter)
+  // The app's own token first: every other /connect route needs a token.
+  .route("/connect", connectTokenRouter)
+  .route("/connect", connectRouter)
   .route("/", kioskRouter)
   .route("/slack", slackRouter)
   .route("/discord", discordRouter);

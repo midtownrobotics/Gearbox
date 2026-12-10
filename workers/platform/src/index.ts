@@ -2,6 +2,7 @@
 import { authorizeUrl, exchangeCode } from "@g3/discord";
 import {
   consoleUrlVia,
+  isConsoleHost,
   isProgram,
   platformUrl,
   platformUrlVia,
@@ -19,6 +20,7 @@ import { forwardCommand } from "./commands";
 import { consoleRouter, tellOperators } from "./console";
 import { numberReports, teams } from "./db/schema";
 import { maybeResetDemo, resetDemo } from "./demo";
+import { externalAppRoutes, externalAppsRouter, openableExternalApps } from "./external-apps";
 import { db, g3id, now } from "./lib";
 import { movedTo, retryMoves, unfinishedMove } from "./moves";
 import { reportsRouter, syncReports } from "./reports";
@@ -501,6 +503,28 @@ const routes = app
     if (!updated) return c.json({ error: "No such team." }, 404);
     return c.json({ ok: true });
   })
+  // The team's external apps, as the gateway forwards to them (docs/roadmap/connections.md, C.3):
+  // their servers and gateway secrets. Only over the service binding: the gateway never answers
+  // /internal.
+  .get("/internal/teams/:id/external-apps", async (c) => {
+    c.header("Cache-Control", "no-store");
+    return c.json({ apps: await externalAppRoutes(c.env, c.req.param("id")) });
+  })
+  // The team's apps that are on and its external apps someone with this role can open (`?role=`
+  // admin, mentor or member), for ID's `GET /connect/team` (an external app's own menu). Only over
+  // the service binding.
+  .get("/internal/teams/:id/menu", async (c) => {
+    const teamId = c.req.param("id");
+    const role = c.req.query("role");
+    c.header("Cache-Control", "no-store");
+    return c.json({
+      apps: await enabledApps(db(c.env), teamId),
+      external: await openableExternalApps(c.env, teamId, {
+        isAdmin: role === "admin",
+        isMentor: role === "admin" || role === "mentor",
+      }),
+    });
+  })
   // A slash command from the team's chat (/gb-add, ...), from G3ID once it knows the team and
   // who typed it: handed to the app that owns it (src/commands.ts).
   .post("/internal/teams/:id/commands/:name", forwardCommand)
@@ -508,11 +532,20 @@ const routes = app
   .post("/internal/demo/reset", async (c) => c.json({ failed: await resetDemo(c.env) }))
   // A visit to the landing page (the page sends it once per tab session; src/visits.ts).
   .post("/visits", async (c) => {
-    await countVisit(c.env, c.req.header("Cookie"));
+    await countVisit(c.env);
     return c.body(null, 204);
+  })
+  // The console's sign-in: an operator's session handed over from their team's address (G3ID's
+  // /auth/console), set as the console's own host-only cookie by G3ID. Only on the console's host.
+  .get("/auth/handoff", async (c) => {
+    const url = new URL(c.req.url);
+    if (!isConsoleHost(url.hostname)) return c.json({ error: "Not found." }, 404);
+    url.pathname = "/api/auth/handoff/console";
+    return c.env.G3ID.fetch(new Request(url.toString(), { redirect: "manual" }));
   })
   .route("/console", consoleRouter)
   .route("/team/reports", reportsRouter)
+  .route("/team/external-apps", externalAppsRouter)
   .route("/team", teamRouter);
 
 export type PlatformApp = typeof routes;

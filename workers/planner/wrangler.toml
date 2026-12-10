@@ -15,7 +15,7 @@ database_id = "00000000-0000-0000-0000-000000000011"
 migrations_dir = "src/db/migrations"
 
 [vars]
-FRONTEND_URL = "http://localhost:5188"
+FRONTEND_URL = "http://localhost:5189"
 
 [env.production]
 name = "planner-production"
@@ -34,7 +34,7 @@ database_id = "a208f53d-395e-4b77-93d2-aefaee00a67a"
 migrations_dir = "src/db/migrations"
 
 [env.production.vars]
-FRONTEND_URL = "https://1648-planner.frcgearbox.com"
+FRONTEND_URL = "https://1648.frcgearbox.com/planner"
 
 # The app's page, served by this worker in production; only /api/* runs the worker code, and
 # other paths fall back to index.html for the app's router. Wrangler builds the page before
@@ -67,7 +67,7 @@ database_id = "c8684218-ce4e-40a8-b461-44b08b6ff797"
 migrations_dir = "src/db/migrations"
 
 [env.staging.vars]
-FRONTEND_URL = "https://1648-planner-dev.g3robotics.com"
+FRONTEND_URL = "https://1648-dev.g3robotics.com/planner"
 
 [env.staging.build]
 command = "GEARBOX_STAGING=1 pnpm --filter @g3/planner build"

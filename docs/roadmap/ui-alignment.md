@@ -149,7 +149,7 @@ What step 1 did for four apps, as a recipe for the rest:
 5. Sweep for the team's color used to mean a problem (`text-primary-700`, `bg-primary-50` with `border-primary-200` around an error) and make it red. Leave it where it means "selected" or is a link.
 6. Delete what the app no longer uses.
 
-Then check: `pnpm biome check --write`, `pnpm --filter @g3/<app> typecheck`, `pnpm --filter @g3/<app> build`, and look at the pages in both themes through the dev gateway (`pnpm dev`, then `http://1648-<app>.gearbox.localhost:8796`). Step 1 was checked by type-check, lint and build only; nobody looked at it in a browser before it was opened for review. Step 5's pages were looked at in a local browser with made-up answers standing in for the worker (so without signing in), in both themes and at a phone's width.
+Then check: `pnpm biome check --write`, `pnpm --filter @g3/<app> typecheck`, `pnpm --filter @g3/<app> build`, and look at the pages in both themes through the dev gateway (`pnpm dev`, then `http://1648.gearbox.localhost:8796/<app>`). Step 1 was checked by type-check, lint and build only; nobody looked at it in a browser before it was opened for review. Step 5's pages were looked at in a local browser with made-up answers standing in for the worker (so without signing in), in both themes and at a phone's width.
 
 ## Steps
 
@@ -274,7 +274,7 @@ From reading the code on 11 October. None was confirmed in a running app, and on
 | Pit | Two pages were titled "Checklists": the one you run and the one you edit | Fixed in step 2: the second is Edit Checklists |
 | Orders, Inventory | Dates were always in US English | Fixed in step 2. Prices are still formatted the US way (`Intl.NumberFormat("en-US", …)`), which wasn't part of this |
 | Pit, Shop | `lucide-react` and `react-icons` were installed and never imported | Fixed in step 2 |
-| Inventory | The table's search and filters reset on a reload or Back | Fixed in step 2: they are in the address (`q`, `status`, `location`, `robot`). An entry's "← All entries" link still opens the table without them |
+| Inventory | The table's search and filters reset on a reload or Back | Fixed in step 2: they are in the address (`q`, `status`, `location`, `robot`), and an entry's "← Back" returns to the page that opened it, with its filters or Locations' open panels and search |
 | Shop | Its Admin page shows "Obsolete instances deleted successfully" in the error banner | Fixed in step 6 |
 | Shop | Six error and warning messages used classes that don't exist (`bg-crimson-50`, `border-crimson-200`), so they had no background or border: Admin's Onshape, Slack and summary messages, and three on Ingest | Fixed in step 6 |
 | Shop | The drawing viewer (`/part/:partNumber/view`) was a screen tall under the bar, so it always scrolled | Fixed in step 6 |

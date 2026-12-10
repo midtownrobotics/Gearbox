@@ -18,6 +18,7 @@ import {
   teamAuditLog,
   teams,
 } from "./db/schema";
+import { openableExternalApps } from "./external-apps";
 import { accounts, db, now, tellAdmins } from "./lib";
 import { canMove, idInProgram, runMove, startMove, unfinishedMove } from "./moves";
 import {
@@ -66,6 +67,8 @@ const TEAM_VISIBLE_OPERATOR_ACTIONS = {
     "reactivate_team",
     "renumber_team",
     "change_program",
+    "switch_off_external_app",
+    "switch_on_external_app",
   ],
   members: ["view_team"],
 } as const;
@@ -150,6 +153,8 @@ async function library(env: AppEnv["Bindings"], teamId: string) {
         keepsDataWhenOff: !app.hooks.delete,
         /** Its data can be downloaded (its export hook). */
         exportable: app.hooks.export,
+        /** Switched on the Integrations page, not Manage Apps (Edge). */
+        onIntegrations: app.switchedOn === "integrations",
       };
     });
 }
@@ -277,6 +282,14 @@ export const teamRouter = new Hono<AppEnv>()
         name: MANIFESTS[slug].name,
         summary: MANIFESTS[slug].summary,
       })),
+      // The team's own apps this member can open (docs/roadmap/connections.md): never on a kiosk.
+      external:
+        c.get("sessionType") === "pin"
+          ? []
+          : await openableExternalApps(c.env, c.get("teamId"), {
+              isAdmin: c.get("userIsAdmin"),
+              isMentor: c.get("userIsMentor"),
+            }),
       isAdmin: c.get("userIsAdmin"),
     });
   })
@@ -413,7 +426,7 @@ export const teamRouter = new Hono<AppEnv>()
       app: slug,
       details: enabled ? { restored, seeded } : { deleteAfter: values.deleteAfter },
     });
-    const apps = `${teamAppUrlVia(c.env.LOCAL_GATEWAY_URL, teamId, "portal")}/admin`;
+    const apps = `${teamAppUrlVia(c.env.LOCAL_GATEWAY_URL, teamId, "portal")}/admin/apps`;
     const who = c.get("userDisplayName");
     await tellAdmins(
       c.env,
@@ -499,7 +512,9 @@ export const teamRouter = new Hono<AppEnv>()
       .limit(200)
       .all();
     // A handover names the members it was between (the team's own people, not the operator).
-    const handovers = rows.map((r) => JSON.parse(r.details) as { from?: string; to?: string });
+    const handovers = rows.map(
+      (r) => JSON.parse(r.details) as { from?: string; to?: string; name?: string },
+    );
     const names = await accounts(
       c.env,
       handovers.flatMap((d) => [d.from ?? null, d.to ?? null]),
@@ -512,6 +527,8 @@ export const teamRouter = new Hono<AppEnv>()
         reason: r.reason,
         from: nameOf(handovers[i].from),
         to: nameOf(handovers[i].to),
+        // A switched-off external app's name.
+        app: handovers[i].name ?? null,
         createdAt: r.createdAt,
       })),
     );

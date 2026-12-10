@@ -9,7 +9,7 @@ import { type OverviewCard, overviewDate, overviewText, parseTimeZone } from "..
 // /gb-add from the team's chat.
 
 const g3id = (env as unknown as { G3ID: Fetcher }).G3ID;
-const BOARD = "https://1648-planner.example";
+const BOARD = "https://1648.example/planner";
 const DATE = "Tuesday, November 17, 2026";
 
 type Card = { id: number; title: string };

@@ -7,7 +7,7 @@ import {
   type SwitchSubmission,
   isWaveFile,
   validSwitchSoundName,
-} from "@g3/worker-edge/switch-types";
+} from "@g3/worker-network/switch-types";
 import type { SoundLibrary } from "./sounds";
 
 /** Submitted audio is never part of SoundLibrary.paths() until an admin approves it. */

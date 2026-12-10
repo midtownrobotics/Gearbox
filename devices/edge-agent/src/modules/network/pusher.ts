@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-import { type WorkerClient, desiredVersion } from "../../core/worker-client";
+import { type NetworkClient, desiredVersion } from "../../core/worker-client";
 import type { SiteStore } from "./site-store";
 import type { UsageStore } from "./store";
 
@@ -27,9 +27,11 @@ export class Pusher {
   constructor(
     private store: UsageStore,
     private sites: SiteStore,
-    private worker: WorkerClient,
+    private worker: NetworkClient,
     /** Called with the desired-state version from each worker response. */
     private onStateVersion: (version: number) => void = () => {},
+    /** Whether the team records sites; while it doesn't, finished hours are dropped, not sent. */
+    private recordSites: () => boolean = () => true,
   ) {}
 
   flush(): Promise<void> {
@@ -67,7 +69,7 @@ export class Pusher {
       if (rows.length === 0) return;
       // "_wan", "_lookup", ...: pseudo-clients with no lease info.
       const macs = [...new Set(rows.map((r) => r.mac))].filter((m) => !m.startsWith("_"));
-      const res = await this.worker.agent.network.usage.$post({
+      const res = await this.worker.usage.$post({
         json: {
           samples: rows.map((r) => [r.ts, r.mac, r.dl, r.ul]),
           clients: this.store.clients(macs),
@@ -85,7 +87,11 @@ export class Pusher {
     for (;;) {
       const hours = this.sites.unsentHours(before, SITE_HOURS_PER_BATCH);
       if (hours.length === 0) return;
-      const res = await this.worker.agent.network.sites.$post({
+      if (!this.recordSites()) {
+        this.sites.markHoursSent(hours);
+        continue;
+      }
+      const res = await this.worker.sites.$post({
         json: { rows: this.sites.rowsFor(hours, TOP_SITES_PER_CLIENT_HOUR) },
       });
       if (!res.ok) throw new Error(`sites push: worker returned HTTP ${res.status}`);

@@ -266,10 +266,42 @@ describe("team UI settings", () => {
     expect((await put([...reordered.slice(1), "nope"])).status).toBe(400);
     // Saved before a tile existed: it's added in its default place, after the saved ones.
     const older = readTeamUiSettings(
+      JSON.stringify({ ...defaultTeamUiSettings, appOrder: ["orders", "shop"] }),
+    );
+    expect(older.appOrder.slice(0, 2)).toEqual(["orders", "shop"]);
+    expect(older.appOrder).toHaveLength(defaultAppOrder.length);
+    // A tile that's gone (Edge's, now in the home's Admin) is dropped from a saved order.
+    const gone = readTeamUiSettings(
       JSON.stringify({ ...defaultTeamUiSettings, appOrder: ["edge", "shop"] }),
     );
-    expect(older.appOrder.slice(0, 2)).toEqual(["edge", "shop"]);
-    expect(older.appOrder).toHaveLength(defaultAppOrder.length);
+    expect(gone.appOrder[0]).toBe("shop");
+    expect(gone.appOrder).toHaveLength(defaultAppOrder.length);
+    expect((await put(defaultAppOrder)).status).toBe(200);
+  });
+
+  it("keeps the team's external apps' tiles where it puts them in the grid", async () => {
+    const admin = await sessionCookie(await createUser({ isAdmin: true }));
+    const put = (appOrder: unknown) =>
+      g3id("/admin/team/ui", {
+        method: "PUT",
+        cookie: admin,
+        body: { ...defaultTeamUiSettings, appOrder },
+      });
+    const order = ["external:stats", ...defaultAppOrder.slice(0, 2), "external:scale"];
+    const full = [...order, ...defaultAppOrder.slice(2)];
+    expect((await put(full)).status).toBe(200);
+    expect(((await (await g3id("/team/ui")).json()) as { appOrder: string[] }).appOrder).toEqual(
+      full,
+    );
+    // Read back as saved, never moved or dropped.
+    expect(
+      readTeamUiSettings(JSON.stringify({ ...defaultTeamUiSettings, appOrder: full })).appOrder,
+    ).toEqual(full);
+    // Not a web address part, twice, or more than a team can have.
+    expect((await put(["external:Not OK", ...defaultAppOrder])).status).toBe(400);
+    expect((await put(["external:stats", "external:stats", ...defaultAppOrder])).status).toBe(400);
+    const many = Array.from({ length: 11 }, (_, i) => `external:app${i}`);
+    expect((await put([...many, ...defaultAppOrder])).status).toBe(400);
     expect((await put(defaultAppOrder)).status).toBe(200);
   });
 

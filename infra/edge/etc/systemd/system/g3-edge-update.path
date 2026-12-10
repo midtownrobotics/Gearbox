@@ -1,0 +1,12 @@
+[Unit]
+Description=Watch for the g3-edge agent asking to be updated
+
+[Path]
+# The agent (unprivileged) writes this when the Edge app's Boxes page asks for an update; the
+# updater (root) does the rest. Also written by the one-command install (workers/edge
+# src/lib/install-script.ts): keep the two the same.
+PathChanged=/var/lib/g3-edge/update/request
+Unit=g3-edge-update.service
+
+[Install]
+WantedBy=multi-user.target

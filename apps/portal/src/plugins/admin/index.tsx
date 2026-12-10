@@ -5,6 +5,9 @@ import type { Plugin } from "../../shared/plugin-types";
 import { AdminOnly } from "./admin-only";
 import { AppearancePage } from "./appearance-page";
 import { AppsPage } from "./apps-page";
+import { AddBoxPage } from "./boxes/add-box-page";
+import { BoxPage } from "./boxes/box-page";
+import { BoxesPage } from "./boxes/boxes-page";
 import { IntegrationsPage } from "./integrations-page";
 import { KiosksPage } from "./kiosks-page";
 import { LogPage } from "./log-page";
@@ -12,6 +15,7 @@ import { MemberPage } from "./member-page";
 import { MembersPage } from "./members-page";
 import { NotificationsPage } from "./notifications-page";
 import { OperatorAccessPage } from "./operator-access-page";
+import { OverviewPage } from "./overview-page";
 import { SeasonPage } from "./season-page";
 import { SignInPage } from "./sign-in-page";
 import { StoragePage } from "./storage-page";
@@ -44,7 +48,9 @@ export const adminPlugin: Plugin = {
       : []),
     { path: "/admin/storage", element: admin(<StoragePage />) },
     { path: "/admin/storage/seasons", element: admin(<SeasonPage />) },
-    { path: "/admin", element: admin(<AppsPage />) },
+    // Every admin page, grouped (the Admin group's first); Manage Apps was here until it moved.
+    { path: "/admin", element: admin(<OverviewPage />) },
+    { path: "/admin/apps", element: admin(<AppsPage />) },
     { path: "/admin/members", element: admin(<MembersPage />) },
     { path: "/admin/members/:id", element: admin(<MemberPage />) },
     { path: "/admin/kiosks", element: admin(<KiosksPage />) },
@@ -52,30 +58,23 @@ export const adminPlugin: Plugin = {
     { path: "/admin/sign-in", element: admin(<SignInPage />) },
     { path: "/admin/slack", element: <SlackMoved /> },
     { path: "/admin/integrations", element: admin(<IntegrationsPage />) },
+    // The team's edge boxes (Edge has no pages of its own; it's switched on on Integrations).
+    { path: "/admin/boxes", element: admin(<BoxesPage />) },
+    { path: "/admin/boxes/add", element: admin(<AddBoxPage />) },
+    { path: "/admin/boxes/:id", element: admin(<BoxPage />) },
     { path: "/admin/notifications", element: admin(<NotificationsPage />) },
     { path: "/admin/operator-access", element: admin(<OperatorAccessPage />) },
     { path: "/admin/member-access", element: <Navigate to="/admin/operator-access" replace /> },
     { path: "/admin/log", element: admin(<LogPage />) },
   ],
+  // In the Admin page's order (overview-page.tsx): your team, apps and connections, look and
+  // messages, records.
   navItems: [
-    { label: "Storage", to: "/admin/storage", order: 16.5, requiresAdmin: true, group: "Admin" },
-    { label: "Manage Apps", to: "/admin", order: 10, requiresAdmin: true, group: "Admin" },
+    { label: "Admin", to: "/admin", order: 10, requiresAdmin: true, group: "Admin" },
     { label: "Members", to: "/admin/members", order: 11, requiresAdmin: true, group: "Admin" },
-    {
-      label: "Appearance",
-      to: "/admin/appearance",
-      order: 12,
-      requiresAdmin: true,
-      group: "Admin",
-    },
+    { label: "Kiosk Devices", to: "/admin/kiosks", order: 12, requiresAdmin: true, group: "Admin" },
     { label: "Sign-in", to: "/admin/sign-in", order: 13, requiresAdmin: true, group: "Admin" },
-    {
-      label: "Kiosk Devices",
-      to: "/admin/kiosks",
-      order: 14,
-      requiresAdmin: true,
-      group: "Admin",
-    },
+    { label: "Manage Apps", to: "/admin/apps", order: 14, requiresAdmin: true, group: "Admin" },
     {
       label: "Integrations",
       to: "/admin/integrations",
@@ -84,19 +83,35 @@ export const adminPlugin: Plugin = {
       group: "Admin",
     },
     {
-      label: "Notifications",
-      to: "/admin/notifications",
+      label: "Boxes",
+      to: "/admin/boxes",
       order: 16,
+      requiresAdmin: true,
+      group: "Admin",
+      needsApp: "edge",
+    },
+    { label: "Storage", to: "/admin/storage", order: 17, requiresAdmin: true, group: "Admin" },
+    {
+      label: "Appearance",
+      to: "/admin/appearance",
+      order: 18,
       requiresAdmin: true,
       group: "Admin",
     },
     {
-      label: "Operator Access",
-      to: "/admin/operator-access",
-      order: 17,
+      label: "Notifications",
+      to: "/admin/notifications",
+      order: 19,
       requiresAdmin: true,
       group: "Admin",
     },
-    { label: "Log", to: "/admin/log", order: 19, requiresAdmin: true, group: "Admin" },
+    { label: "Log", to: "/admin/log", order: 20, requiresAdmin: true, group: "Admin" },
+    {
+      label: "Operator Access",
+      to: "/admin/operator-access",
+      order: 21,
+      requiresAdmin: true,
+      group: "Admin",
+    },
   ],
 };

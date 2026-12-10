@@ -71,6 +71,7 @@ export const SAFE_TEXT = {
   vendor: ["WCP", "REV Robotics", "AndyMark", "CTR Electronics", "McMaster-Carr", "Amazon"],
   sku: ["WCP-0451", "REV-21-1650", "am-3541", "217-4243", "91251A540", "DEMO-1001"],
   /** A link's name on the team's home. */
+  addressPart: ["stats", "robot-log", "pit-map", "practice"],
   linkName: ["Team wiki", "Build log", "CAD library", "Sponsors", "Outreach"],
   url: [
     "https://wcproducts.com/products/wcp-0451",
@@ -192,6 +193,8 @@ export const SAFE_TEXT = {
   /** A part's sizes and types, one "Name: value" per line. */
   options: ['Length: 1/2"', "Bore: 1/2 in hex", "Color: Black", "Size: 1/4 in"],
   device: ["Driver station", "Practice laptop", "CAD desktop", "Scouting tablet", "Shop printer"],
+  /** A setting of a service on an edge box: a port, an address, a device. */
+  boxSetting: ["lan0", "wan0", "192.168.50.1", "/sys/class/gpio/gpio92/value", "default"],
   blocklist: ["Video", "Games", "Social media", "Streaming"],
   /** Web addresses for a blocklist, one per line. */
   domains: ["youtube.com\ntwitch.tv", "example.com", "games.example.com"],

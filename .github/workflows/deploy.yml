@@ -46,6 +46,9 @@ jobs:
           node-version: 24
           cache: pnpm
 
+      # Builds the edge agent for boxes to install (scripts/publish-edge-agent.ts).
+      - uses: oven-sh/setup-bun@v2
+
       - run: pnpm install --frozen-lockfile
 
       # wrangler.toml must match site.ts (and staging's part production's); stop before deploying.
@@ -79,3 +82,8 @@ jobs:
 
       - name: Deploy
         run: pnpm run ${{ inputs.environment == 'production' && 'deploy' || 'deploy:staging' }}
+
+      # The edge agent for boxes to install (Edge's Boxes page), in Edge's private R2 bucket. Only
+      # when its version isn't there yet.
+      - name: Publish the edge agent
+        run: pnpm edge-agent:publish --env ${{ inputs.environment }}
