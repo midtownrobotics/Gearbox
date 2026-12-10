@@ -19,6 +19,12 @@ export function createAgentApp(
   agentKey: string,
   /** Extra /health fields from core (the link's state). */
   coreStatus: () => Record<string, unknown> = () => ({}),
+  /** The box's displays (core/display.ts): their state, the status screen, and the poke. */
+  displays?: {
+    status(): Promise<unknown>;
+    refresh(): Promise<void>;
+    statusScreen(): Promise<string>;
+  },
 ) {
   const authorized = (header: string | undefined) => bearerMatches(header, agentKey);
   const app = new Hono()
@@ -34,7 +40,13 @@ export function createAgentApp(
           lastRefreshError: supervisor.lastRefreshError,
         },
         services: await supervisor.status(),
+        displays: displays ? await displays.status() : null,
       }),
+    )
+    // The box's status screen (Edge's `edge:status`), shown on its displays: nothing secret, so
+    // no key, like /health.
+    .get("/screen/status", async (c) =>
+      displays ? c.html(await displays.statusScreen()) : c.notFound(),
     )
     // The worker's "something changed" poke: which services to run may have changed, and the
     // services fetch their own desired state from the worker.
@@ -43,6 +55,7 @@ export function createAgentApp(
         return c.json({ error: "Unauthorized." }, 401);
       }
       void supervisor.refresh().then(() => supervisor.syncServices());
+      void displays?.refresh();
       return c.json({ ok: true }, 202);
     })
     // Update this box to the latest published agent (core/update.ts): the root updater does it,

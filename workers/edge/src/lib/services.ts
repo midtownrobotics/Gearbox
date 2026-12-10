@@ -25,7 +25,7 @@ export type CatalogService = AppService & {
 };
 
 /** The manifests with services. An app that gets some is added here. */
-const MANIFESTS = [edgeManifest, networkManifest, shopManifest, ordersManifest];
+export const MANIFESTS = [edgeManifest, networkManifest, shopManifest, ordersManifest];
 
 export const SERVICES: ReadonlyMap<string, CatalogService> = new Map(
   MANIFESTS.flatMap((m) =>

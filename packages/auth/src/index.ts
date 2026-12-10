@@ -111,6 +111,7 @@ export {
   type AppManifest,
   type AppPlugin,
   type AppRole,
+  type AppScreen,
   type AppService,
   type AppServiceOption,
   type AppSetting,

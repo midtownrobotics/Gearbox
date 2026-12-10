@@ -4,7 +4,7 @@ import { eq } from "drizzle-orm";
 import { Hono } from "hono";
 import { validator } from "hono/validator";
 import { createEdgeDb } from "../db";
-import { edgeBoxes, edgePairingCodes, edgeServiceBoxes } from "../db/schema";
+import { edgeBoxDisplays, edgeBoxes, edgePairingCodes, edgeServiceBoxes } from "../db/schema";
 import {
   AGENT_TOO_OLD,
   AgentError,
@@ -49,9 +49,15 @@ export interface HardwareReport {
   audio?: string[];
   cups?: boolean;
   usb?: string[];
+  /** Its display outputs (E.12), connected or not. */
+  displays?: { output: string; connected: boolean; monitor: string | null; mode: string | null }[];
+  /** Its touchscreens, by name. */
+  touchscreens?: string[];
+  /** Whether someone's desktop is running on it (its displays are then the desktop's). */
+  desktop?: boolean;
 }
 
-function parseHardware(raw: string | null): HardwareReport | null {
+export function parseHardware(raw: string | null): HardwareReport | null {
   if (!raw) return null;
   try {
     return JSON.parse(raw) as HardwareReport;
@@ -244,6 +250,9 @@ export const boxesRouter = new Hono<AppEnv>()
     const user = { id: c.get("userId"), displayName: c.get("userDisplayName") };
     await db.batch([
       db.delete(edgeBoxes).where(inTeam(edgeBoxes, teamId, eq(edgeBoxes.id, box.id))),
+      db
+        .delete(edgeBoxDisplays)
+        .where(inTeam(edgeBoxDisplays, teamId, eq(edgeBoxDisplays.boxId, box.id))),
       // The services it ran stop with it (a service on one box has none until another is chosen).
       db
         .delete(edgeServiceBoxes)
@@ -316,7 +325,10 @@ export const boxesRouter = new Hono<AppEnv>()
     try {
       const res = await boxFetch(c.env, box.id, "/health", { timeoutMs: 8_000 });
       if (!res.ok) return c.json({ error: await boxError(res) }, 502);
-      const health = (await res.json()) as { services?: ServiceRow[] };
+      const health = (await res.json()) as {
+        services?: ServiceRow[];
+        displays?: { note: string | null; errors: string[]; running: boolean } | null;
+      };
       const rows = health.services ?? [];
       // The box knows each service by its bundle's name (an external app's is `x-` and a hash):
       // what each one is, for the page.
@@ -330,6 +342,14 @@ export const boxesRouter = new Hono<AppEnv>()
       }
       return c.json({
         builtIn: !Array.isArray(health.services),
+        /** What its displays are doing (an agent from before displays: null). */
+        displays: health.displays
+          ? {
+              note: health.displays.note ?? null,
+              errors: Array.isArray(health.displays.errors) ? health.displays.errors : [],
+              running: Boolean(health.displays.running),
+            }
+          : null,
         services: rows.map((s) => ({
           name: s.name,
           label: known.get(s.name)?.label ?? null,

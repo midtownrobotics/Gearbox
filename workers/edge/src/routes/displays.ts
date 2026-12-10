@@ -1,0 +1,178 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+import { inTeam, requireAdmin, teamHasApp, withTeam } from "@g3/auth";
+import { and, eq } from "drizzle-orm";
+import { Hono } from "hono";
+import { validator } from "hono/validator";
+import { createEdgeDb } from "../db";
+import { edgeBoxDisplays } from "../db/schema";
+import { writeAudit } from "../lib/audit";
+import { teamBox } from "../lib/box-key";
+import {
+  ROTATIONS,
+  SCREENS,
+  URL_SCREEN,
+  agentDisplay,
+  boxDisplays,
+  displayUrl,
+  isOutputName,
+  touchscreenName,
+} from "../lib/displays";
+import { pokeBoxes } from "../lib/services";
+import { requireAgentKey } from "../middleware/auth";
+import type { AppEnv } from "../types";
+import { parseHardware } from "./boxes";
+
+// What a box's displays show (docs/roadmap/edge.md, E.12): chosen per display on the box's page in
+// Portal (admins only), and asked for by the box's agent (devices/edge-agent/src/core/display.ts).
+
+type DisplayInput = {
+  screen: string;
+  url: string | null;
+  rotation: number;
+  touchscreen: string | null;
+};
+
+const displayValidator = validator("json", (v, c) => {
+  const screen = typeof v?.screen === "string" ? SCREENS.get(v.screen) : undefined;
+  if (!screen) return c.json({ error: "Choose a screen." }, 400);
+  const url = screen.id === URL_SCREEN ? displayUrl(v?.url) : null;
+  if (screen.id === URL_SCREEN && !url) {
+    return c.json({ error: "Enter a web address that starts with https:// or http://." }, 400);
+  }
+  const rotation = v?.rotation ?? 0;
+  if (!ROTATIONS.includes(rotation)) {
+    return c.json({ error: "Turn it 0, 90, 180 or 270 degrees." }, 400);
+  }
+  const touchscreen = touchscreenName(v?.touchscreen);
+  if (touchscreen === undefined) return c.json({ error: "That isn't a touchscreen's name." }, 400);
+  return { screen: screen.id, url, rotation, touchscreen } as DisplayInput;
+});
+
+const now = () => Math.floor(Date.now() / 1000);
+
+export const displaysRouter = new Hono<AppEnv>()
+  // The box's displays (from its hardware report, and any chosen before), its touchscreens, the
+  // screens there are and what each display shows.
+  .get("/:id/displays", requireAdmin, async (c) => {
+    const db = createEdgeDb(c.env.EDGE_DB);
+    const teamId = c.get("teamId");
+    const box = await teamBox(db, teamId, c.req.param("id"));
+    if (!box) return c.json({ error: "Box not found." }, 404);
+    const hardware = parseHardware(box.hardware);
+    const chosen = await boxDisplays(db, teamId, box.id);
+    const reported = hardware?.displays ?? [];
+    const outputs = [
+      ...reported,
+      ...chosen
+        .filter((d) => !reported.some((r) => r.output === d.output))
+        .map((d) => ({ output: d.output, connected: false, monitor: null, mode: null })),
+    ];
+    return c.json({
+      /** Whether the box has said what displays it has. */
+      reported: Boolean(hardware && Array.isArray(hardware.displays)),
+      desktop: hardware?.desktop ?? false,
+      outputs,
+      touchscreens: hardware?.touchscreens ?? [],
+      screens: [...SCREENS.values()].map((s) => ({
+        id: s.id,
+        app: s.app,
+        appName: s.appName,
+        label: s.label,
+        summary: s.summary,
+        input: s.input,
+        needsUrl: s.id === URL_SCREEN,
+      })),
+      displays: chosen.map((d) => ({
+        output: d.output,
+        screen: d.screen,
+        url: d.url,
+        rotation: d.rotation,
+        touchscreen: d.touchscreen,
+        assignedByName: d.assignedByName,
+        assignedAt: d.assignedAt,
+      })),
+    });
+  })
+  .put("/:id/displays/:output", requireAdmin, displayValidator, async (c) => {
+    const db = createEdgeDb(c.env.EDGE_DB);
+    const teamId = c.get("teamId");
+    const box = await teamBox(db, teamId, c.req.param("id"));
+    if (!box) return c.json({ error: "Box not found." }, 404);
+    const output = c.req.param("output");
+    if (!isOutputName(output))
+      return c.json({ error: "That isn't one of the box's displays." }, 400);
+    const input = c.req.valid("json");
+    const user = { id: c.get("userId"), displayName: c.get("userDisplayName") };
+    const values = {
+      screen: input.screen,
+      url: input.url,
+      rotation: input.rotation,
+      touchscreen: input.touchscreen,
+      assignedBy: user.id,
+      assignedByName: user.displayName,
+      assignedAt: now(),
+    };
+    await db.batch([
+      db
+        .insert(edgeBoxDisplays)
+        .values(withTeam(teamId, { boxId: box.id, output, ...values }))
+        .onConflictDoUpdate({
+          target: [edgeBoxDisplays.teamId, edgeBoxDisplays.boxId, edgeBoxDisplays.output],
+          set: values,
+        }),
+      writeAudit(db, teamId, user, "box.display.set", {
+        box: box.name,
+        output,
+        screen: input.screen,
+      }),
+    ]);
+    c.executionCtx.waitUntil(pokeBoxes(c.env, [box.id]));
+    return c.json({ ok: true });
+  })
+  // Back to the box's own console.
+  .delete("/:id/displays/:output", requireAdmin, async (c) => {
+    const db = createEdgeDb(c.env.EDGE_DB);
+    const teamId = c.get("teamId");
+    const box = await teamBox(db, teamId, c.req.param("id"));
+    if (!box) return c.json({ error: "Box not found." }, 404);
+    const output = c.req.param("output");
+    const user = { id: c.get("userId"), displayName: c.get("userDisplayName") };
+    await db.batch([
+      db
+        .delete(edgeBoxDisplays)
+        .where(
+          inTeam(
+            edgeBoxDisplays,
+            teamId,
+            and(eq(edgeBoxDisplays.boxId, box.id), eq(edgeBoxDisplays.output, output)),
+          ),
+        ),
+      writeAudit(db, teamId, user, "box.display.clear", { box: box.name, output }),
+    ]);
+    c.executionCtx.waitUntil(pokeBoxes(c.env, [box.id]));
+    return c.json({ ok: true });
+  });
+
+/**
+ * What the box's displays show, for its agent (its key): each display's page, ready to draw. An
+ * app's screen is left out while the team has the app off.
+ */
+export const agentDisplaysRouter = new Hono<AppEnv>().get("/", requireAgentKey, async (c) => {
+  const teamId = c.get("teamId");
+  const rows = await boxDisplays(createEdgeDb(c.env.EDGE_DB), teamId, c.get("boxId"));
+  const apps = [
+    ...new Set(rows.map((r) => SCREENS.get(r.screen)?.app).filter((a) => a && a !== "edge")),
+  ] as string[];
+  const off = new Set(
+    (
+      await Promise.all(
+        apps.map(async (app) => ((await teamHasApp(c.env, teamId, app)) === false ? app : null)),
+      )
+    ).filter((app): app is string => app !== null),
+  );
+  const displays = rows
+    .filter((r) => !off.has(SCREENS.get(r.screen)?.app ?? ""))
+    .map((r) => agentDisplay(c.env, teamId, r))
+    .filter((d) => d !== null);
+  return c.json({ displays });
+});

@@ -1,6 +1,6 @@
 ---
 title: Edge boxes
-summary: Small computers in your shop that apps run on. Add them with one command each, and keep them up to date.
+summary: Small computers in your shop that apps run on and show screens on. Add them with one command each, and keep them up to date.
 order: 6.5
 pages: /admin/boxes /admin/boxes/add /admin/boxes/:id
 access: admin
@@ -62,6 +62,19 @@ The app's own pages may also choose which of your boxes run its services, but on
 <!-- /hidden -->
 
 On a box's page, **Re-pair** gives it a new key, and its old key stops working once it's paired again. **Remove** stops a box's key right away.
+
+## Show a screen on a box's display
+
+A box with a monitor or TV plugged in can show a screen on it full screen, such as the box's status or any web address. On the box's page, under **Displays**, each of its display outputs is listed. For each one:
+
+1. Under **Shows**, choose a screen. **A web address** shows any website, or a page on your shop's network.
+2. If the display is mounted on its side or upside down, choose its **Rotation**.
+3. If it's a touchscreen, choose it under **Touchscreen** so touches go to this display.
+4. Choose **Save**. The box shows it within a minute.
+
+The first time, the box installs what it needs to show screens, which takes a few minutes and needs its internet. While it shows a screen, the box's own login prompt moves off that display. Choose **Nothing (the box's console)** to give it back.
+
+Anyone near the display can see what it shows. A web address isn't signed in to Gearbox. A box with someone's desktop running on it keeps showing the desktop for now.
 
 ## Keep boxes up to date
 
