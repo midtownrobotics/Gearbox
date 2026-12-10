@@ -82,7 +82,7 @@ service = "edge-staging"
 [[env.staging.d1_databases]]
 binding = "NETWORK_DB"
 database_name = "g3-network-staging"
-database_id = "not-created-run-pnpm-staging-create"
+database_id = "673b24d2-00f7-4bbc-87b3-9cc55f72a905"
 migrations_dir = "src/db/migrations"
 
 [env.staging.build]
