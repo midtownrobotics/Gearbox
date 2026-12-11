@@ -259,7 +259,13 @@ function DisplayRow({
               />
             </Field>
           )}
-          {screen !== NOTHING && (
+          {screen !== NOTHING && listing.desktop && (
+            <p className="text-sm text-secondary-500 sm:col-span-2">
+              This box has a desktop: set the display's rotation and touchscreen in its display
+              settings.
+            </p>
+          )}
+          {screen !== NOTHING && !listing.desktop && (
             <Field label="Rotation" hint="For a display mounted on its side or upside down.">
               <select
                 className={inputClass}
@@ -277,7 +283,7 @@ function DisplayRow({
               </select>
             </Field>
           )}
-          {screen !== NOTHING && touchscreens.length > 0 && (
+          {screen !== NOTHING && !listing.desktop && touchscreens.length > 0 && (
             <Field
               label="Touchscreen"
               hint="The touchscreen people use on this display, if it has one."
