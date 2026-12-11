@@ -86,12 +86,10 @@ export function BoxDisplays({ box }: { box: Box }) {
         setLive(answer);
         setLiveError(null);
         const settled =
-          data !== null &&
-          data.displays.every((d) => {
+          data?.displays.every((d) => {
             const o = answer.outputs.find((x) => x.output === d.output);
             return o && o.screen === d.screen && o.state !== "starting";
-          }) &&
-          answer.outputs.every((o) => data.displays.some((d) => d.output === o.output));
+          }) && answer.outputs.every((o) => data.displays.some((d) => d.output === o.output));
         if (!settled && Date.now() < watchUntil) timer = setTimeout(ask, WATCH_MS);
       } catch (err) {
         if (!canceled) setLiveError(err instanceof Error ? err.message : String(err));
