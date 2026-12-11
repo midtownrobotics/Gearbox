@@ -1,0 +1,143 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+import { newTeamId, teamUsers } from "@g3/testing/users";
+import { callAs, jsonAs } from "@g3/testing/worker";
+import { describe, expect, it } from "vitest";
+import { boxCall, pairBox } from "./box";
+
+// What a box's displays show (docs/roadmap/edge.md, E.12): chosen per display by an admin, read by
+// the box with its key.
+
+type Listing = {
+  reported: boolean;
+  outputs: { output: string; connected: boolean; monitor: string | null }[];
+  touchscreens: string[];
+  screens: { id: string; needsUrl: boolean }[];
+  displays: { output: string; screen: string; url: string | null; rotation: number }[];
+};
+type AgentDisplays = {
+  displays: {
+    output: string;
+    rotation: number;
+    touchscreen: string | null;
+    show: { kind: string; url?: string };
+  }[];
+};
+
+const HARDWARE = {
+  arch: "arm64",
+  displays: [
+    { output: "HDMI-A-1", connected: true, monitor: "Pit TV", mode: "1920x1080" },
+    { output: "HDMI-A-2", connected: false, monitor: null, mode: null },
+  ],
+  touchscreens: ["ILITEK Multi-Touch"],
+  desktop: false,
+};
+
+async function setup() {
+  const team = teamUsers(newTeamId());
+  const box = await pairBox(team.admin, "Pit box");
+  const res = await boxCall(team.admin.teamId, box.key, "/agent/hardware", {
+    method: "POST",
+    body: JSON.stringify(HARDWARE),
+  });
+  expect(res.status).toBe(200);
+  return { team, box };
+}
+
+describe("box displays", () => {
+  it("lists the box's displays, touchscreens and the screens there are", async () => {
+    const { team, box } = await setup();
+    const listing = await jsonAs<Listing>(team.admin, `/boxes/${box.boxId}/displays`);
+    expect(listing.reported).toBe(true);
+    expect(listing.outputs.map((o) => o.output)).toEqual(["HDMI-A-1", "HDMI-A-2"]);
+    expect(listing.touchscreens).toEqual(["ILITEK Multi-Touch"]);
+    expect(listing.screens.map((s) => s.id)).toEqual(
+      expect.arrayContaining(["edge:status", "edge:url"]),
+    );
+    expect(listing.displays).toEqual([]);
+  });
+
+  it("shows a web address on a display, and the box gets it", async () => {
+    const { team, box } = await setup();
+    await jsonAs(team.admin, `/boxes/${box.boxId}/displays/HDMI-A-1`, {
+      method: "PUT",
+      body: {
+        screen: "edge:url",
+        url: "http://192.168.50.20:8080/board",
+        rotation: 90,
+        touchscreen: "ILITEK Multi-Touch",
+      },
+    });
+    const listing = await jsonAs<Listing>(team.admin, `/boxes/${box.boxId}/displays`);
+    expect(listing.displays).toMatchObject([
+      { output: "HDMI-A-1", screen: "edge:url", url: "http://192.168.50.20:8080/board" },
+    ]);
+    const res = await boxCall(team.admin.teamId, box.key, "/agent/displays");
+    const body = (await res.json()) as AgentDisplays;
+    expect(body.displays).toEqual([
+      expect.objectContaining({
+        output: "HDMI-A-1",
+        rotation: 90,
+        touchscreen: "ILITEK Multi-Touch",
+        show: { kind: "url", url: "http://192.168.50.20:8080/board" },
+      }),
+    ]);
+  });
+
+  it("changes a display's screen and clears it", async () => {
+    const { team, box } = await setup();
+    const path = `/boxes/${box.boxId}/displays/HDMI-A-1`;
+    await jsonAs(team.admin, path, {
+      method: "PUT",
+      body: { screen: "edge:url", url: "https://example.com" },
+    });
+    await jsonAs(team.admin, path, { method: "PUT", body: { screen: "edge:status" } });
+    let body = (await (
+      await boxCall(team.admin.teamId, box.key, "/agent/displays")
+    ).json()) as AgentDisplays;
+    expect(body.displays.map((d) => d.show)).toEqual([{ kind: "status" }]);
+    await jsonAs(team.admin, path, { method: "DELETE" });
+    body = (await (
+      await boxCall(team.admin.teamId, box.key, "/agent/displays")
+    ).json()) as AgentDisplays;
+    expect(body.displays).toEqual([]);
+  });
+
+  it("refuses what isn't a screen, an address or a turn", async () => {
+    const { team, box } = await setup();
+    const path = `/boxes/${box.boxId}/displays/HDMI-A-1`;
+    const put = (body: unknown) => callAs(team.admin, path, { method: "PUT", body });
+    expect((await put({ screen: "edge:nothing" })).status).toBe(400);
+    expect((await put({ screen: "edge:url" })).status).toBe(400);
+    expect((await put({ screen: "edge:url", url: "javascript:alert(1)" })).status).toBe(400);
+    expect((await put({ screen: "edge:url", url: "file:///etc/passwd" })).status).toBe(400);
+    expect((await put({ screen: "edge:status", rotation: 45 })).status).toBe(400);
+    expect((await put({ screen: "edge:status", touchscreen: "a\nb" })).status).toBe(400);
+    const bad = await callAs(team.admin, `/boxes/${box.boxId}/displays/..%2Fetc`, {
+      method: "PUT",
+      body: { screen: "edge:status" },
+    });
+    expect(bad.status).toBe(400);
+  });
+
+  it("is for admins only", async () => {
+    const { team, box } = await setup();
+    const path = `/boxes/${box.boxId}/displays/HDMI-A-1`;
+    expect((await callAs(team.student, `/boxes/${box.boxId}/displays`)).status).toBe(403);
+    expect(
+      (await callAs(team.mentor, path, { method: "PUT", body: { screen: "edge:status" } })).status,
+    ).toBe(403);
+  });
+
+  it("forgets a box's displays when the box is removed", async () => {
+    const { team, box } = await setup();
+    await jsonAs(team.admin, `/boxes/${box.boxId}/displays/HDMI-A-1`, {
+      method: "PUT",
+      body: { screen: "edge:status" },
+    });
+    await jsonAs(team.admin, `/boxes/${box.boxId}`, { method: "DELETE" });
+    const again = await pairBox(team.admin, "Pit box");
+    const listing = await jsonAs<Listing>(team.admin, `/boxes/${again.boxId}/displays`);
+    expect(listing.displays).toEqual([]);
+  });
+});

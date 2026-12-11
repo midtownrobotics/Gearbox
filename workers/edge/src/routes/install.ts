@@ -35,6 +35,10 @@ const script = (body: string) =>
  * then pairs (routes/pair.ts), which uses the code up. On the team's own address, so a code only
  * installs for the team that made it. Neither route changes anything.
  */
+/** A service's name for people on the box ("Shop: Printing"; "Network" alone, not twice). */
+const serviceLabel = (s: { appName: string; label: string }) =>
+  s.label === s.appName ? s.label : `${s.appName}: ${s.label}`;
+
 export const installRouter = new Hono<AppEnv>()
   .get("/install/:code", async (c) => {
     const teamId = requestTeamId(c);
@@ -121,6 +125,8 @@ export const agentServicesRouter = new Hono<AppEnv>()
         {
           name: service.bundle,
           service: id,
+          // How people know it (the box's status screen).
+          label: serviceLabel(service),
           version: release.version,
           sha256: bundle.sha256,
           size: bundle.size,
@@ -144,6 +150,7 @@ export const agentServicesRouter = new Hono<AppEnv>()
               return {
                 name: service.bundle,
                 service: id,
+                label: serviceLabel(service),
                 version: runs.version,
                 sha256: runs.sha256,
                 size: runs.size,

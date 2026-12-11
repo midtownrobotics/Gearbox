@@ -285,3 +285,78 @@ describe("for the platform API and the platform", () => {
     expect(left?.n).toBe(0);
   });
 });
+
+describe("screens for boxes' displays", () => {
+  const SCREEN = {
+    name: "big",
+    label: "Big scale",
+    summary: "The weight, big.",
+    path: "/screen/big",
+  };
+
+  it("takes a service's screens under /screen, and nothing else", async () => {
+    const server = "https://stats.example.org";
+    const parsed = parseServiceList({ services: [await scale({ screens: [SCREEN] })] }, server);
+    expect(parsed).toMatchObject({ services: [{ screens: [{ ...SCREEN, input: "none" }] }] });
+    for (const path of ["/jobs", "/screen/../jobs", "/screens", "screen", "/screen/a b"]) {
+      const bad = parseServiceList(
+        { services: [await scale({ screens: [{ ...SCREEN, path }] })] },
+        server,
+      );
+      expect(bad).toHaveProperty("error");
+    }
+    const touch = await scale({ screens: [{ ...SCREEN, input: "swipe" }] });
+    expect(parseServiceList({ services: [touch] }, server)).toHaveProperty("error");
+  });
+
+  it("offers a running service's screen for a display, and the box gets it from the service", async () => {
+    const { team, boxId, key } = await teamWithBox();
+    await list(team.teamId, [await scale({ permissions: [], screens: [SCREEN] })]);
+    const listing = await jsonAs<{ screens: { id: string; service: string | null }[] }>(
+      team.admin,
+      `/boxes/${boxId}/displays`,
+    );
+    expect(listing.screens).toContainEqual(
+      expect.objectContaining({ id: `${ID}:big`, service: "Scale" }),
+    );
+    await jsonAs(team.admin, `/boxes/${boxId}/displays/HDMI-A-1`, {
+      method: "PUT",
+      body: { screen: `${ID}:big` },
+    });
+    const res = await boxCall(team.teamId, key, "/agent/displays");
+    const body = (await res.json()) as { displays: { show: unknown }[] };
+    expect(body.displays).toEqual([
+      expect.objectContaining({
+        show: {
+          kind: "service",
+          bundle: expect.stringMatching(/^x-[0-9a-f]{12}$/),
+          path: "/screen/big",
+        },
+      }),
+    ]);
+  });
+
+  it("offers no screens of a version nobody approved, and drops a screen its app stops listing", async () => {
+    const { team, boxId, key } = await teamWithBox();
+    await list(team.teamId, [await scale({ screens: [SCREEN] })]);
+    const listing = await jsonAs<{ screens: { id: string }[] }>(
+      team.admin,
+      `/boxes/${boxId}/displays`,
+    );
+    expect(listing.screens.map((s) => s.id)).not.toContain(`${ID}:big`);
+    const refused = await callAs(team.admin, `/boxes/${boxId}/displays/HDMI-A-1`, {
+      method: "PUT",
+      body: { screen: `${ID}:big` },
+    });
+    expect(refused.status).toBe(400);
+
+    await list(team.teamId, [await scale({ permissions: [], screens: [SCREEN] })]);
+    await jsonAs(team.admin, `/boxes/${boxId}/displays/HDMI-A-1`, {
+      method: "PUT",
+      body: { screen: `${ID}:big` },
+    });
+    await list(team.teamId, [await scale({ permissions: [] })]);
+    const res = await boxCall(team.teamId, key, "/agent/displays");
+    expect(((await res.json()) as { displays: unknown[] }).displays).toEqual([]);
+  });
+});

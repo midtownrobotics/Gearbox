@@ -658,6 +658,17 @@ function helloService() {
       options: [
         { key: "greeting", label: "Greeting", env: "EDGE_HELLO_GREETING", default: "Hello" },
       ],
+      // Pages the service serves for the box's displays: admins choose one under Displays on
+      // the box's page. A screen's path is on the service, under /screen.
+      screens: [
+        {
+          name: "greeting",
+          label: "Hello screen",
+          summary: "The box's greeting, its name and a clock, in big type.",
+          path: "/screen",
+          input: "none",
+        },
+      ],
     },
   };
 }
@@ -731,6 +742,12 @@ function serviceSection() {
 ${rows([
   ["Service", html(`external:<web address>:${entry.name}`)],
   ["Version", html(entry.version)],
+  [
+    "Screens",
+    entry.screens
+      .map((screen) => `${html(screen.label)} <span class="muted">(${html(screen.path)})</span>`)
+      .join(", "),
+  ],
   [
     "Bundle",
     `${html(entry.bundle)} <span class="muted">(${entry.size} bytes, SHA-256 ${html(entry.sha256.slice(0, 12))}…)</span>`,

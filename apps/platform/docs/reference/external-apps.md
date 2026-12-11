@@ -192,7 +192,8 @@ Your app can bring its own services for your team's edge boxes: code that runs o
       "boxes": "one",
       "needs": [],
       "permissions": ["usb"],
-      "options": [{ "key": "port", "label": "Serial port", "env": "EDGE_SCALE_PORT", "default": "/dev/ttyUSB0" }]
+      "options": [{ "key": "port", "label": "Serial port", "env": "EDGE_SCALE_PORT", "default": "/dev/ttyUSB0" }],
+      "screens": [{ "name": "weight", "label": "Scale", "summary": "The weight on the scale, big.", "path": "/screen/weight", "input": "none" }]
     }
   ]
 }
@@ -205,6 +206,7 @@ Your app can bring its own services for your team's edge boxes: code that runs o
 - `needs`: what a box needs, so admins see a box that seems to lack it: `two network ports`, `cups`, `gpio`, `audio`.
 - `permissions`: what it does on the box: `gpio`, `audio`, `usb`, `serial`, `camera`, `printers`, `network` (the shop network's firewall). An admin approves each.
 - `options`: settings for each box, given to the service as environment variables (`EDGE_` and capitals).
+- `screens` (optional, up to 5): pages the service serves for a box's displays. `path` is `/screen` or under it, on the service; `input` is `touch` (people use it on a touchscreen) or `none`.
 
 Gearbox reads the list again every few minutes. A new version that asks for nothing new goes to the boxes by itself; one that asks for a new permission waits for an admin, and the version approved before keeps running.
 
@@ -215,6 +217,8 @@ Gearbox reads the list again every few minutes. A new version that asks for noth
 **Calls out.** A service's calls out go to your app through Gearbox, which forwards it to your server at `/gearbox/edge/<name>/<path>`, with your gateway secret, `X-Gearbox-Team` and `X-Gearbox-Box` (the box's id). Answer within 10 seconds, up to 1 MB. Paths under `/gearbox/` are only for Gearbox: your app's address never forwards them from a browser, so a call there with your gateway secret came from Gearbox.
 
 **Choosing boxes.** Admins choose on the box's page in Portal, or your app's own pages can with `edge:boxes`.
+
+**Screens.** An admin can show one of a service's `screens` on a display plugged into a box that runs it (**Displays** on the box's page). The box shows the page full screen and reaches the service only at `/screen` and below, so put everything the page loads there. The page isn't signed in to Gearbox, and anyone near the display can see it. Only the screens of a version an admin approved are offered.
 
 ## Trying it locally
 

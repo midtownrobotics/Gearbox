@@ -163,6 +163,7 @@ describe("a box's services", () => {
       {
         name: "network",
         service: "network:router",
+        label: "Network",
         version: "9.9.9",
         sha256: SHA,
         size: BUNDLE.length,
