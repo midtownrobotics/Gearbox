@@ -148,7 +148,7 @@ export function BoxDisplays({ box }: { box: Box }) {
       )}
       {data?.reported && data.outputs.length > 0 && (
         <p className="text-xs text-secondary-400 mt-3">
-          A screen anyone near the display can see. A web address isn't signed in to Gearbox.
+          A web address isn't signed in to Gearbox.
         </p>
       )}
     </Card>
