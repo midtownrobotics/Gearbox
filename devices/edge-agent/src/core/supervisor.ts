@@ -30,7 +30,7 @@ export interface WantedService {
   size: number;
   /** The service API its bundle speaks (core/service.ts' SERVICE_API). */
   api: number;
-  /** Its options on this box, as environment variables (EDGE_SWITCH_AUDIO_DEVICE, …). */
+  /** Its options on this box, as environment variables (EDGE_DRIVE_HOST, …). */
   env?: Record<string, string>;
   /** Its id (`shop:print`, `external:stats:scale`): where its calls out go. */
   service?: string;

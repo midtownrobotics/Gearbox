@@ -32,18 +32,6 @@ export interface AgentConfig {
   /** DigiKey API app for part lookup; optional (DigiKey links fail without it). */
   digikeyClientId?: string;
   digikeyClientSecret?: string;
-  /** Polling/debounce settings for the closed-to-ground door microswitch. */
-  switchPollMilliseconds: number;
-  switchDebounceMilliseconds: number;
-  /** WAV files played in rotation whenever the switch changes from on to off. */
-  switchSounds: string[];
-  switchAudioPlayer: string;
-  /** ALSA PCM target; defaults to the Orange Pi 5 analog headphone jack. */
-  switchAudioDevice: string;
-  /** Directory managed by the switch module for uploaded WAV files. */
-  switchSoundDir: string;
-  /** Linux sysfs value file for Orange Pi 5 GPIO2_D4 (GPIO 92). */
-  switchGpioValuePath: string;
 }
 
 function required(name: string) {
@@ -98,15 +86,5 @@ export function loadConfig(): AgentConfig {
     drivePort: int("EDGE_DRIVE_PORT", 80),
     digikeyClientId: process.env.EDGE_DIGIKEY_CLIENT_ID || undefined,
     digikeyClientSecret: process.env.EDGE_DIGIKEY_CLIENT_SECRET || undefined,
-    switchPollMilliseconds: int("EDGE_SWITCH_POLL_MS", 25),
-    switchDebounceMilliseconds: int("EDGE_SWITCH_DEBOUNCE_MS", 75),
-    switchSounds: (process.env.EDGE_SWITCH_SOUNDS ?? "/srv/g3-sounds/switch.wav")
-      .split(",")
-      .map((path) => path.trim())
-      .filter(Boolean),
-    switchAudioPlayer: process.env.EDGE_SWITCH_AUDIO_PLAYER ?? "aplay",
-    switchAudioDevice: process.env.EDGE_SWITCH_AUDIO_DEVICE ?? "plughw:CARD=rockchipes8388,DEV=0",
-    switchSoundDir: process.env.EDGE_SWITCH_SOUND_DIR ?? "/srv/g3-sounds",
-    switchGpioValuePath: process.env.EDGE_SWITCH_GPIO_VALUE_PATH ?? "/sys/class/gpio/gpio92/value",
   };
 }

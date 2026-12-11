@@ -278,7 +278,7 @@ describe("a box's services", () => {
     }>(team.admin, "/services");
     const missing = (id: string) => services.find((s) => s.id === id)?.missing[box.boxId];
     expect(missing("shop:print")).toEqual(["cups"]);
-    expect(missing("network:door-sounds")).toEqual([]);
+    expect(missing("network:drive")).toEqual([]);
     expect(missing("network:router")).toEqual(["two network ports"]);
   });
 

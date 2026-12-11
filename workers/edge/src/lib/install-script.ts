@@ -8,7 +8,7 @@ import type { AgentRelease } from "./releases";
 // left to that feature's own setup. Everything it's given is checked to be plain characters
 // (code, version, hashes, an https or local address), so nothing in it can break out of its quotes.
 
-/** The systemd unit, as infra/edge's, without the shop router's door switch and dnsmasq. */
+/** The systemd unit, as infra/edge's, without the shop router's dnsmasq. */
 const UNIT = `[Unit]
 Description=Gearbox edge agent
 After=network-online.target
@@ -27,7 +27,7 @@ CapabilityBoundingSet=CAP_NET_ADMIN CAP_NET_BIND_SERVICE
 NoNewPrivileges=yes
 StateDirectory=g3-edge
 StateDirectoryMode=0750
-ReadWritePaths=-/srv/g3-drive -/srv/g3-sounds
+ReadWritePaths=-/srv/g3-drive
 ProtectSystem=strict
 ProtectHome=yes
 PrivateTmp=yes
@@ -125,11 +125,10 @@ main() {
   if ! id g3-edge &>/dev/null; then
     useradd --system --no-create-home --shell /usr/sbin/nologin g3-edge
   fi
-  # Printing manages CUPS (lpadmin); door sounds play through ALSA (audio). Only if the box has them.
-  for group in lpadmin audio; do
+  # Printing manages CUPS (lpadmin), when the box has it.
+  for group in lpadmin; do
     if getent group "$group" >/dev/null; then usermod -aG "$group" g3-edge; fi
   done
-  install -d -m 755 -o g3-edge -g g3-edge /srv/g3-sounds
   install -d -m 755 "$BASE/versions/$VERSION"
   install -m 755 "$TMP/g3-edge-agent" "$BASE/versions/$VERSION/g3-edge-agent"
   ln -sfn "versions/$VERSION" "$BASE/current.tmp"
@@ -169,7 +168,6 @@ UNIT
     note "The agent didn't start. See: sudo journalctl -u g3-edge-agent -n 50"
   fi
   command -v lpstat >/dev/null || note "No CUPS: install it if this box will print (apt install cups)."
-  command -v aplay >/dev/null || note "No aplay: install alsa-utils if this box will play door sounds."
 }
 
 main "$@"

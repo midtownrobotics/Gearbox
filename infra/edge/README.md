@@ -20,7 +20,7 @@ Files under `etc/` mirror where they go on the box. `local/` is **gitignored** a
 | `check.sh` | Validates nftables, dnsmasq and netplan configs before you apply them |
 | `setup-drive.sh` | Creates and mounts the 10 GB shop drive (one-time) |
 | `etc/g3-edge/agent.env.example` | Template for `/etc/g3-edge/agent.env` (config and shared key; root-only) |
-| `etc/systemd/system/*` | The agent's unit (user `g3-edge`, only `CAP_NET_ADMIN` and `CAP_NET_BIND_SERVICE`), the dnsmasq restart units, door GPIO setup, `drive.local` mDNS |
+| `etc/systemd/system/*` | The agent's unit (user `g3-edge`, only `CAP_NET_ADMIN` and `CAP_NET_BIND_SERVICE`), the dnsmasq restart units, `drive.local` mDNS |
 | `etc/nftables.conf` | Firewall, NAT and the `inet acct` counters the agent reads |
 | `etc/dnsmasq.d/lan.conf` | LAN DHCP/DNS, the query log, the agent's generated config, `drive.local` |
 | `etc/netplan/`, `etc/systemd/network/`, `etc/sysctl.d/` | `lan0`/`wan0` naming and addressing, IPv4 forwarding |
@@ -125,7 +125,7 @@ Only for a new box (or a fresh Armbian install). Do these on the box over SSH, f
    sudo cp local/etc/nftables.conf /etc/nftables.conf && sudo nft -f /etc/nftables.conf
    ```
 5. **Shop drive:** `sudo ./setup-drive.sh` (makes the 10 GB image at `/srv/g3-drive`, mounts it, starts the `drive.local` announcement). Optionally keep mDNS off the hotspot side: `sudo sed -i 's/^#\?allow-interfaces=.*/allow-interfaces=lan0/' /etc/avahi/avahi-daemon.conf && sudo systemctl restart avahi-daemon g3-drive-mdns`.
-6. **Door sounds:** wire the microswitch between physical pin 22 (GPIO2_D4, Linux GPIO 92) and GND (pin 20); never connect it to 5 V. Plug powered speakers into the 3.5 mm jack. If `aplay -l` shows a card other than `rockchipes8388`, set `EDGE_SWITCH_AUDIO_DEVICE` in `agent.env` and restart the agent. Upload sounds in the Network app under **Door Sounds**. The test button starts playback immediately, and **Stop sound** stops it; one sound plays at a time, so a new test or door opening replaces the one playing. Use Refresh status to see any later playback error. The sound starts after the door opens, repeats while it stays open, and stops as soon as the switch reads closed; a stable close rearms the next opening.
+6. **Door sounds** are G3's own external app now (G3 Extras, its own repository): its README sets the door switch up on this box.
 7. **Printer:** in Shop, **Admin → Printing → Printers → Find printers**, then **Add** and **Print test page**.
 
 Remove the `# TEMP` SSH-on-`wan0` rule in `nftables.conf` (both copies) before going live.

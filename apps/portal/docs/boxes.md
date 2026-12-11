@@ -8,7 +8,7 @@ access: admin
 
 Building a box as your shop's router still means following the hand-applied setup in [infra/edge](https://github.com/midtownrobotics/Gearbox/tree/main/infra/edge).
 
-An **edge box** is a small computer in your shop that apps run things on: Network (the shop network's data use and blocking, a shared drive, door sounds), Shop's printing and Orders' part lookup. Most teams don't have one, and every app works without it.
+An **edge box** is a small computer in your shop that apps run things on: Network (the shop network's data use and blocking, a shared drive), Shop's printing, Orders' part lookup and your team's own apps' services. Most teams don't have one, and every app works without it.
 
 Switch edge boxes on on **Integrations**; then **Boxes** is in Admin. Only admins see it.
 
@@ -23,7 +23,6 @@ Switch edge boxes on on **Integrations**; then **Boxes** is in Admin. Only admin
 | --- | --- | --- |
 | Network | Network | Two wired network ports: one to the internet (a router or a cellular hotspot), one to the shop's network. The box is the shop's router, set up by hand (`infra/edge`). One box per team |
 | Shop drive | Network | Space for the files (the shop's router box gives it 10 GB). Anyone on the shop network can reach it, so only use it for files that are fine for anyone there to see |
-| Door sounds | Network | A door switch wired to a GPIO pin, and a speaker on the box's audio output. The input and the speaker are options |
 | Printing | Shop | A printer it can reach, with CUPS installed (`sudo apt install cups`). It can run on several boxes: a box near each printer |
 | Part lookup | Orders | Only internet access. It can run on several boxes |
 
@@ -43,12 +42,12 @@ The box needs Linux on a 64-bit ARM or x86 computer (a Raspberry Pi 4 or 5, an O
 A new box runs nothing. Choose what it runs in either place:
 
 - **On the box's page** (**Open** on Boxes): under **Services**, switch on each one it should run, with its options. Only the services of apps your team has on are listed.
-- **On each app's own page**, for all its boxes at once: Network (the network, the shop drive, door sounds) on Network's Admin page, printing on Shop's Printers page, part lookup on Orders' Admin page. **Open in** (the app's name) beside a service on a box's page goes there.
+- **On each app's own page**, for all its boxes at once: Network (the network and the shop drive) on Network's Admin page, printing on Shop's Printers page, part lookup on Orders' Admin page. **Open in** (the app's name) beside a service on a box's page goes there.
 
 The box starts or stops it within a minute. A service that runs on one box at a time (Network) asks before moving it from the box it's on.
 
-- A box that seems to lack what a service needs (a second network port, a printer, a door switch or a speaker) is marked. You can still choose it.
-- Some services have options for each box, such as which network ports Network uses or which speaker plays door sounds. Leave one blank to use the box's own setting.
+- A box that seems to lack what a service needs (a second network port, a printer, a GPIO pin or a speaker) is marked. You can still choose it.
+- Some services have options for each box, such as which network ports Network uses or the address the shop drive answers on. Leave one blank to use the box's own setting.
 - Network runs on the box that's your shop's router.
 
 <!-- hidden -->
@@ -84,7 +83,7 @@ On a box with a desktop (a laptop, or a computer that signs someone in to a desk
 
 When a newer agent is out, a box on **Boxes** shows **Update available**. Choose **Update** on it, or **Update all**. The box downloads the new version, restarts on it and shows its new version in a minute or two. If the new version doesn't start, the box goes back to the one it had.
 
-The agent itself updates with these buttons. The features it runs (network, printing, part lookup, the drive, door sounds) update on their own when a new version is out, and go back to the one before if the new one keeps failing. A box's page shows what it's running and what hardware it has.
+The agent itself updates with these buttons. The features it runs (network, printing, part lookup, the drive) update on their own when a new version is out, and go back to the one before if the new one keeps failing. A box's page shows what it's running and what hardware it has.
 
 A box has to be connected to update. A box set up before updates existed says so: run its install command once more (**Re-pair**, then the command it shows), and it updates from **Boxes** after that.
 

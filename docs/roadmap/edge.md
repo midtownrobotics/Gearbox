@@ -50,7 +50,8 @@ Local traffic stays local: a service that serves the LAN (the shop drive) listen
 | Printing | `shop:print` | Shop (its printer admin moves from Edge to Shop's Admin) |
 | Part lookup | `orders:lookup` | Orders |
 | Network usage, sites, who's online, blocking | `network:router` (one service: they all need the shop's router box; decided 1 December 2026) | **Network**, a new app with Edge's network pages and data |
-| Shop drive, door sounds | `network:drive`, `network:door-sounds` | Network for now; they get an app of their own later |
+| Shop drive | `network:drive` | Network for now; it gets an app of its own later |
+| Door sounds | none: G3 Extras' own `door-sounds` service | G3 Extras, G3's own external app (decided 11 December 2026: no other team has the door switch, so it left Gearbox) |
 | The router box, the laser | Later services (not built yet) | Network, Shop |
 
 ## Steps

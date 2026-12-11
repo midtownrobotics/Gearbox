@@ -28,7 +28,7 @@ export interface ServiceBundle extends AgentBuild {
 export interface AgentRelease {
   version: string;
   builds: Partial<Record<Arch, AgentBuild>>;
-  /** By service name (network, print, lookup, drive, switch). */
+  /** By service name (network, print, lookup, drive). */
   services: Record<string, ServiceBundle>;
 }
 

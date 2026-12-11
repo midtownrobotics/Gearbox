@@ -7,7 +7,6 @@
     ".": "./src/index.ts",
     "./manifest": "./src/manifest.ts",
     "./agent-app": "./src/routes/agent.ts",
-    "./switch-types": "./src/modules/switch/types.ts",
     "./presence-types": "./src/modules/network/presence-types.ts"
   },
   "scripts": {
