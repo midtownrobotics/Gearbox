@@ -1,15 +1,15 @@
 # Deploying
 
-Every app is one Cloudflare Worker that serves the app's page and its API at `/api` on each team's address for it (`https://1648-orders.frcgearbox.com` and `https://1648-orders.frcgearbox.com/api`). One more worker, the **gateway** (`workers/gateway`), owns frcgearbox.com and its subdomains and sends each request to the right app's worker, for the right team, by hostname. Cloudflare Pages isn't used.
+Every app is one Cloudflare Worker that serves the app's page and its API at `/api`, at the app's path on each team's address (`https://1648.frcgearbox.com/orders` and `https://1648.frcgearbox.com/orders/api`). One more worker, the **gateway** (`workers/gateway`), owns frcgearbox.com and its subdomains and sends each request to the right app's worker, for the right team: the team by hostname, the app by the first part of the path, which it takes off. Cloudflare Pages isn't used.
 
 ```
-browser ──> 1648-orders.frcgearbox.com ──> gateway ──(service binding)──> orders worker ──> /api/*  → Hono routes
+browser ──> 1648.frcgearbox.com/orders ──> gateway ──(service binding)──> orders worker ──> /api/*  → Hono routes
                                                                         └─> anything else → the built app (apps/orders/dist)
 ```
 
 - G3's **old addresses** on g3robotics.com (`orders.g3robotics.com`, `api.orders.g3robotics.com`, `id.` and `admin.g3robotics.com`) are retired: the gateway answers them `410 Gone` with the address to use instead. Other g3robotics.com hostnames (`www`, the edge box's tunnel) pass through untouched.
-- Every team, G3 included, has its own addresses on the platform's domain: `<number>-<app>.frcgearbox.com` and `<number>.frcgearbox.com` (the team's home). The gateway keeps each team's sessions and API calls to its own hosts and tells the app the team and user in `X-Team-Id` / `X-User-*` headers. App workers have no workers.dev address in production (`workers_dev = false`), so those headers can only come from the gateway.
-- An app worker's own code only runs for `/api/*` (`run_worker_first` in its `wrangler.toml`); everything else is static files, with unknown paths falling back to `index.html` for the app's router. Workers call each other through service bindings at `/api` too (`http://g3id/api/auth/me`). A page calls another app's API at `/api/~<app>/…` on its own address (`apiPath` in `@g3/site-config`), which the gateway sends to that app for the same team.
+- Every team, G3 included, has its own address on the platform's domain, `<number>.frcgearbox.com`: its home at the root, each app at a path (`/orders`). The gateway keeps each team's sessions and API calls to its own hosts and tells the app the team and user in `X-Team-Id` / `X-User-*` headers. App workers have no workers.dev address in production (`workers_dev = false`), so those headers can only come from the gateway.
+- An app worker's own code only runs for `/api/*` (`run_worker_first` in its `wrangler.toml`); everything else is static files, with unknown paths falling back to `index.html` for the app's router. Workers call each other through service bindings at `/api` too (`http://g3id/api/auth/me`). A page calls any app's API at `/<app>/api/…` on its team's address (`apiPath` in `@g3/site-config`).
 
 ## Deploying a change
 
@@ -30,7 +30,7 @@ A worker with a service binding to another worker can't be deployed until that w
 
 ## Staging
 
-Staging is a second copy of everything, deployed from `staging` (or the branch in `STAGING_BRANCH`, below) on every push by `.github/workflows/staging.yml` through the same `deploy.yml` as production (migrations, then each app's worker, then the gateway). Its addresses are production's with `-dev` on the first part, on g3robotics.com: `1648-orders-dev.g3robotics.com`, a team's home at `1648-dev.g3robotics.com`, sign-in callbacks at `id-dev.g3robotics.com`, the console at `admin-dev.g3robotics.com` and the platform at `dev.g3robotics.com` (`site.staging` in `site.ts`). A different domain from production's, so the two never share a cookie; every page has a "Staging" banner, which links the pull request last merged into the branch it was deployed from (read from the deployed commit's message), so you can tell whether a merge has reached it yet.
+Staging is a second copy of everything, deployed from `staging` (or the branch in `STAGING_BRANCH`, below) on every push by `.github/workflows/staging.yml` through the same `deploy.yml` as production (migrations, then each app's worker, then the gateway). Its addresses are production's with `-dev` on the first part, on g3robotics.com: `1648-dev.g3robotics.com/orders`, a team's home at `1648-dev.g3robotics.com`, sign-in callbacks at `id-dev.g3robotics.com`, the console at `admin-dev.g3robotics.com` and the platform at `dev.g3robotics.com` (`site.staging` in `site.ts`). A different domain from production's, so the two never share a cookie; every page has a "Staging" banner, which links the pull request last merged into the branch it was deployed from (read from the deployed commit's message), so you can tell whether a merge has reached it yet.
 
 Each worker's `[env.staging]` is written by `pnpm configure` from its `[env.production]` (below the "Staging" line at the end of each `wrangler.toml`): `-staging` worker names, databases and buckets, staging's addresses, and the ids in `infra/staging/resources.json`. Change `[env.production]` and run `pnpm configure`; never edit the staging part. Production's gateway answers only G3's retired addresses on g3robotics.com, by exact name, and staging's gateway only `*-dev.g3robotics.com` and `dev.g3robotics.com`.
 
@@ -56,7 +56,7 @@ Staging deploys from `staging` unless the repository variable `STAGING_BRANCH` n
 2. **DNS** on g3robotics.com: a proxied wildcard record `*` → AAAA `100::`, if there isn't one already (it covers `dev` and every `-dev` name). Hostnames with their own records (`www`) keep them.
 3. **GitHub:** an environment named `staging` (Settings → Environments) with the secrets `CLOUDFLARE_API_TOKEN` (a token with the "Edit Cloudflare Workers" template plus D1 edit) and `CLOUDFLARE_ACCOUNT_ID`, and the same two in one named `production`.
 4. **Secrets** on the staging Workers (`wrangler secret put <NAME> --env staging` in each worker's folder):
-   - `SECRETS_KEY` on `g3id`, `orders` and `shop`: a new value for each (`openssl rand -base64 32`), never production's.
+   - `SECRETS_KEY` on `g3id`, `orders`, `shop` and `platform`: a new value for each (`openssl rand -base64 32`), never production's.
    - `GOOGLE_CLIENT_SECRET`, `GITHUB_CLIENT_SECRET` and `STEAM_API_KEY` on `g3id` (production's values: the same sign-in apps).
    - `TBA_AUTH_KEY` and `NEXUS_API_KEY` on `pit` and `scouting`.
 5. **Sign-in providers:** add `https://id-dev.g3robotics.com/api/auth/google/callback` to the Google client and `https://id-dev.g3robotics.com/api/auth/github/callback` to the GitHub app.
@@ -121,7 +121,7 @@ Admins connect their server on the home's Admin → Integrations (Connect Discor
 
 A team's admins can let people sign up with Google or GitHub instead of the team's chat (Portal's Admin → Sign-in, "Sign-up without Slack"). Those sign-ups pass a Cloudflare Turnstile check first (`workers/g3id/src/lib/open-signup.ts`). Turnstile is free; it was approved on 6 November 2026 (roadmap, "Hosting and stack decisions"). Until both keys are set, the switch says it isn't available, and nobody can sign up this way.
 
-1. **Make the widget** in the Cloudflare dashboard (Turnstile → Add widget): name it **Gearbox sign-up**, add the hostnames `frcgearbox.com` and `g3robotics.com` (each covers its subdomains, so every team's `<number>-id` address and staging's), mode **Managed**, no pre-clearance.
+1. **Make the widget** in the Cloudflare dashboard (Turnstile → Add widget): name it **Gearbox sign-up**, add the hostnames `frcgearbox.com` and `g3robotics.com` (each covers its subdomains, so every team's `id-<number>` address and staging's), mode **Managed**, no pre-clearance.
 2. **Keys**, with `export WRANGLER_HIDE_BANNER=true` first:
    ```bash
    cd workers/g3id
@@ -162,7 +162,7 @@ The app workers' old `api.<app>` custom domains send requests straight to the wo
 
 ## The platform and frcgearbox.com (once)
 
-The platform Worker serves `frcgearbox.com` (team sign-up) and every other team's addresses (`<number>-<app>.frcgearbox.com`). G3 stays on its own domain.
+The platform Worker serves `frcgearbox.com` (team sign-up) and every other team's addresses (`<number>.frcgearbox.com`). G3 stays on its own domain.
 
 1. **Zone and DNS:** add `frcgearbox.com` to the Cloudflare account, with proxied records for the domain itself and a wildcard: `@` and `*` → AAAA `100::`.
 2. **Database:** `wrangler d1 create gearbox-platform-prod`, paste its ID into `workers/platform/wrangler.toml`, and apply its migrations (`pnpm --filter @g3/worker-platform db:migrate:remote`).
@@ -199,20 +199,37 @@ The console's Cloudflare page shows the account's usage this billing period agai
 
 The page's prices are in `PLAN` in `workers/platform/src/cloudflare.ts`; update them when Cloudflare's change.
 
+## One address per team (once)
+
+Every team's apps move to paths on the team's address: `1648-orders.frcgearbox.com` becomes `1648.frcgearbox.com/orders` (sign-in `1648.frcgearbox.com/id`, FTC `ftc12345.frcgearbox.com/orders`, staging `1648-dev.g3robotics.com/orders`); a team's home stays `1648.frcgearbox.com`. Each app's API is at `/<app>/api` there. Nothing outside the repo needs to change before the release: routes, certificates, sign-in callbacks and the Slack and Discord apps are on `*.frcgearbox.com` and `id.frcgearbox.com`, which don't move.
+
+On an old address the gateway shows a page saying the address changed, with Continue to the same page at the new one. Continue carries what the device kept there to the new address: a kiosk's token (G3ID's and Shop's kiosk mode), Scouting's unsent match drafts and Schedule's tool settings (`CARRIED_STORAGE_KEYS` in `@g3/site-config`). Anything else stays behind on the old origin, including Scouting's saved field maps and Pit's saved logs. An installed Pit or Shop gets a service worker that removes itself and reloads into the notice. Any other request (an API call, a webhook) gets a `308` to the new address, which keeps its method and body. A WebSocket upgrade can't follow a redirect, so an edge box's link on its old `EDGE_WORKER_URL` is answered as if it came to the new one; an agent from this release on rewrites an old address itself.
+
+Right after the release:
+
+- **Onshape webhook:** save the Onshape settings on Shop's Admin page once, which registers the webhook at the new address (Onshape may not follow a redirect). Other teams with Onshape connected need the same; until then their release events may not arrive.
+- **Share-A-Cart:** if a cart sent to Orders doesn't arrive, reconnect it on Orders' Settings page.
+- **Edge boxes:** update each box's agent (Boxes page, or `infra/edge/README.md`), so its link uses the new address.
+- **Pit log downloaders:** an old one keeps working through the redirect; the next release of it reads an old pairing as the new address.
+- **Kiosks:** open each kiosk's old address once, and press Continue, so its token comes along; a kiosk that skips this is set up again.
+- **Tell the team:** bookmarks and saved links show the notice until they're updated; an installed app (Pit, Shop, any app added to a home screen) is installed again from its new address.
+
+Dropping the old form later (removing `currentTeamUrl`'s redirect in the gateway) needs every edge box on an agent from this release or later.
+
 ## Moving G3 to frcgearbox.com (once)
 
-G3's apps move from `<app>.g3robotics.com` to `1648-<app>.frcgearbox.com` (its home to `1648.frcgearbox.com`, sign-in to `1648-id.frcgearbox.com`). The old app addresses, and `id.` and `admin.g3robotics.com`, stop working: the gateway answers them `410 Gone` with the new address. `www.g3robotics.com` is unaffected. Everyone signs in again once, since sessions belong to a domain.
+G3's apps move from `<app>.g3robotics.com` to `1648.frcgearbox.com/<app>` (its home to `1648.frcgearbox.com`, sign-in to `1648.frcgearbox.com/id`). The old app addresses, and `id.` and `admin.g3robotics.com`, stop working: the gateway answers them `410 Gone` with the new address. `www.g3robotics.com` is unaffected. Everyone signs in again once, since sessions belong to a domain.
 
 Before merging the release PR that includes the move (it deploys on merge):
 
 1. **frcgearbox.com is set up** (above): zone, `@` and `*` DNS records, the platform Worker, migrations, and team 1648 active in the platform's registry (its first migration adds it).
 2. **Sign-in providers:** `https://id.frcgearbox.com/api/auth/<provider>/callback` registered with Google and GitHub (Steam needs nothing).
 3. **Slack app:** slash commands and events at `https://id.frcgearbox.com/api/slack/...` (`/commands/signin`, `/commands/link`, `/events`), and the redirect URLs `https://id.frcgearbox.com/api/slack/oauth/callback` and `https://frcgearbox.com/api/signup/slack/callback`.
-4. **Edge box:** `EDGE_WORKER_URL=https://1648-edge.frcgearbox.com/api` in `/etc/g3-edge/agent.env`, then restart the agent.
+4. **Edge box:** `EDGE_WORKER_URL=https://1648.frcgearbox.com/edge/api` in `/etc/g3-edge/agent.env`, then restart the agent.
 
 Right after the release:
 
-- **Onshape webhook:** save the Onshape settings on Shop's admin page once (`https://1648-shop.frcgearbox.com`), which moves the webhook.
+- **Onshape webhook:** save the Onshape settings on Shop's admin page once (`https://1648.frcgearbox.com/shop`), which moves the webhook.
 - **Share-A-Cart:** reconnect it on Orders' Settings page (its callback moved with Orders).
 - **Tell the team** the new addresses; bookmarks to the old ones show where each app went.
 
@@ -222,7 +239,7 @@ The gateway stops answering `api.<app>.<domain>` (it says `410 Gone`). Move ever
 
 - **Slack app:** change the slash command and event URLs to `https://id.frcgearbox.com/api/slack/...` (`/commands/signin`, `/commands/link`, `/events`). Slack verifies the events URL when you save it.
 - **Onshape webhook:** save the Onshape settings on Shop's admin page once; it registers the webhook at `https://shop.<domain>/api/onshape/events`.
-- **Edge box:** now `EDGE_WORKER_URL=https://1648-edge.frcgearbox.com/api` (see the move above). An old `api.edge.g3robotics.com` value fails every upload with a certificate error, since that two-level name has no certificate any more.
+- **Edge box:** now `EDGE_WORKER_URL=https://1648.frcgearbox.com/edge/api` (see the move above). An old `api.edge.g3robotics.com` value fails every upload with a certificate error, since that two-level name has no certificate any more.
 - **Sign-in providers:** remove the old `api.g3id.<domain>` and `id.<domain>` callback URLs (they're on `id.frcgearbox.com` now).
 - **Anything else** (a bookmark, a script, a kiosk) gets a `410` naming its new address, so it's easy to spot in the gateway's logs.
 
@@ -236,7 +253,7 @@ Shop keeps each team's files in R2 under `teams/<team>/`, each team's Onshape ke
 
 After the release:
 
-- **Onshape** keeps working on the `ONSHAPE_*` worker secrets for G3 until an admin saves G3's keys on Shop's Admin page (API keys and webhook signing keys from Onshape's Developer Portal); after that the secrets can be deleted. Other teams enter their own there; saving registers the team's webhook at `https://<number>-shop.frcgearbox.com/api/onshape/events`.
+- **Onshape** keeps working on the `ONSHAPE_*` worker secrets for G3 until an admin saves G3's keys on Shop's Admin page (API keys and webhook signing keys from Onshape's Developer Portal); after that the secrets can be deleted. Other teams enter their own there; saving registers the team's webhook at `https://shop-<number>.frcgearbox.com/api/onshape/events`.
 - **Old copies in R2:** once drawings and part files open, `pnpm --filter @g3/worker-shop r2:move-to-team -- --delete-old` removes the originals (only those whose copy is there).
 - **Slack:** Shop's `SLACK_BOT_TOKEN` and `SLACK_SIGNING_SECRET` secrets are no longer used; delete them. Release and summary posts go to the channels set on the Admin page, on the team's own Slack.
 
@@ -259,7 +276,26 @@ Right after the release:
 
 - **Agent:** upgrade G3's box to the agent in this release (`infra/edge/README.md`); it reports the box's time zone. Before that, G3's days stay New York's (the migration stored it). Check the box's own zone first: `timedatectl` should say the shop's (`sudo timedatectl set-timezone America/New_York`).
 - **Secret:** delete the edge worker's `EDGE_AGENT_KEY` secret (`wrangler secret delete EDGE_AGENT_KEY --env production` in `workers/edge`); nothing reads it.
-- **Another team's box:** an admin makes its key on the Edge app's Edge Box page and puts it in the box's `agent.env` with `EDGE_WORKER_URL=https://<number>-edge.frcgearbox.com/api`.
+- **Another team's box:** an admin adds it on the Boxes page in the team home's Admin (`infra/edge/README.md`).
+
+## Many boxes per team (once, Edge step E.3)
+
+Edge's migration `0006_boxes.sql` gives each box its own row, id and link, and moves each box's status off the team. Release deploys run it before the worker, like any migration. A team's one box becomes its main box and keeps its key, and it reconnects on its own once the new worker is out (its link is now named by the box). Later boxes are added on the Boxes page.
+
+Before merging the release PR that brings it, **make Edge's releases bucket** (the worker binds to it, so its deploy fails without it): `wrangler r2 bucket create g3-edge-releases` (staging's, `g3-edge-releases-staging`, is made by `pnpm staging:create`). Every deploy then publishes the edge agent to it (`scripts/publish-edge-agent.ts`, only when its version isn't there yet), and a box downloads it from the edge worker with a pairing code, or with its key when it updates. The bucket stays private.
+
+Edge's migration `0008_service_boxes.sql` (E.5) gives each team's main box every service and drops the main box; nothing to do by hand. After it, a newly paired box runs nothing until an app chooses it on its Admin page.
+
+G3's box gets the updater once by hand: upgrade it with `install-agent.sh` and this release's agent (`infra/edge/README.md`). After that, **Update** on the Boxes page upgrades it.
+
+## The Network app (once, Edge step E.7)
+
+Network is a new app with its own worker and D1 database. Before merging the release PR that brings it:
+
+1. **Its database:** `wrangler d1 create g3-network-prod`, and its id as `database_id` under `[[env.production.d1_databases]]` in `workers/network/wrangler.toml` (the placeholder of zeros there won't deploy). Staging's (`g3-network-staging`) is made by `pnpm staging:create`.
+2. Nothing else: the release runs Network's migrations with the others, deploys its worker before the gateway and Edge bind to it, and Edge's migration `0010` renames the services (`network:router`, `network:drive`, `network:door-sounds`).
+
+Right after the release: switch Network on for G3 (its home's Manage Apps) and open it. Its history, devices, blocklists and cap come over from Edge's database by themselves (in the background, and nightly until done; `/me` says `importing` until then). G3's box keeps working without an update: its old `/agent/network/*` calls go through Edge to Network. Edge's old `net_*` tables are dropped by a later Edge migration once the copy is confirmed.
 
 ## Deleting teams and Share-A-Cart secrets (once, roadmap Phase 3)
 
@@ -276,6 +312,10 @@ Portal no longer has G3's logo built in. After the release, a G3ID admin sets G3
 - The platform now has a daily cron (cleaning up apps switched off more than 90 days ago); `wrangler deploy` sets it up, nothing to do by hand.
 - The gateway asks the platform which apps a team has on. If it's deployed before the platform's new code, it sees no app list and leaves every app open, so the order doesn't break anything.
 - Slack's install now returns admins to the team's home (`<number>.frcgearbox.com/admin/slack`), still through G3ID's `id.<platform>` callback: nothing changes in the Slack app's settings.
+
+## External apps' secrets (once, external apps step C.2)
+
+The platform keeps each external app's gateway secret encrypted. Before the first team can add one (step C.5), set the platform's key: `pnpm --filter @g3/worker-platform exec wrangler secret put SECRETS_KEY --env production` (`openssl rand -base64 32`; keep it, since it decrypts the secrets), and a different one with `--env staging`. Until then nothing needs it.
 
 ## Problem reports on GitHub (once)
 

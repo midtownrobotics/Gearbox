@@ -18,6 +18,8 @@ const g3idMoves = new Map<string, string>();
 const adminDms = new Map<string, { text: string }[]>();
 /** Chat posts and member DMs (notifications), by team and path: read back with a GET. */
 const slackSent = new Map<string, unknown[]>();
+/** External apps' sign-in clients by id ("deleted" once deleted). */
+const appClients = new Map<string, unknown>();
 const MEMBERS = [
   {
     id: "u-founder",
@@ -38,6 +40,16 @@ const MEMBERS = [
 ];
 const g3id = async (request: Request) => {
   const url = new URL(request.url);
+  // The console's handoff (G3ID's /auth/handoff/console): sets the cookie on the host it was sent.
+  if (url.pathname === "/api/auth/handoff/console") {
+    return new Response(null, {
+      status: 302,
+      headers: {
+        Location: `${url.origin}/console`,
+        "Set-Cookie": `__Host-g3_session=handed-${url.host}`,
+      },
+    });
+  }
   if (!url.pathname.startsWith("/api/internal/")) return g3idStub(request);
   const path = url.pathname.replace(/^\/api\/internal/, "");
   if (path === "/teams") return Response.json({ ok: true });
@@ -86,6 +98,34 @@ const g3id = async (request: Request) => {
   if (team) {
     const [, , rest] = team;
     if (rest === "/members") return Response.json(MEMBERS);
+    // External apps' sign-in clients (G3ID's src/routes/external-apps.ts): one per app, "gbx-<team>-<slug>";
+    // GET /app-clients reads back what was saved and deleted. A client named "fail" can't be made.
+    if (rest === "/app-clients" && request.method === "GET") {
+      return Response.json([...appClients.entries()].filter(([id]) => id.includes(team[1])));
+    }
+    if (rest === "/app-clients" && request.method === "PUT") {
+      const body = (await request.json()) as { slug: string; name: string };
+      if (body.name === "fail") return Response.json({ error: "No." }, { status: 500 });
+      const clientId = `gbx-${team[1]}-${body.slug}`;
+      const isNew = !appClients.has(clientId) || appClients.get(clientId) === "deleted";
+      appClients.set(clientId, body);
+      return Response.json(isNew ? { clientId, clientSecret: `secret-${clientId}` } : { clientId });
+    }
+    const client = rest?.match(/^\/app-clients\/([^/]+)(\/secret|\/switch)?$/);
+    if (client) {
+      if (!appClients.has(client[1]) || appClients.get(client[1]) === "deleted") {
+        return Response.json({ error: "No such app." }, { status: 404 });
+      }
+      // Switched off by an operator, or back on: read back as `switchedOff`.
+      if (client[2] === "/switch") {
+        const { off } = (await request.json()) as { off: boolean };
+        appClients.set(client[1], { ...(appClients.get(client[1]) as object), switchedOff: off });
+        return Response.json({ ok: true });
+      }
+      if (client[2]) return Response.json({ clientSecret: `new-secret-${client[1]}` });
+      appClients.set(client[1], "deleted");
+      return Response.json({ ok: true });
+    }
     // A team moved to another id (it changed program): recorded, read back with a GET.
     if (rest === "/move") {
       if (request.method === "GET") return Response.json(g3idMoves.get(team[1]) ?? null);
@@ -456,6 +496,10 @@ function teamApp() {
         tables: { rows: [{ marker: "exported" }] },
       });
     }
+    // Edge forgetting a removed external app's services on boxes.
+    if (/^\/api\/internal\/teams\/[^/]+\/external\/[^/]+$/.test(path)) {
+      return Response.json({ ok: true });
+    }
     const team = path.match(/^\/api\/internal\/teams\/(.+)$/);
     if (team && request.method === "DELETE") {
       const id = decodeURIComponent(team[1]);
@@ -480,6 +524,7 @@ export default workerTestConfig({
     GITHUB_TOKEN: "test-github-token",
     CLOUDFLARE_API_TOKEN: "test-cf-token",
     CLOUDFLARE_ACCOUNT_ID: CF_ACCOUNT,
+    SECRETS_KEY: "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=",
   },
   services: {
     G3ID: g3id,
@@ -489,6 +534,7 @@ export default workerTestConfig({
     ORDERS: teamApp(),
     PIT: teamApp(),
     SCHEDULE: teamApp(),
+    NETWORK: teamApp(),
     SHOP: teamApp(),
     SCOUTING: teamApp(),
     SKILL_TREE: teamApp(),

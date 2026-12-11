@@ -21,11 +21,18 @@ import {
   type TeamUiSettings,
   completeAppOrder,
   customTileKey,
+  isExternalTileKey,
   portalAppLabels,
   teamUiLinkLabels,
 } from "@g3/site-config";
 
-const labelOf = (key: PortalTileKey, settings: TeamUiSettings) => {
+/** One of the team's external apps, as the grid order names it. */
+export type ExternalTile = { slug: string; name: string };
+
+const labelOf = (key: PortalTileKey, settings: TeamUiSettings, external: ExternalTile[]) => {
+  if (isExternalTileKey(key)) {
+    return external.find((app) => `external:${app.slug}` === key)?.name ?? "External app";
+  }
   if (key in portalAppLabels) return portalAppLabels[key as keyof typeof portalAppLabels];
   if (key in teamUiLinkLabels) return teamUiLinkLabels[key as keyof typeof teamUiLinkLabels];
   const custom = settings.customLinks.find((link) => customTileKey(link.id) === key);
@@ -40,14 +47,21 @@ const labelOf = (key: PortalTileKey, settings: TeamUiSettings) => {
 export function AppOrder({
   settings,
   shownLinks,
+  externalApps,
   onChange,
 }: {
   settings: TeamUiSettings;
   /** The links listed in the Links section: the others aren't listed here. */
   shownLinks: TeamUiLinkKey[];
+  /** The team's external apps; null while they aren't known (their places are kept). */
+  externalApps: ExternalTile[] | null;
   onChange: (order: PortalTileKey[]) => void;
 }) {
-  const order = completeAppOrder(settings.appOrder, settings.customLinks);
+  const order = completeAppOrder(
+    settings.appOrder,
+    settings.customLinks,
+    externalApps?.map((app) => app.slug),
+  );
   const sensors = useSensors(
     // A small nudge first, so clicking the handle doesn't start a drag.
     useSensor(PointerSensor, { activationConstraint: { distance: 4 } }),
@@ -77,7 +91,12 @@ export function AppOrder({
       <SortableContext items={shown} strategy={verticalListSortingStrategy}>
         <ol className="divide-y divide-line rounded-md border border-line">
           {shown.map((key, i) => (
-            <Tile key={key} id={key} place={i + 1} label={labelOf(key, settings)} />
+            <Tile
+              key={key}
+              id={key}
+              place={i + 1}
+              label={labelOf(key, settings, externalApps ?? [])}
+            />
           ))}
         </ol>
       </SortableContext>

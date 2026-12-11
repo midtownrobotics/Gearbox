@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-import { type Program, consoleUrl, site, teamAppUrl, teamIdFor } from "@g3/site-config";
+import { type Program, site, teamAppUrl, teamIdFor } from "@g3/site-config";
 import { versionLabel } from "@g3/site-config/versions";
 import {
   AppNavBar,
@@ -39,13 +39,12 @@ const PAGES = [
 
 const routerLink = linkWith(Link);
 
-/** G3ID's sign-in for a team, coming back to the console on that team's domain. */
+/**
+ * Signing in to the console: on the operator's own team's address (G3ID's /auth/console, which
+ * signs them in there first if needed), which hands their session to the console's address.
+ */
 function signInUrl(program: Program, number: number): string {
-  if (import.meta.env.DEV) {
-    return `http://localhost:5173/login?redirect=${encodeURIComponent(window.location.href)}`;
-  }
-  const team = teamIdFor(program, number);
-  return `${teamAppUrl(team, "id")}/login?redirect=${encodeURIComponent(`${consoleUrl(team)}/console`)}`;
+  return `${teamAppUrl(teamIdFor(program, number), "id")}/api/auth/console`;
 }
 
 export function ConsoleShell() {

@@ -73,8 +73,64 @@ export type AppPlugin = {
   requires?: string[];
 };
 
+/** What a box must have for a service; boxes without it are flagged when an admin chooses. */
+export type ServiceNeed = "two network ports" | "cups" | "gpio" | "audio";
+
+/** A setting of a service on one box, passed to it as an environment variable. */
+export type AppServiceOption = {
+  key: string;
+  label: string;
+  help?: string;
+  /** The variable the service reads it from (devices/edge-agent/src/core/config.ts). */
+  env: string;
+  /** Empty: the service's own default. */
+  default: string;
+};
+
+/**
+ * Something an app runs on the team's edge boxes (docs/roadmap/edge.md, E.5). Admins choose which
+ * boxes run it, on `page`; the box downloads its bundle and runs it, and the edge worker sends the
+ * app's calls to it. Its id is `<app>:<name>`.
+ */
+export type AppService = {
+  name: string;
+  label: string;
+  /** One sentence: what it does for the team. */
+  summary: string;
+  /** The agent bundle that runs it (devices/edge-agent/src/services/<bundle>.ts). */
+  bundle: string;
+  /** "one": one box at a time; "many": any number, and a call goes to any one that's connected. */
+  boxes: "one" | "many";
+  needs: ServiceNeed[];
+  options: AppServiceOption[];
+  /** The page where admins choose its boxes: a path in the app, or `<app>:<path>`. */
+  page: string;
+};
+
+/**
+ * A screen an app offers for a box's display (docs/roadmap/edge.md, E.12): a web page the box
+ * shows full screen. Admins choose each display's screen on the box's page in Portal; the app
+ * never chooses a display. Its id is `<app>:<name>`.
+ */
+export type AppScreen = {
+  name: string;
+  label: string;
+  /** One sentence: what it shows. */
+  summary: string;
+  /**
+   * What it shows: one of the app's pages on the team's address (`path` in the app, "/monitor"),
+   * or a page one of its services serves on the box (`service` is its name in `services`; `path`
+   * is under `/screen`, the only part of the service the display reaches).
+   */
+  source: { kind: "page"; path: string } | { kind: "service"; service: string; path: string };
+  /** "display": signed in as the box's display (a later step); "none": a page anyone may see. */
+  session: "display" | "none";
+  /** "touch": people use it with a touchscreen; "none": it only shows. */
+  input: "touch" | "none";
+};
+
 export type AppManifest = {
-  /** The app's name in site.ts: its address (<number>-<app>) and its key everywhere. */
+  /** The app's name in site.ts: its address (<app>-<number>) and its key everywhere. */
   slug: AppName;
   name: string;
   /** One sentence for the app library. */
@@ -93,6 +149,12 @@ export type AppManifest = {
   preview?: string;
   /** Always on, for every team (sign-in, the team's home): never in the library. */
   alwaysOn?: true;
+  /**
+   * Switched on and off on the team's Integrations page (Portal's admin), not Manage Apps: an app
+   * with no pages of its own that other apps use (Edge: the team's boxes, managed on Portal's admin
+   * Boxes page). It's left out of Manage Apps, Portal's grid and the All Apps menu.
+   */
+  switchedOn?: "integrations";
   /** The app's version, from its worker's package.json. */
   version: string;
   /**
@@ -126,6 +188,10 @@ export type AppManifest = {
   settings: AppSetting[];
   /** Its optional parts, each switched on and off inside the app. */
   plugins: AppPlugin[];
+  /** What it runs on the team's edge boxes, if anything. */
+  services?: AppService[];
+  /** What it can show on a box's display, if anything. */
+  screens?: AppScreen[];
 };
 
 export function defineManifest(manifest: AppManifest): AppManifest {

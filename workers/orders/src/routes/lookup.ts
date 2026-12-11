@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-import { forwardIdentity, requireAuth, teamHasApp } from "@g3/auth";
+import { edgeService, requireAuth, teamHasApp } from "@g3/auth";
 import {
   CLIENT_HEADER_NAMES,
   type ClientHeaders,
   type PartLookup,
-} from "@g3/worker-edge/lookup-types";
+} from "@g3/worker-orders/lookup-types";
 import { eq, lt } from "drizzle-orm";
 import { Hono } from "hono";
 import { validator } from "hono/validator";
@@ -15,7 +15,8 @@ import type { AppEnv } from "../types";
 
 /** The team has no edge box (Edge off, or never set up): a site only the box can read. */
 const NO_EDGE = {
-  error: "This vendor isn't supported without an Edge box set up.",
+  error:
+    "This site needs an edge box running part lookup. An admin sets one up on Orders' Admin page.",
   code: "no_edge",
 } as const;
 
@@ -69,14 +70,14 @@ export const lookupRouter = new Hono<AppEnv>().get("/", requireAuth, urlValidato
     const value = c.req.header(header);
     if (value) client[key as keyof ClientHeaders] = value;
   }
-  const res = await c.env.EDGE.fetch(
-    new Request("http://edge/api/lookup", {
-      method: "POST",
-      // As the member, for their team: Edge asks that team's own box.
-      headers: { ...forwardIdentity(c), "Content-Type": "application/json" },
-      body: JSON.stringify({ url, client }),
-    }),
-  );
+  // Orders' part lookup service, on a box the team's admins chose for it (any one that's connected).
+  const res = await edgeService(c.env, c.get("teamId"), "orders:lookup").fetch("/", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ url, client }),
+    // Vendor fetches time out after 10 s each on the box; a lookup can chain a few.
+    timeoutMs: 30_000,
+  });
   const body = (await res.json().catch(() => ({}))) as PartLookup & {
     error?: string;
     code?: string;

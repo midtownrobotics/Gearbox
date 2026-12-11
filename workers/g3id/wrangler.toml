@@ -23,6 +23,22 @@ id = "45e7485d5f0e4f2abf76bd6400e64897"
 binding = "PLATFORM"
 service = "platform"
 
+# Edge, for external apps' calls to the team's box services (src/routes/connect.ts).
+[[services]]
+binding = "EDGE"
+service = "edge"
+
+# External apps' platform API (src/routes/connect.ts): calls and messages a minute, per app.
+[[ratelimits]]
+name = "CONNECT_LIMITER"
+namespace_id = "10007"
+simple = { limit = 300, period = 60 }
+
+[[ratelimits]]
+name = "CONNECT_MESSAGE_LIMITER"
+namespace_id = "10008"
+simple = { limit = 30, period = 60 }
+
 # Cloudflare Email Service, for email sign-in's codes (src/lib/email.ts). Locally, emails are
 # kept by Wrangler instead of sent.
 [[send_email]]
@@ -47,7 +63,7 @@ TURNSTILE_SITE_KEY = "1x00000000000000000000AA"
 TURNSTILE_SECRET_KEY = "1x0000000000000000000000000000000AA"
 # Emails G3ID may send in any 31 days (src/lib/email.ts).
 EMAIL_LIMIT = "3000"
-# Local dev: every team's addresses go through the dev gateway (http://<number>-id.gearbox.localhost:8796).
+# Local dev: every team's addresses go through the dev gateway (http://id-<number>.gearbox.localhost:8796).
 LOCAL_GATEWAY_URL = "http://localhost:8796"
 
 [env.production]
@@ -73,6 +89,22 @@ id = "d36a0313dd774bf78bacd76250ec085a"
 binding = "PLATFORM"
 service = "platform-production"
 
+# Edge, for external apps' calls to the team's box services (src/routes/connect.ts).
+[[env.production.services]]
+binding = "EDGE"
+service = "edge-production"
+
+# External apps' platform API (src/routes/connect.ts): calls and messages a minute, per app.
+[[env.production.ratelimits]]
+name = "CONNECT_LIMITER"
+namespace_id = "10007"
+simple = { limit = 300, period = 60 }
+
+[[env.production.ratelimits]]
+name = "CONNECT_MESSAGE_LIMITER"
+namespace_id = "10008"
+simple = { limit = 30, period = 60 }
+
 # Sends from noreply@<platform domain>, which is onboarded to Email Sending (docs/deploy.md,
 # "Email").
 [[env.production.send_email]]
@@ -87,7 +119,7 @@ GITHUB_REDIRECT_URI = "https://id.frcgearbox.com/api/auth/github/callback"
 SLACK_TEAM_ID = "T04LF3F0D"
 SLACK_APP_ID = "A08M9C82LEL"
 STEAM_REDIRECT_URI = "https://id.frcgearbox.com/api/auth/steam/callback"
-FRONTEND_URL = "https://1648-id.frcgearbox.com"
+FRONTEND_URL = "https://1648.frcgearbox.com/id"
 # The Discord app's client ID (not secret). Secrets: DISCORD_CLIENT_SECRET, DISCORD_BOT_TOKEN.
 DISCORD_CLIENT_ID = "1560731248853258314"
 # Signing up without chat needs the Turnstile widget's keys, both set as secrets:
@@ -149,6 +181,20 @@ id = "3c1cbf84a56c496b894f4b6ce3543317"
 binding = "PLATFORM"
 service = "platform-staging"
 
+[[env.staging.services]]
+binding = "EDGE"
+service = "edge-staging"
+
+[[env.staging.ratelimits]]
+name = "CONNECT_LIMITER"
+namespace_id = "10007"
+simple = { limit = 300, period = 60 }
+
+[[env.staging.ratelimits]]
+name = "CONNECT_MESSAGE_LIMITER"
+namespace_id = "10008"
+simple = { limit = 30, period = 60 }
+
 [[env.staging.send_email]]
 name = "EMAIL"
 
@@ -160,7 +206,7 @@ GITHUB_CLIENT_ID = "Iv23lii4BhJtKBycp2yB"
 GITHUB_REDIRECT_URI = "https://id-dev.g3robotics.com/api/auth/github/callback"
 SLACK_APP_ID = "A0C87N8CPJB"
 STEAM_REDIRECT_URI = "https://id-dev.g3robotics.com/api/auth/steam/callback"
-FRONTEND_URL = "https://1648-id-dev.g3robotics.com"
+FRONTEND_URL = "https://1648-dev.g3robotics.com/id"
 DISCORD_CLIENT_ID = "1560731248853258314"
 EMAIL_LIMIT = "100"
 

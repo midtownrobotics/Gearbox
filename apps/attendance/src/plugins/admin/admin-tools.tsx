@@ -4,18 +4,23 @@ import { Loader2, LogOut, Minus, Plus, Trash2 } from "lucide-react";
 import { type ReactNode, useState } from "react";
 import { API } from "../../shared/api";
 
-// What admins do on the Admin page: sign out whoever is signed in, add or take away
-// a member's hours, and remove a member. Each change loads the page's members again.
+// What admins do on the Admin page: sign someone in, sign out whoever is signed in, add or take
+// away a member's hours, and remove a member. Each change loads the page's members again.
 
 /** A member as the attendance worker's summary gives them. */
 export type MemberSummary = {
   id: string;
+  /** Their ID account. */
+  userId: string;
   displayName: string;
   signedIn: boolean;
   /** When they last signed in: for someone signed in, when this visit began. */
   lastSignIn: string | null;
   totalHours: number;
 };
+
+/** One of the team's active members, who can be signed in by hand. */
+export type Person = { id: string; displayName: string };
 
 /** Calls the attendance worker, and gives its answer or throws its error. */
 async function send<T>(path: string, init: RequestInit): Promise<T> {
@@ -51,11 +56,15 @@ function Panel({
   );
 }
 
-/** Everyone signed in right now, each with a Sign out button, and one for all of them. */
+/**
+ * Everyone signed in right now, each with a Sign out button, and one for all of them; and a box to
+ * sign in someone who can't scan the code.
+ */
 export function SignedInPanel({
   members,
+  people,
   onChanged,
-}: { members: MemberSummary[]; onChanged: Changed }) {
+}: { members: MemberSummary[]; people: Person[]; onChanged: Changed }) {
   const [busy, setBusy] = useState<string | null>(null);
   const [asking, setAsking] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -64,11 +73,19 @@ export function SignedInPanel({
     .filter((member) => member.signedIn)
     .map((member) => ({ member, since: member.lastSignIn ? new Date(member.lastSignIn) : null }));
 
-  async function run(key: string, path: string) {
+  const here = new Set(signedIn.map(({ member }) => member.userId));
+  const canSignIn = people.filter((person) => !here.has(person.id));
+
+  async function run(key: string, path: string, body?: unknown) {
     setBusy(key);
     setError(null);
     try {
-      await send(path, { method: "POST" });
+      await send(path, {
+        method: "POST",
+        ...(body === undefined
+          ? {}
+          : { headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }),
+      });
       await onChanged();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Attendance update failed.");
@@ -130,6 +147,18 @@ export function SignedInPanel({
           <ErrorBanner message={error} />
         </div>
       )}
+      <div className="mb-3 flex items-center gap-2">
+        <PersonPicker
+          className="w-full sm:w-64"
+          people={canSignIn}
+          label="Sign someone in"
+          placeholder="Sign someone in…"
+          emptyText="Everyone is signed in"
+          disabled={busy !== null}
+          onPick={(userId) => run("signin", "/admin/signin", { userId })}
+        />
+        {busy === "signin" && <Loader2 size={14} className="animate-spin text-secondary-500" />}
+      </div>
       {signedIn.length === 0 ? (
         <p className="text-sm text-secondary-600">No one is signed in.</p>
       ) : (

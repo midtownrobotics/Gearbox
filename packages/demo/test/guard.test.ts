@@ -66,7 +66,12 @@ describe("demoBlocked", () => {
     expect(demoBlocked("id", "DELETE", "/admin/discord")).toBe(true);
     expect(demoBlocked("shop", "POST", "/admin/chat/config")).toBe(true);
     expect(demoBlocked("platform", "PUT", "/team/library/orders")).toBe(true);
-    expect(demoBlocked("edge", "POST", "/box/key")).toBe(true);
+    expect(demoBlocked("edge", "POST", "/boxes/pairing-codes")).toBe(true);
+    expect(demoBlocked("edge", "POST", "/agent/pair")).toBe(true);
+    expect(demoBlocked("shop", "POST", "/print")).toBe(true);
+    expect(demoBlocked("shop", "GET", "/print/printers")).toBe(true);
+    expect(demoBlocked("edge", "POST", "/boxes/abc/update")).toBe(true);
+    expect(demoBlocked("network", "POST", "/switch/stop")).toBe(true);
     expect(demoBlocked("id", "PUT", "/admin/team/ui")).toBe(true);
     expect(demoBlocked("id", "DELETE", "/admin/users/demo-9999-04")).toBe(true);
   });

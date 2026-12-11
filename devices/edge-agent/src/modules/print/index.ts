@@ -5,7 +5,7 @@ import {
   isValidPrinterName,
   parsePrintOptions,
   printerAlerts,
-} from "@g3/worker-edge/print-types";
+} from "@g3/worker-shop/print-types";
 import { type Context, Hono } from "hono";
 import type { EdgeModule, ModuleContext } from "../../core/module";
 import { PrintError, cupsBackend } from "./cups";

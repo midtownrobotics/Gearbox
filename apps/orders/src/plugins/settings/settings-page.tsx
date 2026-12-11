@@ -3,6 +3,7 @@ import {
   Button,
   Card,
   ConfirmButton,
+  EdgeServices,
   ErrorBanner,
   Field,
   Loading,
@@ -31,11 +32,14 @@ const EXAMPLE = {
 export function SettingsPage() {
   // Receiving into Inventory is only a setting while the team has Inventory on.
   const inventoryOn = useAppOn("inventory");
+  // Part lookup on the team's edge boxes is only a setting while the team has Edge on.
+  const edgeOn = useAppOn("edge");
   return (
     <Page title="Admin">
       <MoneyAndCalendar />
       <TrustedStudents />
       <ShareACart />
+      {edgeOn !== false && <EdgeServices app="orders" />}
       {inventoryOn !== false && <InventoryOnReceive />}
       <NamingTemplate />
       <CategoryRules />

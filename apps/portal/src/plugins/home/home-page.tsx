@@ -5,6 +5,7 @@ import {
   appUrl,
   completeAppOrder,
   customTileKey,
+  externalTileKey,
   faviconUrl,
   pageTeamId,
   portalAppLabels,
@@ -18,17 +19,18 @@ import {
   buttonClass,
   rememberTeam,
   signInUrl,
+  useExternalApps,
   usePageTeamAvatar,
   useTeamApps,
   useTeamNames,
   useTeamUiSettings,
 } from "@g3/ui";
-import { useEffect, useState } from "react";
+import { type ReactNode, useEffect, useState } from "react";
 import type { IconType } from "react-icons";
 import { FaDiscord, FaGithub, FaGlobe, FaInstagram, FaSlack } from "react-icons/fa";
 import attendanceIcon from "../../assets/app-icons/attendance.svg";
-import edgeIcon from "../../assets/app-icons/edge.svg";
 import inventoryIcon from "../../assets/app-icons/inventory.svg";
+import networkIcon from "../../assets/app-icons/network.svg";
 import ordersIcon from "../../assets/app-icons/orders.svg";
 import pitIcon from "../../assets/app-icons/pit.svg";
 import scheduleIcon from "../../assets/app-icons/schedule.svg";
@@ -51,7 +53,9 @@ type App = {
   href: string;
   external?: boolean;
   linkKey?: TeamUiLinkKey;
-} & ({ tile: string } | { icon?: IconType; logoSrc?: string; favicon?: string });
+  /** Shown on hover: an external app's summary. */
+  title?: string;
+} & ({ tile: string } | { icon?: IconType; logoSrc?: string; favicon?: string; initial?: string });
 
 const APPS: App[] = [
   {
@@ -103,10 +107,10 @@ const APPS: App[] = [
     tile: attendanceIcon,
   },
   {
-    key: "edge",
-    label: "Edge",
-    href: appUrl("edge"),
-    tile: edgeIcon,
+    key: "network",
+    label: "Network",
+    href: appUrl("network"),
+    tile: networkIcon,
   },
   {
     label: "Public Site",
@@ -193,9 +197,10 @@ const isApp = (key: PortalTileKey) => key in portalAppLabels;
  * A custom link's mark: the site's own icon, loaded straight from the site by the browser, or a
  * globe when it has none.
  */
-function Favicon({ src }: { src: string }) {
+/** A site's icon; without one, `fallback` (a globe). */
+function Favicon({ src, fallback = <FaGlobe /> }: { src: string; fallback?: ReactNode }) {
   const [failed, setFailed] = useState(false);
-  if (failed) return <FaGlobe />;
+  if (failed) return fallback;
   return (
     <img
       src={src}
@@ -241,6 +246,8 @@ export function HomePage() {
   const avatar = usePageTeamAvatar();
   const me = useMe();
   const teamApps = useTeamApps(!!me);
+  // The team's own apps this member can open (docs/roadmap/connections.md), in the grid's order.
+  const externalApps = useExternalApps(!!me);
   const authState = me === undefined ? "checking" : me ? "authenticated" : "unauthenticated";
   // A member signed in on their team's home: the platform's site offers it as "My team".
   useEffect(() => {
@@ -249,7 +256,11 @@ export function HomePage() {
   // In the team's order; a tile its saved order doesn't name keeps its default place.
   // From a G3ID older than custom links: none.
   const customLinks = teamUi.customLinks ?? [];
-  const order = completeAppOrder(teamUi.appOrder ?? [], customLinks);
+  const order = completeAppOrder(
+    teamUi.appOrder ?? [],
+    customLinks,
+    externalApps.map((app) => app.slug),
+  );
   const rank = (app: App) => order.indexOf(app.key);
   const custom: App[] = customLinks.map((link) => ({
     key: customTileKey(link.id),
@@ -258,7 +269,17 @@ export function HomePage() {
     favicon: faviconUrl(link.url),
     external: true,
   }));
-  const apps = [...APPS, ...custom]
+  // The app's own icon (its /favicon.ico, which the gateway passes on as an image) on a black
+  // tile, or its initial without one; opened in the same tab like the team's built-in apps.
+  const external: App[] = externalApps.map((app) => ({
+    key: externalTileKey(app.slug),
+    label: app.name,
+    href: app.url,
+    title: app.summary || undefined,
+    favicon: faviconUrl(app.url),
+    initial: [...app.name][0]?.toUpperCase(),
+  }));
+  const apps = [...APPS, ...custom, ...external]
     .sort((a, b) => rank(a) - rank(b))
     .map((app) => {
       if (!app.linkKey) return app;
@@ -292,7 +313,7 @@ export function HomePage() {
           {me?.isAdmin && teamApps !== "all" && (teamApps?.size ?? 0) <= 2 && (
             <p className="mt-4 rounded-lg border border-line bg-surface p-4 text-secondary-700">
               Your team has no apps switched on yet.{" "}
-              <a href="/admin" className="font-semibold text-primary-600 hover:underline">
+              <a href="/admin/apps" className="font-semibold text-primary-600 hover:underline">
                 Choose your apps
               </a>
             </p>
@@ -315,6 +336,7 @@ export function HomePage() {
                 <a
                   key={app.key}
                   href={app.href}
+                  title={app.title}
                   target={app.external ? "_blank" : undefined}
                   rel={app.external ? "noopener noreferrer" : undefined}
                   className="flex flex-col items-center gap-2 group"
@@ -336,11 +358,30 @@ export function HomePage() {
                         />
                       ) : "favicon" in app && app.favicon ? (
                         <span className="text-white text-[34px]">
-                          <Favicon src={app.favicon} />
+                          <Favicon
+                            src={app.favicon}
+                            fallback={
+                              app.initial ? (
+                                <span
+                                  className="block text-[30px] font-semibold leading-none"
+                                  aria-hidden
+                                >
+                                  {app.initial}
+                                </span>
+                              ) : undefined
+                            }
+                          />
                         </span>
                       ) : app.icon ? (
                         <span className="text-white text-[34px]">
                           <app.icon />
+                        </span>
+                      ) : "initial" in app && app.initial ? (
+                        <span
+                          className="text-white text-[30px] font-semibold leading-none"
+                          aria-hidden
+                        >
+                          {app.initial}
                         </span>
                       ) : null}
                       {app.external && (

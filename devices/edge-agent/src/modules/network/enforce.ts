@@ -29,6 +29,11 @@ export interface NetworkState {
   dnsHardening: boolean;
   blocklists: Blocklist[];
   grants: Grant[];
+  /**
+   * Whether the team records the sites each device uses (docs/roadmap/edge.md, E.8; off by
+   * default). Missing from a worker before the switch: as before, recorded.
+   */
+  recordSites?: boolean;
 }
 
 export interface NetConfig {

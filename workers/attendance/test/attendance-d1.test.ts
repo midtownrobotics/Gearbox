@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import { env } from "cloudflare:test";
-import { SITE_TEAM, admin, mentor, student } from "@g3/testing/users";
+import { SITE_TEAM, admin, kioskAdmin, mentor, student } from "@g3/testing/users";
 import { callAs, jsonAs } from "@g3/testing/worker";
 import { beforeEach, describe, expect, it } from "vitest";
 
@@ -143,6 +143,51 @@ describe("D1 attendance workflow", () => {
       { method: "POST", body: { hours: -100 } },
     );
     expect(result.totalHours).toBe(0);
+  });
+
+  it("lets an admin sign in someone who can't scan, and sign them out", async () => {
+    for (const user of [student, mentor, kioskAdmin]) {
+      const res = await callAs(user, "/admin/signin", {
+        method: "POST",
+        body: { userId: student.id },
+      });
+      expect(res.status).toBe(403);
+    }
+    expect(
+      (await callAs(admin, "/admin/signin", { method: "POST", body: { userId: "nobody" } })).status,
+    ).toBe(404);
+    expect((await callAs(admin, "/admin/signin", { method: "POST", body: {} })).status).toBe(400);
+
+    expect(
+      await jsonAs(admin, "/admin/signin", { method: "POST", body: { userId: student.id } }),
+    ).toEqual({ ok: true });
+    expect(await jsonAs(student, "/status")).toEqual({ signedIn: ["Sam Student"] });
+    // Signed in once: again by hand, or by scanning, is refused.
+    expect(
+      (await callAs(admin, "/admin/signin", { method: "POST", body: { userId: student.id } }))
+        .status,
+    ).toBe(409);
+    expect(
+      (await callAs(student, "/signin", { method: "POST", body: { w: currentCode() } })).status,
+    ).toBe(409);
+    const row = await database
+      .prepare("SELECT added_by FROM attendance_sessions WHERE member_id = ? AND status = 'open'")
+      .bind(memberId)
+      .first<{ added_by: string | null }>();
+    expect(row?.added_by).toBe(admin.id);
+
+    // The summary has who's in and the team to choose from.
+    const summary = await jsonAs<{
+      members: { id: string; signedIn: boolean }[];
+      people: { id: string; displayName: string }[];
+    }>(admin, "/admin/summary");
+    expect(summary.members.find((m) => m.id === memberId)).toMatchObject({ signedIn: true });
+    expect(summary.people).toContainEqual({ id: student.id, displayName: "Sam Student" });
+
+    expect(
+      (await callAs(admin, `/admin/members/${memberId}/signout`, { method: "POST" })).status,
+    ).toBe(200);
+    expect(await jsonAs(student, "/status")).toEqual({ signedIn: [] });
   });
 
   it("lets an admin sign everyone out at once", async () => {

@@ -13,7 +13,7 @@ pages: /admin
 - [ ] Choose the [chat channels](#chat-channels) for releases and the daily summary
 - [ ] Turn on [kiosk mode](#shop-screens) on the shop's computers
 - [ ] If parts should be checked before they're done, set up [quality control](#quality-control)
-- [ ] If your team has an Edge box with a printer (Edge, the last app in these docs), try printing a drawing
+- [ ] If your team has an Edge box with a printer (Edge boxes, in the team home's docs), set up printing (Printing, later in Shop's docs) and try printing a drawing
 
 ## Processes
 

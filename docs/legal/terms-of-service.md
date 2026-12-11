@@ -1,6 +1,6 @@
 # Gearbox Terms of Service
 
-Last updated: 11 November 2026.
+Last updated: 1 December 2026.
 
 ## 1. Who we are
 
@@ -56,7 +56,7 @@ Your team owns its team data. We do not.
 - We do not sell team data, use it for advertising, or use it to build profiles of members.
 - You can export your team data, and you can delete it, at any time.
 - Your team is responsible for what it puts into Gearbox and for having the right to put it there.
-- If your team uses Edge, it is responsible for telling everyone who uses its shop network that their devices, and the sites each device uses, are recorded.
+- If your team uses Network, it is responsible for telling everyone who uses its shop network that their devices, and how much data each uses, are recorded, and, while the team records sites, the sites each device uses.
 - Our Privacy Policy describes what we collect and how we protect it. It is part of these terms.
 
 Where the law that applies to your team requires a written data processing contract, Annex A is that contract.
@@ -185,7 +185,7 @@ Your team decides why and how its members' personal information is used, and is 
 | Subject | Hosting your team's use of Gearbox |
 | Duration | While your team is registered, and until deletion under section 15 |
 | Nature and purpose | Storing, organizing and displaying team data so the apps your team switched on can work |
-| Kinds of personal information | Names, chat usernames, email addresses, sign-in identifiers, team roles, when members last signed in and used Gearbox, attendance times, and records that members create or that name them: orders, inventory, shop work, pit records, schedules, skills, scouting notes and uploaded files. For a team that uses Edge, the devices on its shop network and the sites each one used |
+| Kinds of personal information | Names, chat usernames, email addresses, sign-in identifiers, team roles, when members last signed in and used Gearbox, attendance times, and records that members create or that name them: orders, inventory, shop work, pit records, schedules, skills, scouting notes and uploaded files. For a team that uses Network, the devices on its shop network and, while it records sites, the sites each one used |
 | People concerned | Your team's members, who may include students aged 13 to 17, and anyone else your team names in its data |
 
 ### A4. What we commit to

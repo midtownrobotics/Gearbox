@@ -20,11 +20,13 @@ import {
   appIntegrations,
   platform,
 } from "../../lib/platform";
+import { EdgeCard } from "./edge-card";
 
 // The services outside Gearbox the team's apps work with: whether each is connected, what's known
 // about the connection, what the team uses it for, and where it's set up. The team's chat is
 // connected here: Slack (G3ID's /admin/slack and /slack/install) or Discord (/admin/discord and
-// /auth/discord/install), through /api/~id, one at a time; each sends the admin back here. The
+// /auth/discord/install), through /api/~id, one at a time; each sends the admin back here. Edge
+// boxes are switched on here too (edge-card.tsx). The
 // others' status comes from the app that connects them (its /team-settings), and they're set up
 // in that app.
 
@@ -81,18 +83,6 @@ const DISCORD_USES: Use[] = [
 ];
 
 const INTEGRATIONS: Integration[] = [
-  {
-    key: "edge box",
-    name: "Edge box",
-    summary: "Your shop's own network box.",
-    uses: [
-      { app: "edge", text: "Edge shows the shop network's data use and runs its blocking." },
-      { app: "orders", text: "Orders looks up part details from a vendor link." },
-      { app: "shop", text: "Shop prints to the shop's printers." },
-    ],
-    owner: "edge",
-    page: "/box",
-  },
   {
     key: "onshape",
     name: "Onshape",
@@ -380,6 +370,8 @@ export function IntegrationsPage() {
           )}
         </IntegrationCard>
 
+        {apps && <EdgeCard apps={apps} onChanged={setApps} />}
+
         {apps === null && !error && (
           <li>
             <Loading />
@@ -403,7 +395,7 @@ export function IntegrationsPage() {
               {i.owner && !ownerOn && (
                 <p className="text-sm text-secondary-600">
                   Switch on {ownerName(i.owner)} on the{" "}
-                  <Link to="/admin" className="font-semibold text-primary-700 underline">
+                  <Link to="/admin/apps" className="font-semibold text-primary-700 underline">
                     Manage Apps
                   </Link>{" "}
                   page to connect one.

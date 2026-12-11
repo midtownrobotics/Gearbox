@@ -2,7 +2,7 @@
 import { Button, Card, ErrorBanner, Loading, Page, inputClass } from "@g3/ui";
 import { useCallback, useEffect, useState } from "react";
 import { API } from "../../shared/api";
-import { ManageMemberPanel, type MemberSummary, SignedInPanel } from "./admin-tools";
+import { ManageMemberPanel, type MemberSummary, type Person, SignedInPanel } from "./admin-tools";
 
 type AttendanceSettings = {
   schoolYearStartMonth: number;
@@ -138,11 +138,12 @@ function AttendanceSettingsCard({ onSaved }: { onSaved: () => void }) {
 }
 
 /**
- * What admins do by hand about attendance: sign people out, adjust a member's hours or remove
- * them, and the team's settings. The reports are on the Leaderboard page, for every member.
+ * What admins do by hand about attendance: sign people in and out, adjust a member's hours or
+ * remove them, and the team's settings. The reports are on the Leaderboard page, for every member.
  */
 export function AdminPage() {
   const [members, setMembers] = useState<MemberSummary[] | null>(null);
+  const [people, setPeople] = useState<Person[]>([]);
   const [error, setError] = useState<string | null>(null);
 
   // Also called after every change made here, with what's showing left in place meanwhile.
@@ -154,7 +155,9 @@ export function AdminPage() {
           res.status === 403 ? "Admin access required." : "Failed to load attendance.",
         );
       }
-      setMembers(((await res.json()) as { members: MemberSummary[] }).members);
+      const data = (await res.json()) as { members: MemberSummary[]; people?: Person[] };
+      setMembers(data.members);
+      setPeople(data.people ?? []);
       setError(null);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to load attendance.");
@@ -171,7 +174,7 @@ export function AdminPage() {
       {!members && !error && <Loading />}
       {members && (
         <>
-          <SignedInPanel members={members} onChanged={load} />
+          <SignedInPanel members={members} people={people} onChanged={load} />
           <ManageMemberPanel members={members} onChanged={load} />
         </>
       )}

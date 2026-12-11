@@ -7,7 +7,7 @@ import {
   type SwitchSound,
   isWaveFile,
   validSwitchSoundName,
-} from "@g3/worker-edge/switch-types";
+} from "@g3/worker-network/switch-types";
 
 export class SoundLibrary {
   constructor(
