@@ -52,4 +52,15 @@ export const manifest = defineManifest({
     },
   ],
   plugins: [],
+  // For a box's display (Edge, docs/roadmap/edge.md E.12): signed in as the display, which only reads.
+  screens: [
+    {
+      name: "monitor",
+      label: "Monitor",
+      summary: "The next match, the queue, batteries and checklists, for the pit's screen.",
+      source: { kind: "page", path: "/monitor" },
+      session: "display",
+      input: "none",
+    },
+  ],
 });

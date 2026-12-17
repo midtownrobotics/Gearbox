@@ -42,7 +42,7 @@ export const drawingsRouter = new Hono<AppEnv>()
   .use(requireAuth)
   // Deletes a released drawing (the same object /parts/:partNumber/:revision/drawing serves).
   .delete("/:partNumber/:revision", async (c) => {
-    if (c.get("sessionType") === "pin") {
+    if (c.get("sessionType") !== "oauth") {
       return c.json({ error: "Kiosks can't delete drawings." }, 403);
     }
     const partNumber = c.req.param("partNumber");
@@ -63,7 +63,7 @@ export const drawingsRouter = new Hono<AppEnv>()
   // Deletes several drawings at once (`{ drawings: [{ partNumber, revision }] }`); ones the team
   // doesn't have are skipped.
   .post("/delete", async (c) => {
-    if (c.get("sessionType") === "pin") {
+    if (c.get("sessionType") !== "oauth") {
       return c.json({ error: "Kiosks can't delete drawings." }, 403);
     }
     const list = drawingsToDelete(await c.req.json().catch(() => null));

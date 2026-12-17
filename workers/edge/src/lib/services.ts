@@ -1,8 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import { type AppService, inTeam } from "@g3/auth";
 import type { AppName } from "@g3/site-config";
+import { manifest as attendanceManifest } from "@g3/worker-attendance/manifest";
 import { manifest as networkManifest } from "@g3/worker-network/manifest";
 import { manifest as ordersManifest } from "@g3/worker-orders/manifest";
+import { manifest as pitManifest } from "@g3/worker-pit/manifest";
 import { manifest as shopManifest } from "@g3/worker-shop/manifest";
 import { and, eq } from "drizzle-orm";
 import { type EdgeDb, createEdgeDb } from "../db";
@@ -24,8 +26,15 @@ export type CatalogService = AppService & {
   appName: string;
 };
 
-/** The manifests with services. An app that gets some is added here. */
-export const MANIFESTS = [edgeManifest, networkManifest, shopManifest, ordersManifest];
+/** The manifests with services or screens. An app that gets some is added here. */
+export const MANIFESTS = [
+  edgeManifest,
+  networkManifest,
+  shopManifest,
+  ordersManifest,
+  attendanceManifest,
+  pitManifest,
+];
 
 export const SERVICES: ReadonlyMap<string, CatalogService> = new Map(
   MANIFESTS.flatMap((m) =>

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import { newTeamId, teamUsers } from "@g3/testing/users";
-import { callAs, jsonAs } from "@g3/testing/worker";
+import { call, callAs, jsonAs } from "@g3/testing/worker";
 import { describe, expect, it } from "vitest";
 import { boxCall, pairBox } from "./box";
 
@@ -11,7 +11,7 @@ type Listing = {
   reported: boolean;
   outputs: { output: string; connected: boolean; monitor: string | null }[];
   touchscreens: string[];
-  screens: { id: string; needsUrl: boolean }[];
+  screens: { id: string; needsUrl: boolean; signsIn: boolean }[];
   displays: { output: string; screen: string; url: string | null; rotation: number }[];
 };
 type AgentDisplays = {
@@ -101,6 +101,47 @@ describe("box displays", () => {
       await boxCall(team.admin.teamId, box.key, "/agent/displays")
     ).json()) as AgentDisplays;
     expect(body.displays).toEqual([]);
+  });
+
+  it("signs a display in through ID for a screen that needs it, and ends that on a change", async () => {
+    const { team, box } = await setup();
+    const path = `/boxes/${box.boxId}/displays/HDMI-A-1`;
+    const listing = await jsonAs<Listing>(team.admin, `/boxes/${box.boxId}/displays`);
+    expect(listing.screens).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ id: "attendance:kiosk", signsIn: true }),
+        expect.objectContaining({ id: "pit:monitor", signsIn: true }),
+      ]),
+    );
+    await jsonAs(team.admin, path, { method: "PUT", body: { screen: "attendance:kiosk" } });
+    const body = (await (
+      await boxCall(team.admin.teamId, box.key, "/agent/displays")
+    ).json()) as AgentDisplays;
+    const url = new URL(body.displays[0].show.url ?? "");
+    expect(url.pathname).toMatch(/\/id\/api\/auth\/display$/);
+    expect(url.searchParams.get("box")).toBe(box.boxId);
+    expect(url.searchParams.get("output")).toBe("HDMI-A-1");
+    const token = url.searchParams.get("token") ?? "";
+
+    const signIn = (t: string) =>
+      call(`/internal/teams/${team.teamId}/displays/sign-in`, {
+        method: "POST",
+        body: JSON.stringify({ boxId: box.boxId, output: "HDMI-A-1", token: t }),
+      });
+    const ok = await signIn(token);
+    expect(ok.status).toBe(200);
+    expect(await ok.json()).toEqual({ userId: team.admin.id, app: "attendance", path: "/kiosk" });
+    const wrong = `${token.slice(0, -1)}${token.endsWith("0") ? "1" : "0"}`;
+    expect((await signIn(wrong)).status).toBe(403);
+
+    // Saved again (here as another screen that signs in): a new token, and the old one is no good.
+    await jsonAs(team.admin, path, { method: "PUT", body: { screen: "pit:monitor" } });
+    expect((await signIn(token)).status).toBe(403);
+    await jsonAs(team.admin, path, { method: "PUT", body: { screen: "edge:status" } });
+    const status = (await (
+      await boxCall(team.admin.teamId, box.key, "/agent/displays")
+    ).json()) as AgentDisplays;
+    expect(status.displays.map((d) => d.show)).toEqual([{ kind: "status" }]);
   });
 
   it("refuses what isn't a screen, an address or a turn", async () => {

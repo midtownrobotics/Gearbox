@@ -5,8 +5,8 @@ import { API, type Me, redirectToLogin } from "../shared/api";
 import type { PageType } from "../shared/token";
 import KioskPage from "./KioskPage";
 
-// The kiosk display (QR + live code) is admin-only. Members never need it — they
-// just scan it. Non-admins are redirected to G3ID; logged-in non-admins are denied.
+// The kiosk display (QR + live code) is for admins and a box's display showing it. Members never
+// need it — they just scan it. Signed out goes to G3ID; signed-in members are denied.
 export function KioskGate({ types }: { types: PageType[] }) {
   const [state, setState] = useState<"loading" | "ok" | "denied">("loading");
 
@@ -29,7 +29,7 @@ export function KioskGate({ types }: { types: PageType[] }) {
           return;
         }
         const me = (await r.json()) as Me;
-        setState(me.isAdmin ? "ok" : "denied");
+        setState(me.isAdmin || me.isKioskDisplay ? "ok" : "denied");
       } catch {
         setState("denied");
       }

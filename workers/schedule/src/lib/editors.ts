@@ -14,7 +14,7 @@ import type { AppEnv } from "../types";
  * in this app (`schedule_editors`). Never a kiosk session.
  */
 export async function canEdit(c: Context<AppEnv>): Promise<boolean> {
-  if (c.get("sessionType") === "pin") return false;
+  if (c.get("sessionType") !== "oauth") return false;
   if (hasMentorAccess(c)) return true;
   const row = await createDb(c.env.SCHEDULE_DB)
     .select({ userId: scheduleEditors.userId })

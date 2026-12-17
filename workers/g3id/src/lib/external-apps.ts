@@ -261,7 +261,9 @@ export async function signedIn(
   const meta = await c.env.SESSIONS.get(`session:${sessionId}:meta`);
   let kiosk = false;
   try {
-    kiosk = meta ? (JSON.parse(meta) as { sessionType?: string }).sessionType === "pin" : false;
+    // A kiosk's PIN session or a box's display: never one of an app's members.
+    const type = meta ? (JSON.parse(meta) as { sessionType?: string }).sessionType : undefined;
+    kiosk = type === "pin" || type === "display";
   } catch {
     // Not JSON: an ordinary session.
   }

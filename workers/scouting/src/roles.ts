@@ -11,7 +11,7 @@ import { serviceHelpers, strategyAdmins } from "./db/schema";
 import type { AppEnv } from "./types";
 
 export async function isStrategyAdmin(c: Context<AppEnv>) {
-  if (c.get("sessionType") === "pin") return false;
+  if (c.get("sessionType") !== "oauth") return false;
   if (c.get("userIsAdmin")) return true;
   const row = await first<Record<string, unknown>>(
     dbOf(c),
@@ -21,7 +21,7 @@ export async function isStrategyAdmin(c: Context<AppEnv>) {
 }
 
 export async function isServiceHelper(c: Context<AppEnv>) {
-  if (c.get("sessionType") === "pin") return false;
+  if (c.get("sessionType") !== "oauth") return false;
   const row = await first<Record<string, unknown>>(
     dbOf(c),
     sql`SELECT user_id FROM (SELECT * FROM ${serviceHelpers} WHERE ${inTeam(serviceHelpers, c.get("teamId"))}) AS scoped_service_helpers WHERE user_id = ${c.get("userId")}`,

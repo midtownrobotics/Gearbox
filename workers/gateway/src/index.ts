@@ -441,7 +441,7 @@ const sessionIdentity = memo<Identity | null>();
 type Identity = {
   id: string;
   teamId: string;
-  sessionType?: "oauth" | "pin";
+  sessionType?: "oauth" | "pin" | "display";
   isAdmin?: boolean;
   isMentor?: boolean;
 };

@@ -8,7 +8,7 @@ import packageJson from "../package.json";
 import { CONNECT_PATH, agentLink } from "./lib/agent-link";
 import { recordAgentContact, requireAgentKey } from "./middleware/auth";
 import { boxesRouter } from "./routes/boxes";
-import { agentDisplaysRouter, displaysRouter } from "./routes/displays";
+import { agentDisplaysRouter, displaySignInRouter, displaysRouter } from "./routes/displays";
 import { externalRouter } from "./routes/external";
 import {
   agentServicesRouter,
@@ -78,7 +78,8 @@ const app = base
   .route("/agent", agentOutRouter)
   .route("/internal", internalRouter)
   .route("/internal", serviceCallsRouter)
-  .route("/internal", externalRouter);
+  .route("/internal", externalRouter)
+  .route("/internal", displaySignInRouter);
 
 export type EdgeApp = typeof app;
 export { app };

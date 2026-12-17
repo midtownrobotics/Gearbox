@@ -223,7 +223,7 @@ function DisplayRow({
             label="Shows"
             hint={
               chosen
-                ? `${chosen.summary}${chosen.service ? ` Shows while ${chosen.service} runs on this box.` : ""}`
+                ? `${chosen.summary}${chosen.service ? ` Shows while ${chosen.service} runs on this box.` : ""}${chosen.signsIn ? " Signed in as you, and can only look." : ""}`
                 : "The box's own console."
             }
           >

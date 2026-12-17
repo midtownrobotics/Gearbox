@@ -4,6 +4,7 @@ import { Hono } from "hono";
 import { createDb } from "../db";
 import { coreUserIdentities, coreUserPins, coreUsers, kioskDevices } from "../db/schema";
 import { clearSessionCookies, sessionIdOf } from "../lib/cookie";
+import { displayMetaOf } from "../lib/display-sessions";
 import { regeneratePinForUser } from "../lib/pin";
 import { deleteSession, isPinSession } from "../lib/session";
 import { slackForTeam } from "../lib/slack-install";
@@ -35,22 +36,26 @@ export const authRouter = new Hono<AppEnv>()
 
     if (!user) return c.json({ error: "User not found." }, 404);
 
+    const display = await displayMetaOf(c.env, sessionId);
+
     // Every app asks this on each call, so it's when the member last used Gearbox. Written at most
-    // once a minute, after answering.
+    // once a minute, after answering; never for a box's display, which isn't the member using it.
     const now = Math.floor(Date.now() / 1000);
-    c.executionCtx.waitUntil(
-      db
-        .update(coreUsers)
-        .set({ lastSeenAt: now })
-        .where(
-          and(
-            eq(coreUsers.id, userId),
-            or(isNull(coreUsers.lastSeenAt), lt(coreUsers.lastSeenAt, now - 60)),
-          ),
-        )
-        .run()
-        .catch((err) => console.error("[g3id] last seen", err)),
-    );
+    if (!display) {
+      c.executionCtx.waitUntil(
+        db
+          .update(coreUsers)
+          .set({ lastSeenAt: now })
+          .where(
+            and(
+              eq(coreUsers.id, userId),
+              or(isNull(coreUsers.lastSeenAt), lt(coreUsers.lastSeenAt, now - 60)),
+            ),
+          )
+          .run()
+          .catch((err) => console.error("[g3id] last seen", err)),
+      );
+    }
 
     const includeIdentities = c.req.query("includeIdentities") !== "false";
     const identities = includeIdentities
@@ -67,7 +72,7 @@ export const authRouter = new Hono<AppEnv>()
           .all()
       : [];
 
-    let sessionType: "oauth" | "pin" = "oauth";
+    let sessionType: "oauth" | "pin" | "display" = display ? "display" : "oauth";
     let kioskDeviceId: number | undefined;
 
     if (sessionId) {
@@ -88,8 +93,8 @@ export const authRouter = new Hono<AppEnv>()
       }
     }
 
-    const isAdmin = sessionType === "pin" ? false : user.isAdmin === 1;
-    const isMentor = sessionType === "pin" ? false : user.isMentor === 1;
+    const isAdmin = sessionType === "oauth" && user.isAdmin === 1;
+    const isMentor = sessionType === "oauth" && user.isMentor === 1;
 
     let kioskDeviceName: string | undefined;
     if (kioskDeviceId) {
@@ -107,6 +112,8 @@ export const authRouter = new Hono<AppEnv>()
       isAdmin,
       isMentor,
       sessionType,
+      // A box's display: the app whose screen it shows (lib/display-sessions.ts).
+      ...(display && { displayApp: display.app }),
       ...(kioskDeviceId && { kioskDeviceId }),
       ...(kioskDeviceName && { kioskDeviceName }),
     });
