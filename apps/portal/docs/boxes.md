@@ -66,7 +66,7 @@ On a box's page, **Re-pair** gives it a new key, and its old key stops working o
 
 A box with a monitor or TV plugged in can show a screen on it full screen, such as the box's status or any web address. On the box's page, under **Displays**, each of its display outputs is listed. For each one:
 
-1. Under **Shows**, choose a screen. **A web address** shows any website, or a page on your shop's network.
+1. Under **Shows**, choose a screen. **A web address** shows any website, or a page on your shop's network. A service's screen is offered only on a box that seems to have what the service needs.
 2. If the display is mounted on its side or upside down, choose its **Rotation**.
 3. If it's a touchscreen, choose it under **Touchscreen** so touches go to this display.
 4. Choose **Save**. The box shows it within a minute.
