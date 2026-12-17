@@ -215,7 +215,7 @@ describe("telling the team's admins", () => {
     expect(off).toMatch(/kept until \w+ \d+, \d{4}/);
     // Each says where to change it back: the team's own Apps page.
     expect(off).toContain(`${team.teamId.replace("frc", "")}.`);
-    expect(off).toContain("/admin");
+    expect(off).toContain("/admin/apps");
   });
 });
 

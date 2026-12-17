@@ -26,7 +26,8 @@ import {
   teamApps,
   teams,
 } from "./db/schema";
-import { accounts, db, g3id, now } from "./lib";
+import { externalAppsOf, switchExternalApp } from "./external-apps";
+import { accounts, db, g3id, now, tellAdmins } from "./lib";
 import { canMove, idInProgram, runMove, startMove, unfinishedMove } from "./moves";
 import { deliverToChat, parseNotification } from "./notifications";
 import { DELETABLE, MANIFESTS, STORING, callHook, fetchStorage } from "./registry";
@@ -343,7 +344,7 @@ export const consoleRouter = new Hono<AppEnv>()
     if (!reason) return c.json({ error: NO_REASON }, 400);
     const team = await teamById(c.env, c.req.param("id"));
     if (!team) return c.json({ error: "No such team." }, 404);
-    const [counts, reports, actions] = await Promise.all([
+    const [counts, reports, actions, apps] = await Promise.all([
       memberCounts(c.env, [team.id]),
       db(c.env)
         .select()
@@ -362,6 +363,7 @@ export const consoleRouter = new Hono<AppEnv>()
         .where(eq(operatorActions.teamId, team.id))
         .orderBy(desc(operatorActions.createdAt))
         .all(),
+      externalAppsOf(c.env, team.id),
     ]);
     const seen = actions.some(
       (a) =>
@@ -397,6 +399,17 @@ export const consoleRouter = new Hono<AppEnv>()
         isSite: team.id === teamKey,
       },
       members: counts ? (counts[team.id] ?? NO_MEMBERS) : null,
+      // Its external apps (C.9): where they are and where they forward to, never a secret.
+      externalApps: apps.map((app) => ({
+        slug: app.slug,
+        name: app.name,
+        summary: app.summary,
+        url: app.url,
+        serverUrl: app.serverUrl,
+        openTo: app.openTo,
+        createdAt: app.createdAt,
+        switchedOff: app.switchedOff,
+      })),
       reports,
       actions: actions.map((a) => ({
         ...a,
@@ -550,6 +563,43 @@ export const consoleRouter = new Hono<AppEnv>()
     }
     const done = await runMove(c.env, team.id);
     return c.json({ teamId: to, moving: !done });
+  })
+  // Switching off one of the team's external apps (C.9), for one that's reported or abusive: the
+  // gateway answers its address with a page saying so, its sign-in and tokens stop working and its
+  // box services drop off the team's boxes. The team's admins are told why. `{ off: false }`
+  // switches it back on.
+  .post("/teams/:id/external-apps/:slug/switch", async (c) => {
+    const body = await c.req.json<{ reason?: unknown; off?: unknown }>().catch(() => ({}));
+    const reason = reasonOf(body);
+    if (!reason) return c.json({ error: NO_REASON }, 400);
+    if (typeof (body as { off?: unknown }).off !== "boolean") {
+      return c.json({ error: "Choose off or on." }, 400);
+    }
+    const off = (body as { off: boolean }).off;
+    const team = await teamById(c.env, c.req.param("id"));
+    if (!team) return c.json({ error: "No such team." }, 404);
+    const slug = c.req.param("slug");
+    const before = (await externalAppsOf(c.env, team.id)).find((a) => a.slug === slug);
+    if (!before) return c.json({ error: "No such app." }, 404);
+    if (Boolean(before.switchedOff) === off) {
+      return c.json({ error: `It's already switched ${off ? "off" : "on"}.` }, 409);
+    }
+    const app = await switchExternalApp(c.env, team.id, slug, off, reason);
+    if (!app) return c.json({ error: "No such app." }, 404);
+    if ("error" in app) return c.json({ error: app.error }, 502);
+    await log(c.env, c.get("userId"), off ? "switch_off_external_app" : "switch_on_external_app", {
+      teamId: team.id,
+      reason,
+      details: { slug, name: app.name },
+    });
+    await tellAdmins(
+      c.env,
+      team.id,
+      off
+        ? `Gearbox switched off your team's external app **${app.name}**: ${reason}\nIts address, sign-in and box services stop working within a minute. Reply to the Gearbox team if you think this is a mistake.`
+        : `Gearbox switched your team's external app **${app.name}** back on.`,
+    );
+    return c.json({ ok: true });
   })
   // Suspending a team takes its addresses away (the gateway only answers active teams) and keeps
   // its data, while a report is looked into.

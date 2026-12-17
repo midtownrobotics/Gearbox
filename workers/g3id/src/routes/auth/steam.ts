@@ -4,6 +4,7 @@ import { and, eq } from "drizzle-orm";
 import { Hono } from "hono";
 import { createDb } from "../../db";
 import { coreUserIdentities, coreUsers } from "../../db/schema";
+import { plainSessionCookie } from "../../lib/cookie";
 import { finishSignIn } from "../../lib/handoff";
 import { decodeState, encodeState } from "../../lib/oauth-state";
 import { sanitizeRedirect } from "../../lib/redirect";
@@ -59,7 +60,11 @@ export const steamAuthRouter = new Hono<AppEnv>()
   // Link initiation — user must already be signed in
   .get("/steam/link", async (c) => {
     const app = (path: string) => `${c.env.FRONTEND_URL}${path}`;
-    const userId = await resolveUserId(c.req.header("Cookie") ?? "", c.env);
+    const userId = await resolveUserId(
+      c.req.header("Cookie") ?? "",
+      c.env,
+      plainSessionCookie(c.env),
+    );
     if (!userId) return c.redirect(app("/login"));
 
     const team = await teamOfUser(createDb(c.env.DB), userId);

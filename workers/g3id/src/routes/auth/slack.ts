@@ -1,10 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import { eq } from "drizzle-orm";
 import { Hono } from "hono";
-import { setCookie } from "hono/cookie";
 import { createDb } from "../../db";
 import { coreSlackLinkCodes } from "../../db/schema";
-import { sessionCookieOptions } from "../../lib/cookie";
+import { setSessionCookie } from "../../lib/cookie";
 import { sanitizeRedirect } from "../../lib/redirect";
 import { nameToken } from "../../lib/signup-name";
 import { createLinkCode, createSigninCode } from "../../lib/slack-code";
@@ -61,7 +60,7 @@ export const slackAuthRouter = new Hono<AppEnv>()
 
     // Status is 'success' with a session ID — set cookie and report success
     if (record.status === "success" && record.sessionId) {
-      setCookie(c, "g3_session", record.sessionId, sessionCookieOptions(c.req.url));
+      setSessionCookie(c, record.sessionId);
       return c.json({ status: "success" });
     }
 
@@ -87,7 +86,7 @@ export const slackAuthRouter = new Hono<AppEnv>()
     }
 
     // Set the session cookie
-    setCookie(c, "g3_session", record.sessionId, sessionCookieOptions(c.req.url));
+    setSessionCookie(c, record.sessionId);
 
     // Redirect to the original URL (one of the code's team's pages) or that team's G3ID
     const redirect = sanitizeRedirect(c.req.query("redirect"), record.teamId);

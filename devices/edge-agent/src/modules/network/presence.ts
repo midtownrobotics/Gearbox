@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-import type { PresenceClient, PresenceResponse } from "@g3/worker-edge/presence-types";
+import type { PresenceClient, PresenceResponse } from "@g3/worker-network/presence-types";
 import type { Lease } from "./parse";
 
 /** One entry of the LAN interface's neighbor (ARP) table. */

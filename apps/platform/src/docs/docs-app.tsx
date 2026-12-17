@@ -20,8 +20,8 @@ import {
   useParams,
 } from "react-router-dom";
 import attendanceIcon from "../assets/app-icons/attendance.svg";
-import edgeIcon from "../assets/app-icons/edge.svg";
 import inventoryIcon from "../assets/app-icons/inventory.svg";
+import networkIcon from "../assets/app-icons/network.svg";
 import ordersIcon from "../assets/app-icons/orders.svg";
 import pitIcon from "../assets/app-icons/pit.svg";
 import scheduleIcon from "../assets/app-icons/schedule.svg";
@@ -50,7 +50,7 @@ const ICONS: Partial<Record<string, string>> = {
   shop: shopIcon,
   pit: pitIcon,
   orders: ordersIcon,
-  edge: edgeIcon,
+  network: networkIcon,
   scouting: scoutingIcon,
   skillTree: skillsIcon,
   attendance: attendanceIcon,

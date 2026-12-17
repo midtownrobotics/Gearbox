@@ -4,3 +4,5 @@ DISCORD_CLIENT_SECRET=
 # The console's Cloudflare page (docs/deploy.md, "Console: Cloudflare")
 CLOUDFLARE_API_TOKEN=
 CLOUDFLARE_ACCOUNT_ID=
+# Encrypts external apps' gateway secrets (`openssl rand -base64 32`)
+SECRETS_KEY=

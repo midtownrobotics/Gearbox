@@ -1,21 +1,24 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import { inTeam } from "@g3/auth";
+import { eq } from "drizzle-orm";
 import type { EdgeDb } from "../db";
 import { edgeBoxes } from "../db/schema";
 
-// Each team's box has its own key, made on the Edge app's Edge Box page (routes/box.ts) and shown
-// once; only its SHA-256 is kept. The box sends it as `Authorization: Bearer <key>` on every
-// request and when it opens its link, on its own team's address, so a key only ever opens its own
-// team's link.
+// Each box has its own key, which it gets by pairing (routes/pair.ts: an admin's code, traded once
+// by `g3-edge-agent pair`); only its SHA-256 is kept. The box sends it as `Authorization: Bearer
+// <key>` on every request and when it opens its link, on its own team's address, so a key only
+// ever opens its own box's link.
 
 const toHex = (bytes: Uint8Array) =>
   Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
 
-export async function hashKey(key: string) {
+export async function sha256(value: string) {
   return toHex(
-    new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(key))),
+    new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(value))),
   );
 }
+
+export const hashKey = sha256;
 
 /** A new box key: "edge_" and 43 random base64url characters. */
 export function newKey() {
@@ -27,34 +30,42 @@ export function newKey() {
   return `edge_${b64}`;
 }
 
-/** Constant-time comparison of two hex digests of equal length. */
-function sameDigest(a: string, b: string) {
-  if (a.length !== b.length) return false;
-  let diff = 0;
-  for (let i = 0; i < a.length; i++) diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
-  return diff === 0;
+/** Letters and digits that can't be mistaken for each other (no 0/O, 1/I/L). */
+const CODE_ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";
+
+/** A pairing code to type on the box: eight characters, shown as "ABCD-EFGH". */
+export function newPairingCode() {
+  const bytes = crypto.getRandomValues(new Uint8Array(8));
+  const chars = Array.from(bytes, (b) => CODE_ALPHABET[b % CODE_ALPHABET.length]).join("");
+  return `${chars.slice(0, 4)}-${chars.slice(4)}`;
 }
 
-/** Whether `key` is the team's box key. */
-export async function isTeamBoxKey(db: EdgeDb, teamId: string, key: string) {
-  if (!key) return false;
-  const box = await db
-    .select({ keyHash: edgeBoxes.keyHash })
-    .from(edgeBoxes)
-    .where(inTeam(edgeBoxes, teamId))
-    .get();
-  return Boolean(box && sameDigest(box.keyHash, await hashKey(key)));
-}
+/** A code as typed: any case, with or without its dash or spaces. */
+export const normalizeCode = (code: string) => code.toUpperCase().replace(/[^A-Z0-9]/g, "");
 
-/** The team's box, if it has one (never the key's hash). */
-export function teamBox(db: EdgeDb, teamId: string) {
+/** A box's id: 32 hex characters. */
+export const newBoxId = () => toHex(crypto.getRandomValues(new Uint8Array(16)));
+
+/** The team's box with this key, if any. */
+export async function boxForKey(db: EdgeDb, teamId: string, key: string) {
+  if (!key) return undefined;
   return db
-    .select({
-      keyHint: edgeBoxes.keyHint,
-      createdByName: edgeBoxes.createdByName,
-      createdAt: edgeBoxes.createdAt,
-    })
+    .select({ id: edgeBoxes.id })
     .from(edgeBoxes)
-    .where(inTeam(edgeBoxes, teamId))
+    .where(inTeam(edgeBoxes, teamId, eq(edgeBoxes.keyHash, await hashKey(key))))
     .get();
+}
+
+/** One of the team's boxes. */
+export function teamBox(db: EdgeDb, teamId: string, boxId: string) {
+  return db
+    .select()
+    .from(edgeBoxes)
+    .where(inTeam(edgeBoxes, teamId, eq(edgeBoxes.id, boxId)))
+    .get();
+}
+
+/** Every box the team has paired, oldest first. */
+export function teamBoxes(db: EdgeDb, teamId: string) {
+  return db.select().from(edgeBoxes).where(inTeam(edgeBoxes, teamId)).orderBy(edgeBoxes.pairedAt);
 }

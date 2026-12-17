@@ -4,6 +4,7 @@ import { exports } from "cloudflare:workers";
 import { site, teamKey } from "@g3/site-config";
 import { type TestUser, admin, asUser, teamUsers } from "@g3/testing/users";
 import { beforeAll, describe, expect, it } from "vitest";
+import { addExternalApp, externalAppRoutes } from "../src/external-apps";
 import { retryMoves } from "../src/moves";
 import type { AppEnv } from "../src/types";
 
@@ -148,6 +149,18 @@ describe("a team from before FTC teams", () => {
   it("moves to its FTC id in every app, then ID, then the platform, when it says FTC", async () => {
     const team = await oldTeam();
     const to = `ftc${team.number}`;
+    const app = await addExternalApp(
+      testEnv,
+      team.id,
+      {
+        slug: "stats",
+        name: "Stats",
+        serverUrl: "https://stats.example.org",
+        openTo: "everyone",
+      },
+      null,
+    );
+    if (!("app" in app)) throw new Error(app.error);
     const res = await call(team.users.admin, "/team/program", {
       method: "PUT",
       body: { program: "ftc" },
@@ -177,6 +190,11 @@ describe("a team from before FTC teams", () => {
     expect(
       ((await (await call(null, `/teams/${to}`)).json()) as { apps: string[] }).apps,
     ).toContain("orders");
+    // Its external apps go with it, secrets and all.
+    expect(await externalAppRoutes(testEnv, to)).toMatchObject([
+      { slug: "stats", gatewaySecret: app.gatewaySecret },
+    ]);
+    expect(await externalAppRoutes(testEnv, team.id)).toEqual([]);
     // The old id points at the new one.
     const old = await call(null, `/teams/${team.id}`);
     expect(old.status).toBe(404);

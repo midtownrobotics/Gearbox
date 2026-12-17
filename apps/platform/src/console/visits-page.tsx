@@ -3,10 +3,10 @@ import { Card, ErrorBanner, Page, Stat, inputClass } from "@g3/ui";
 import { useState } from "react";
 import { consoleApi, read, useLoad } from "./data";
 
-// Visits to the public landing page per day (UTC), split into visitors signed in to Gearbox and
-// everyone else. Counted once per browser tab session; nothing about a visitor is kept.
+// Visits to the public landing page per day (UTC). Counted once per browser tab session; nothing
+// about a visitor is kept.
 
-type Day = { day: string; visits: number; signedIn: number };
+type Day = { day: string; visits: number };
 
 const RANGES = [7, 30, 90] as const;
 
@@ -21,7 +21,6 @@ export function VisitsPage() {
   );
   const rows = visits.data ?? [];
   const total = rows.reduce((sum, d) => sum + d.visits, 0);
-  const signedIn = rows.reduce((sum, d) => sum + d.signedIn, 0);
   const most = Math.max(1, ...rows.map((d) => d.visits));
 
   return (
@@ -43,11 +42,7 @@ export function VisitsPage() {
       </select>
       {visits.error && <ErrorBanner message={visits.error} />}
       <Card>
-        <div className="grid grid-cols-3 gap-4">
-          <Stat label="Visits" value={total} />
-          <Stat label="Signed in" value={signedIn} />
-          <Stat label="Not signed in" value={total - signedIn} />
-        </div>
+        <Stat label="Visits" value={total} />
       </Card>
       <Card title="By day (UTC)">
         {rows.length === 0 ? (
@@ -60,25 +55,14 @@ export function VisitsPage() {
                 <span className="flex h-3 overflow-hidden rounded bg-inset">
                   <span
                     className="bg-primary-500"
-                    style={{ width: `${(d.signedIn / most) * 100}%` }}
-                    title={`${d.signedIn} signed in`}
-                  />
-                  <span
-                    className="bg-secondary-400"
-                    style={{ width: `${((d.visits - d.signedIn) / most) * 100}%` }}
-                    title={`${d.visits - d.signedIn} not signed in`}
+                    style={{ width: `${(d.visits / most) * 100}%` }}
                   />
                 </span>
-                <span className="text-right text-secondary-900">
-                  {d.visits} <span className="text-secondary-500">({d.signedIn})</span>
-                </span>
+                <span className="text-right text-secondary-900">{d.visits}</span>
               </li>
             ))}
           </ul>
         )}
-        <p className="mt-3 text-xs text-secondary-500">
-          Darker: signed in. In brackets: how many of the day's visits were signed in.
-        </p>
       </Card>
     </Page>
   );

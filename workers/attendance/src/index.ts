@@ -371,6 +371,46 @@ const app = base
     const totalHours = await refreshTotal(store, settings, memberId, result.year);
     return c.json({ ok: true, durationMs: result.durationMs, totalHours });
   })
+  // Signing someone in by hand: a member who can't scan (no phone, signed out on it). Admins only,
+  // for any active member of the team; the session records who signed them in.
+  .post("/admin/signin", requireAuth, async (c) => {
+    if (!c.get("userIsAdmin")) return c.json({ error: "Forbidden." }, 403);
+    const { userId } = await c.req
+      .json<{ userId?: unknown }>()
+      .catch(() => ({ userId: undefined }));
+    if (typeof userId !== "string" || !userId) return c.json({ error: "Choose a member." }, 400);
+
+    const roster = await activeMembers(c.env, c.get("teamId"));
+    if (!roster) return c.json({ error: "Unable to verify attendance eligibility." }, 502);
+    const person = roster.find((member) => member.id === userId);
+    if (!person) return c.json({ error: "Member not found." }, 404);
+
+    const memberId = memberKey(person.displayName, person.id);
+    const store = teamDb(c);
+    const settings = await store.settings();
+    await autoSignOut(store, settings);
+    await store.upsertMember({
+      id: memberId,
+      displayName: person.displayName,
+      email: person.email,
+      userId: person.id,
+    });
+    if ((await store.listOpenSessions(memberId)).length > 0) {
+      return c.json({ error: `${person.displayName} is already signed in.` }, 409);
+    }
+    const now = new Date();
+    await store.addSession({
+      memberId,
+      signIn: now.getTime(),
+      signOut: null,
+      durationMs: null,
+      adjustmentMs: null,
+      status: "open",
+      schoolYear: schoolYear(now, settings),
+      addedBy: c.get("userId"),
+    });
+    return c.json({ ok: true });
+  })
   // Manual attendance controls — admin only.
   .post("/admin/members/:memberId/signout", requireAuth, async (c) => {
     if (!c.get("userIsAdmin")) return c.json({ error: "Forbidden." }, 403);
@@ -480,19 +520,29 @@ const app = base
     }
     return c.json(settings);
   })
-  // Attendance summary — admin only. One row per member: current status,
-  // last sign-in, and total hours for the current year.
+  // Attendance summary — admin only. One row per member: current status, last sign-in, and total
+  // hours for the current year, and the team's active members, whom an admin can sign in.
   .get("/admin/summary", requireAuth, async (c) => {
     if (!c.get("userIsAdmin")) return c.json({ error: "Forbidden." }, 403);
 
     const store = teamDb(c);
     const settings = await store.settings();
     const year = schoolYear(new Date(), settings);
-    const summaries = await attendanceSummaries(store, settings, year);
+    const [summaries, roster] = await Promise.all([
+      attendanceSummaries(store, settings, year),
+      activeMembers(c.env, c.get("teamId")),
+    ]);
 
     summaries.sort((a, b) => a.displayName.localeCompare(b.displayName));
+    const people = (roster ?? [])
+      .map((person) => ({ id: person.id, displayName: person.displayName }))
+      .sort((a, b) => a.displayName.localeCompare(b.displayName));
 
-    return c.json({ year, members: summaries });
+    return c.json({
+      year,
+      members: summaries,
+      people,
+    });
   })
   // Attendance reports — any member, for the same people as the leaderboard. Every sign-in and
   // adjustment of the current school year with what it counted for, oldest first. The page lays

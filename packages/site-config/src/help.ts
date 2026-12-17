@@ -32,8 +32,16 @@ export function docsFrontMatter(source: string, file: string) {
     if (field) fields[field[1]] = field[2].trim();
   }
   if (!fields.title) throw new Error(`${file}: front matter has no title`);
-  return { fields, body: source.slice(match[0].length) };
+  return {
+    fields,
+    // `hidden: true`: a page kept in its folder but left out of the docs and the apps' help.
+    hidden: fields.hidden === "true",
+    body: source.slice(match[0].length).replace(HIDDEN_PART, ""),
+  };
 }
+
+/** Text between `<!-- hidden -->` and `<!-- /hidden -->` (on a line or across lines) is left out. */
+const HIDDEN_PART = /<!-- hidden -->[\s\S]*?<!-- \/hidden -->\n?/g;
 
 /** The route paths in a `pages:` line, as written. */
 export const pagePaths = (value: string | undefined) =>

@@ -11,7 +11,8 @@
     "./pack-quantity": "./src/lib/pack-quantity.ts",
     "./product-key": "./src/lib/product-key.ts",
     "./manifest": "./src/manifest.ts",
-    "./vendor-sites": "./src/lib/vendor-sites.ts"
+    "./vendor-sites": "./src/lib/vendor-sites.ts",
+    "./lookup-types": "./src/lib/lookup-types.ts"
   },
   "scripts": {
     "dev": "wrangler dev --port 8794 --inspector-port 9236",
@@ -36,7 +37,6 @@
     "@cloudflare/vitest-pool-workers": "catalog:",
     "@cloudflare/workers-types": "catalog:",
     "@g3/testing": "workspace:*",
-    "@g3/worker-edge": "workspace:*",
     "@g3/worker-inventory": "workspace:*",
     "typescript": "^5.8.0",
     "vitest": "catalog:",

@@ -42,7 +42,7 @@ export class WorkerLink {
   connects = 0;
 
   constructor(
-    /** The worker's API base, e.g. https://1648-edge.frcgearbox.com/api */
+    /** The worker's API base, e.g. https://1648.frcgearbox.com/edge/api */
     private workerUrl: string,
     private headers: () => Record<string, string>,
     /** The agent's API (createAgentApp().fetch). */
@@ -118,7 +118,7 @@ export class WorkerLink {
         signal: AbortSignal.timeout(10_000),
       });
       const reasons: Record<number, string> = {
-        401: "The worker refused the agent's key (EDGE_AGENT_KEY isn't the team's box key; make a new one on the Edge Box page).",
+        401: "The worker refused the agent's key (the box was removed or re-paired; pair it again from the Boxes page).",
         404: "The worker has no link endpoint (it's older than this agent, or EDGE_WORKER_URL is wrong).",
         410: "EDGE_WORKER_URL is a retired address; use the one in agent.env.example.",
       };

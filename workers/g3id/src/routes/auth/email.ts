@@ -1,10 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import { and, eq } from "drizzle-orm";
 import { type Context, Hono } from "hono";
-import { getCookie, setCookie } from "hono/cookie";
 import { createDb } from "../../db";
 import { coreUserIdentities, coreUsers } from "../../db/schema";
-import { sessionCookieOptions } from "../../lib/cookie";
+import { sessionIdOf, setSessionCookie } from "../../lib/cookie";
 import {
   cleanEmail,
   emailSignInOn,
@@ -197,7 +196,7 @@ export const emailAuthRouter = new Hono<AppEnv>()
     }
 
     const sessionId = await createSession(account.id, c.env);
-    setCookie(c, "g3_session", sessionId, sessionCookieOptions(c.req.url));
+    setSessionCookie(c, sessionId);
     // Where the page goes next: only one of the team's own pages.
     const redirect = typeof input.redirect === "string" ? input.redirect : null;
     return c.json({ ok: true, to: sanitizeRedirect(redirect, team) });
@@ -206,7 +205,7 @@ export const emailAuthRouter = new Hono<AppEnv>()
   // Adding a password to the signed-in member's account: a code goes to the account's email, and
   // the password works once it's entered (POST /password/verify).
   .post("/password", requireAuth, async (c) => {
-    if (await isPinSession(getCookie(c, "g3_session"), c.env)) {
+    if (await isPinSession(await sessionIdOf(c), c.env)) {
       return c.json({ error: "Add a password on your own device, not a kiosk." }, 403);
     }
     const input = await body(c);
@@ -349,7 +348,7 @@ export const emailAuthRouter = new Hono<AppEnv>()
       .get();
     if (user?.status !== "active") return c.json({ ok: true, signedIn: false });
     const sessionId = await createSession(checked.userId, c.env);
-    setCookie(c, "g3_session", sessionId, sessionCookieOptions(c.req.url));
+    setSessionCookie(c, sessionId);
     return c.json({ ok: true, signedIn: true });
   })
 

@@ -3,13 +3,12 @@ import { resolveUserId } from "@g3/auth";
 import { authorizeUrl, exchangeCode } from "@g3/discord";
 import { and, eq } from "drizzle-orm";
 import { Hono } from "hono";
-import { setCookie } from "hono/cookie";
 import { createDb } from "../../db";
 import { coreUserIdentities, coreUsers } from "../../db/schema";
-import { sessionCookieOptions } from "../../lib/cookie";
+import { plainSessionCookie } from "../../lib/cookie";
 import { saveDiscordInstallation } from "../../lib/discord-install";
 import { signInWithDiscord } from "../../lib/discord-sign-in";
-import { finishSignIn, takeHandoff } from "../../lib/handoff";
+import { finishSignIn } from "../../lib/handoff";
 import { newId } from "../../lib/id";
 import { type OAuthState, decodeState, encodeState } from "../../lib/oauth-state";
 import { sanitizeRedirect } from "../../lib/redirect";
@@ -47,17 +46,6 @@ async function saveState(env: Env, state: DiscordState): Promise<string> {
 const app = (env: Env) => ({ DISCORD_CLIENT_ID: env.DISCORD_CLIENT_ID });
 
 export const discordAuthRouter = new Hono<AppEnv>()
-  // A sign-in finished elsewhere (the platform's sign-up with Discord, or a provider's callback on
-  // another cookie domain: finishSignIn), spent on the team's own address so the cookie is set on
-  // its domain (lib/handoff.ts).
-  .get("/handoff", async (c) => {
-    const handoff = await takeHandoff(c.env, c.req.query("token") ?? "");
-    const team = requestTeamId(c);
-    if (!handoff || handoff.teamId !== team) return c.text("Invalid or expired link.", 400);
-    setCookie(c, "g3_session", handoff.sessionId, sessionCookieOptions(c.req.url));
-    const redirect = sanitizeRedirect(c.req.query("redirect"), team);
-    return c.redirect(redirect || `${teamUrl(c.env, team, "portal")}/`);
-  })
   // Sign-in initiation.
   .get("/discord", async (c) => {
     const team = requestTeamId(c);
@@ -76,7 +64,11 @@ export const discordAuthRouter = new Hono<AppEnv>()
   })
   // Link initiation: a signed-in member adds Discord to their account.
   .get("/discord/link", async (c) => {
-    const userId = await resolveUserId(c.req.header("Cookie") ?? "", c.env);
+    const userId = await resolveUserId(
+      c.req.header("Cookie") ?? "",
+      c.env,
+      plainSessionCookie(c.env),
+    );
     if (!userId) return c.redirect(`${c.env.FRONTEND_URL}/login`);
     const team = await teamOfUser(createDb(c.env.DB), userId);
     const error = (msg: string) =>

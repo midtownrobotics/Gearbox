@@ -6,7 +6,7 @@ import type {
   PrintJob,
   PrintOptions,
   Printer,
-} from "@g3/worker-edge/print-types";
+} from "@g3/worker-shop/print-types";
 import { type Attrs, OP, VALUE, ippRequest, serverUri } from "./ipp";
 
 /** A problem the caller can fix (bad printer name, printer rejected the job, ...). */

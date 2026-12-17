@@ -23,7 +23,7 @@
 
 import { brotliDecompressSync, gunzipSync, inflateRawSync, inflateSync } from "node:zlib";
 import { site } from "@g3/site-config";
-import type { ClientHeaders, PartLookup, PartVariant } from "@g3/worker-edge/lookup-types";
+import type { ClientHeaders, PartLookup, PartVariant } from "@g3/worker-orders/lookup-types";
 
 export type { PartLookup };
 

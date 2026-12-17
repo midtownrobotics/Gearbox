@@ -8,7 +8,7 @@ main = "src/index.ts"
 compatibility_date = "2026-05-17"
 
 # Local dev (`pnpm dev`): one port for everything, with gearbox.localhost standing for the
-# platform's domain (http://gearbox.localhost:8796, http://<number>-<app>.gearbox.localhost:8796). Each binding reaches that
+# platform's domain (http://gearbox.localhost:8796, http://<app>-<number>.gearbox.localhost:8796). Each binding reaches that
 # worker's own `wrangler dev`; pages come from the apps' Vite dev servers.
 [vars]
 LOCAL_DEV = "true"
@@ -44,6 +44,12 @@ simple = { limit = 20000, period = 60 }
 name = "DEMO_LIMITER"
 namespace_id = "9999"
 simple = { limit = 60, period = 60 }
+
+# Requests a minute to each team's external app (src/external.ts, docs/roadmap/connections.md).
+[[ratelimits]]
+name = "EXTERNAL_APP_LIMITER"
+namespace_id = "10006"
+simple = { limit = 600, period = 60 }
 
 [[services]]
 binding = "PLATFORM"
@@ -92,6 +98,10 @@ service = "inventory"
 [[services]]
 binding = "SCHEDULE"
 service = "schedule"
+
+[[services]]
+binding = "NETWORK"
+service = "network"
 
 [env.production]
 name = "gateway-production"
@@ -237,6 +247,10 @@ service = "inventory-production"
 binding = "SCHEDULE"
 service = "schedule-production"
 
+[[env.production.services]]
+binding = "NETWORK"
+service = "network-production"
+
 [[env.production.ratelimits]]
 name = "REQUEST_LIMITER"
 namespace_id = "10001"
@@ -266,6 +280,12 @@ simple = { limit = 20000, period = 60 }
 name = "DEMO_LIMITER"
 namespace_id = "9999"
 simple = { limit = 60, period = 60 }
+
+# Requests a minute to each team's external app (src/external.ts, docs/roadmap/connections.md).
+[[env.production.ratelimits]]
+name = "EXTERNAL_APP_LIMITER"
+namespace_id = "10006"
+simple = { limit = 600, period = 60 }
 
 # ---- Staging: written by `pnpm configure` from [env.production]; don't edit below. ----
 
@@ -324,6 +344,10 @@ service = "inventory-staging"
 binding = "SCHEDULE"
 service = "schedule-staging"
 
+[[env.staging.services]]
+binding = "NETWORK"
+service = "network-staging"
+
 [[env.staging.ratelimits]]
 name = "REQUEST_LIMITER"
 namespace_id = "10001"
@@ -353,6 +377,11 @@ simple = { limit = 20000, period = 60 }
 name = "DEMO_LIMITER"
 namespace_id = "9999"
 simple = { limit = 60, period = 60 }
+
+[[env.staging.ratelimits]]
+name = "EXTERNAL_APP_LIMITER"
+namespace_id = "10006"
+simple = { limit = 600, period = 60 }
 
 [[env.staging.routes]]
 pattern = "*-dev.g3robotics.com/*"

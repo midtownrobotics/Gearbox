@@ -1,8 +1,7 @@
 [Unit]
 Description=G3 Edge agent (usage collector and local API)
-After=network-online.target nftables.service dnsmasq.service g3-door-gpio.service
+After=network-online.target nftables.service dnsmasq.service
 Wants=network-online.target
-Requires=g3-door-gpio.service
 
 [Service]
 Type=simple
@@ -24,7 +23,7 @@ NoNewPrivileges=yes
 # "-" means it's fine if it doesn't exist yet). Everything else is read-only.
 StateDirectory=g3-edge
 StateDirectoryMode=0750
-ReadWritePaths=-/srv/g3-drive -/srv/g3-sounds
+ReadWritePaths=-/srv/g3-drive
 ProtectSystem=strict
 ProtectHome=yes
 PrivateTmp=yes

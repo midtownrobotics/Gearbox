@@ -1,0 +1,1 @@
+@../../workers/network/AGENTS.md
