@@ -7,6 +7,7 @@ import packageJson from "../package.json";
 import { adminRouter } from "./routes/admin";
 import { authRouter } from "./routes/auth";
 import { discordAuthRouter } from "./routes/auth/discord";
+import { displayAuthRouter } from "./routes/auth/display";
 import { emailAuthRouter } from "./routes/auth/email";
 import { githubAuthRouter } from "./routes/auth/github";
 import { googleAuthRouter } from "./routes/auth/google";
@@ -55,6 +56,7 @@ const app = base
   .route("/auth", githubAuthRouter)
   .route("/auth", googleAuthRouter)
   .route("/auth", pinAuthRouter)
+  .route("/auth", displayAuthRouter)
   .route("/auth", slackAuthRouter)
   .route("/auth", discordAuthRouter)
   .route("/auth", handoffRouter)

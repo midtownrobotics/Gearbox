@@ -40,7 +40,10 @@ export async function deleteSession(sessionId: string, env: AppEnv["Bindings"]):
   ]);
 }
 
-/** Whether the session was made by PIN sign-in on a kiosk (recorded in its KV metadata). */
+/**
+ * Whether the session was made by PIN sign-in on a kiosk, or for a box's display
+ * (lib/display-sessions.ts), as its KV metadata says: never admin, and never changes the account.
+ */
 export async function isPinSession(
   sessionId: string | undefined,
   env: AppEnv["Bindings"],
@@ -49,7 +52,8 @@ export async function isPinSession(
   const meta = await env.SESSIONS.get(`session:${sessionId}:meta`);
   if (!meta) return false;
   try {
-    return (JSON.parse(meta) as { sessionType?: string }).sessionType === "pin";
+    const { sessionType } = JSON.parse(meta) as { sessionType?: string };
+    return sessionType === "pin" || sessionType === "display";
   } catch {
     return false;
   }

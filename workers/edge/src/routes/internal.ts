@@ -127,7 +127,7 @@ export const internalRouter = new Hono<AppEnv>()
         netSiteUsageDaily,
         edgeAudit,
       ],
-      { edge_boxes: ["keyHash"] },
+      { edge_boxes: ["keyHash"], edge_box_displays: ["signInToken"] },
     );
     return c.json(
       teamExport(manifest, teamId, tables, [

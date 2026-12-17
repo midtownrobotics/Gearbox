@@ -17,8 +17,12 @@ export type TestUser = {
   email: string;
   isAdmin: boolean;
   isMentor: boolean;
-  /** "pin" is a kiosk PIN session: G3ID never reports admin or mentor for one. */
-  sessionType: "oauth" | "pin";
+  /**
+   * "pin" is a kiosk PIN session, "display" a box's display (with `displayApp`): G3ID never reports
+   * admin or mentor for either.
+   */
+  sessionType: "oauth" | "pin" | "display";
+  displayApp?: string;
   kioskDeviceId?: number;
   kioskDeviceName?: string;
   identities: { provider: string; providerId: string }[];
@@ -51,6 +55,13 @@ export const kioskAdmin = testUser({
   sessionType: "pin",
   kioskDeviceId: 1,
   kioskDeviceName: "Test Kiosk",
+});
+
+/** A box's display showing one of `app`'s screens, signed in as an admin (G3ID gives it no roles). */
+export const displayOf = (app: string, user: TestUser = admin): TestUser => ({
+  ...user,
+  sessionType: "display",
+  displayApp: app,
 });
 
 /**

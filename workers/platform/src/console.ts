@@ -125,7 +125,7 @@ function fromConsole(env: AppEnv["Bindings"], origin: string | undefined): boole
  * team admin is one too, so the console can be tried without adding a row by hand.
  */
 async function isOperator(c: Context<AppEnv>): Promise<boolean> {
-  if (c.get("sessionType") === "pin") return false;
+  if (c.get("sessionType") !== "oauth") return false;
   if (isDev(c.env) && c.get("userIsAdmin")) return true;
   const operator = await db(c.env)
     .select({ userId: operators.userId })
@@ -144,7 +144,7 @@ const requireOperator = createMiddleware<AppEnv>(async (c, next) => {
   if (c.req.method !== "GET" && !fromConsole(c.env, c.req.header("Origin"))) {
     return c.json({ error: "Changes are only made from the console." }, 403);
   }
-  if (c.get("sessionType") === "pin") return c.json({ error: "Not allowed from a kiosk." }, 403);
+  if (c.get("sessionType") !== "oauth") return c.json({ error: "Not allowed from a kiosk." }, 403);
   if (!(await isOperator(c))) return c.json({ error: "Platform operators only." }, 403);
   await next();
 });

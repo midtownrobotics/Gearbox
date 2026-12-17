@@ -57,6 +57,10 @@ base.use(
 );
 
 /** The signed-in user's team's records. */
+/** A box's display showing the QR codes (Edge's screen `attendance:kiosk`): it may read the code. */
+const isKioskDisplay = (c: Context<AppEnv>) =>
+  c.get("sessionType") === "display" && c.get("displayApp") === "attendance";
+
 const teamDb = (c: Context<AppEnv>) => new AttendanceDb(c.env.ATTENDANCE_DB, c.get("teamId"));
 
 async function listOpenSessions(store: AttendanceDb) {
@@ -299,13 +303,15 @@ const app = base
       displayName: c.get("userDisplayName"),
       email: c.get("userEmail"),
       isAdmin: c.get("userIsAdmin"),
+      // A box's display showing the QR codes (Edge's screen attendance:kiosk).
+      isKioskDisplay: isKioskDisplay(c),
     }),
   )
 
-  // Current kiosk code — admin only. The kiosk display fetches this to build its
-  // QR, so the live presence token is never issued to non-admins.
+  // Current kiosk code — admins and a box's display showing the QR codes only. The kiosk display
+  // fetches this to build its QR, so the live presence token is never issued to members.
   .get("/code", requireAuth, (c) => {
-    if (!c.get("userIsAdmin")) return c.json({ error: "Forbidden." }, 403);
+    if (!c.get("userIsAdmin") && !isKioskDisplay(c)) return c.json({ error: "Forbidden." }, 403);
     return c.json({ w: currentWindow() });
   })
 

@@ -90,6 +90,10 @@ PIN-based access for untrusted computers:
 - Sessions marked as `sessionType: 'pin'` to prevent admin access
 - If token is invalid/revoked, app redirects to `/kiosk/activate`
 
+## Display sessions
+
+A box's display showing a screen that needs someone signed in (Attendance's QR codes, Pit's Monitor; `docs/roadmap/edge.md` E.12) opens `GET /auth/display?box=&output=&token=` on the team's address (`routes/auth/display.ts`). ID asks Edge whether the token is that display's (`POST /internal/teams/:id/displays/sign-in` over `EDGE`), checks the admin who chose the screen is still an active member of the team, and makes a year-long session as them with `sessionType: "display"` and the screen's app in its KV metadata (`lib/display-sessions.ts`; at most 5 per display, kept under `display-sessions:<team>:<box>:<output>`), then opens the screen. `/auth/me` answers `sessionType: "display"`, `displayApp`, never admin or mentor, and doesn't move `last_seen_at`. A display session counts as a kiosk wherever one is refused (`isPinSession`, admin routes, external apps), and ID's middleware and `@g3/auth`'s refuse it anything but GET. Edge ends a display's sessions with `DELETE /internal/teams/:id/display-sessions/:boxId/:output`. Tests: `test/display-sessions.test.ts` (Edge's answer is a stand-in in `vitest.config.mts`).
+
 ## Testing by hand
 
 **Test Slack locally:**

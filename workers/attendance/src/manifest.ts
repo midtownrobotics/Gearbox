@@ -36,4 +36,16 @@ export const manifest = defineManifest({
     },
   ],
   plugins: [],
+  // For a box's display (Edge, docs/roadmap/edge.md E.12): signed in as the display, which may
+  // read the live code (GET /code).
+  screens: [
+    {
+      name: "kiosk",
+      label: "Sign-in QR codes",
+      summary: "The sign-in and sign-out QR codes members scan.",
+      source: { kind: "page", path: "/kiosk" },
+      session: "display",
+      input: "none",
+    },
+  ],
 });

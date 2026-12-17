@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-import { admin, kioskAdmin, mentor, student } from "@g3/testing/users";
+import { admin, displayOf, kioskAdmin, mentor, student } from "@g3/testing/users";
 import { call, callAs, jsonAs } from "@g3/testing/worker";
 import { describe, expect, it } from "vitest";
 
@@ -17,6 +17,15 @@ describe("sign-in and roles", () => {
     expect((await callAs(kioskAdmin, "/code")).status).toBe(403);
     const { w } = await jsonAs<{ w: number }>(admin, "/code");
     expect(Number.isSafeInteger(w)).toBe(true);
+  });
+
+  it("gives the QR code to a box's display showing it, which can't change anything", async () => {
+    const display = displayOf("attendance");
+    expect(await jsonAs(display, "/me")).toMatchObject({ isAdmin: false, isKioskDisplay: true });
+    const { w } = await jsonAs<{ w: number }>(display, "/code");
+    expect((await callAs(display, "/signin", { method: "POST", body: { w } })).status).toBe(403);
+    expect((await callAs(displayOf("pit"), "/code")).status).toBe(403);
+    expect((await callAs(display, "/admin/summary")).status).toBe(403);
   });
 
   it("keeps attendance admin to admins", async () => {

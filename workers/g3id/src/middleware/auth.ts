@@ -1,11 +1,23 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import { resolveUserId } from "@g3/auth";
 import { eq } from "drizzle-orm";
+import type { Context } from "hono";
 import { createMiddleware } from "hono/factory";
 import { createDb } from "../db";
 import { coreUsers, kioskDevices } from "../db/schema";
 import { plainSessionCookie, sessionIdOf } from "../lib/cookie";
+import { displayMetaOf } from "../lib/display-sessions";
 import type { AppEnv } from "../types";
+
+const READS = new Set(["GET", "HEAD", "OPTIONS"]);
+
+/** Whether a box's display (lib/display-sessions.ts) is trying to change something: it only reads. */
+async function displayWrites(c: Context<AppEnv>) {
+  return !READS.has(c.req.method) && Boolean(await displayMetaOf(c.env, await sessionIdOf(c)));
+}
+
+const displayRefused = (c: Context<AppEnv>) =>
+  c.json({ error: "Not allowed from a display." }, 403);
 
 export const requireAuth = createMiddleware<AppEnv>(async (c, next) => {
   const userId = await resolveUserId(
@@ -14,6 +26,7 @@ export const requireAuth = createMiddleware<AppEnv>(async (c, next) => {
     plainSessionCookie(c.env),
   );
   if (!userId) return c.json({ error: "Unauthorized." }, 401);
+  if (await displayWrites(c)) return displayRefused(c);
   c.set("userId", userId);
   await next();
 });
@@ -32,7 +45,7 @@ export const requireAdmin = createMiddleware<AppEnv>(async (c, next) => {
     if (metaData) {
       try {
         const parsed = JSON.parse(metaData) as { sessionType?: string };
-        if (parsed.sessionType === "pin") {
+        if (parsed.sessionType === "pin" || parsed.sessionType === "display") {
           return c.json({ error: "Admin access not allowed from kiosk." }, 403);
         }
       } catch {
@@ -72,6 +85,7 @@ export const requireActive = createMiddleware<AppEnv>(async (c, next) => {
     .get();
 
   if (!user || user.status !== "active") return c.json({ error: "Forbidden." }, 403);
+  if (await displayWrites(c)) return displayRefused(c);
 
   c.set("userId", userId);
   await next();

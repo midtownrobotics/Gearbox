@@ -8,6 +8,7 @@ import { edgeBoxDisplays } from "../db/schema";
 import { AgentError, boxFetch } from "../lib/agent";
 import { writeAudit } from "../lib/audit";
 import { teamBox } from "../lib/box-key";
+import { endDisplaySessions, newSignInToken, sameToken } from "../lib/display-sign-in";
 import {
   type CatalogScreen,
   ROTATIONS,
@@ -115,6 +116,8 @@ export const displaysRouter = new Hono<AppEnv>()
           /** A service's screen: the service, which must run on this box to show it. */
           service: s.service?.label ?? null,
           needsUrl: s.id === URL_SCREEN,
+          /** Signed in as the admin who chooses it, only to read (lib/display-sign-in.ts). */
+          signsIn: s.session === "display",
         })),
       displays: chosen.map((d) => ({
         output: d.output,
@@ -148,6 +151,8 @@ export const displaysRouter = new Hono<AppEnv>()
       url: input.url,
       rotation: input.rotation,
       touchscreen: input.touchscreen,
+      // A new token each save: the display signs in again as this admin, and its old sessions end.
+      signInToken: screen.session === "display" ? newSignInToken() : null,
       assignedBy: user.id,
       assignedByName: user.displayName,
       assignedAt: now(),
@@ -166,6 +171,9 @@ export const displaysRouter = new Hono<AppEnv>()
         screen: input.screen,
       }),
     ]);
+    if (shown?.signInToken) {
+      c.executionCtx.waitUntil(endDisplaySessions(c.env, teamId, box.id, [output]));
+    }
     c.executionCtx.waitUntil(pokeBoxes(c.env, [box.id]));
     return c.json({ ok: true });
   })
@@ -221,6 +229,7 @@ export const displaysRouter = new Hono<AppEnv>()
         ),
       writeAudit(db, teamId, user, "box.display.clear", { box: box.name, output }),
     ]);
+    c.executionCtx.waitUntil(endDisplaySessions(c.env, teamId, box.id, [output]));
     c.executionCtx.waitUntil(pokeBoxes(c.env, [box.id]));
     return c.json({ ok: true });
   });
@@ -259,3 +268,34 @@ export const agentDisplaysRouter = new Hono<AppEnv>().get("/", requireAgentKey, 
   // Its name, for its status screen.
   return c.json({ displays, box: { name: box?.name ?? null } });
 });
+
+/**
+ * ID asking whether a display may sign in (workers/g3id/src/routes/auth/display.ts): its token,
+ * a screen that signs in, of an app the team has on. Answers who it acts as and what it opens.
+ */
+export const displaySignInRouter = new Hono<AppEnv>().post(
+  "/teams/:teamId/displays/sign-in",
+  async (c) => {
+    const teamId = c.req.param("teamId");
+    const body = (await c.req.json().catch(() => null)) as {
+      boxId?: unknown;
+      output?: unknown;
+      token?: unknown;
+    } | null;
+    const refused = () => c.json({ error: "This display can't sign in." }, 403);
+    if (
+      typeof body?.boxId !== "string" ||
+      typeof body.output !== "string" ||
+      typeof body.token !== "string"
+    ) {
+      return refused();
+    }
+    const db = createEdgeDb(c.env.EDGE_DB);
+    const row = (await boxDisplays(db, teamId, body.boxId)).find((d) => d.output === body.output);
+    if (!row?.signInToken || !sameToken(row.signInToken, body.token)) return refused();
+    const screen = (await teamScreens(c.env, teamId)).get(row.screen);
+    if (screen?.session !== "display" || screen.source.kind !== "page") return refused();
+    if ((await teamHasApp(c.env, teamId, screen.app)) === false) return refused();
+    return c.json({ userId: row.assignedBy, app: screen.app, path: screen.source.path });
+  },
+);

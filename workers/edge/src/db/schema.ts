@@ -61,6 +61,8 @@ export const edgeBoxDisplays = sqliteTable(
     url: text("url"),
     rotation: integer("rotation").notNull().default(0),
     touchscreen: text("touchscreen"),
+    /** For a screen that signs in (migration 0014): ID's /auth/display takes it. */
+    signInToken: text("sign_in_token"),
     assignedBy: text("assigned_by").notNull(),
     assignedByName: text("assigned_by_name").notNull(),
     assignedAt: integer("assigned_at").notNull(),

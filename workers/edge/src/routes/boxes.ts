@@ -15,6 +15,8 @@ import {
 } from "../lib/agent";
 import { writeAudit } from "../lib/audit";
 import { newPairingCode, normalizeCode, sha256, teamBox, teamBoxes } from "../lib/box-key";
+import { endDisplaySessions } from "../lib/display-sign-in";
+import { boxDisplays } from "../lib/displays";
 import type { InterfacesResponse } from "../lib/interface-types";
 import { latestRelease } from "../lib/releases";
 import { SERVICES, pokeBoxes } from "../lib/services";
@@ -250,6 +252,10 @@ export const boxesRouter = new Hono<AppEnv>()
     const box = await teamBox(db, teamId, c.req.param("id"));
     if (!box) return c.json({ error: "Box not found." }, 404);
     const user = { id: c.get("userId"), displayName: c.get("userDisplayName") };
+    // Its displays' sessions end with it.
+    const signedIn = (await boxDisplays(db, teamId, box.id))
+      .filter((d) => d.signInToken)
+      .map((d) => d.output);
     await db.batch([
       db.delete(edgeBoxes).where(inTeam(edgeBoxes, teamId, eq(edgeBoxes.id, box.id))),
       db
@@ -272,6 +278,9 @@ export const boxesRouter = new Hono<AppEnv>()
       changed: ["Boxes"],
     });
     c.executionCtx.waitUntil(disconnectBox(c.env, box.id).catch(() => undefined));
+    if (signedIn.length) {
+      c.executionCtx.waitUntil(endDisplaySessions(c.env, teamId, box.id, signedIn));
+    }
     return c.json({ ok: true });
   })
   // Live check of a box's link. Can take a few seconds when it's connected but not answering.
