@@ -18,7 +18,13 @@ import { ALL_SERVICES, pairBox } from "./box";
 // none of B's and change nothing of B's. (Nothing reaches a box here: none is connected in tests.)
 
 const database = (env as unknown as { EDGE_DB: D1Database }).EDGE_DB;
-const TABLES = ["edge_boxes", "edge_pairing_codes", "edge_service_boxes", "edge_audit"];
+const TABLES = [
+  "edge_boxes",
+  "edge_pairing_codes",
+  "edge_service_boxes",
+  "edge_box_displays",
+  "edge_audit",
+];
 
 async function seed(team: TeamUsers): Promise<Seeded> {
   const tag = `t${crypto.randomUUID().slice(0, 8)}`;
@@ -29,8 +35,13 @@ async function seed(team: TeamUsers): Promise<Seeded> {
     { method: "POST", body: { name: `Spare ${tag}` } },
     201,
   );
+  await jsonAs(team.admin, `/boxes/${box.boxId}/displays/HDMI-A-1`, {
+    method: "PUT",
+    body: { screen: "edge:url", url: `https://example.com/${tag}`, rotation: 90 },
+  });
   return {
-    params: (_path, name) => (name === "id" ? box.boxId : undefined),
+    params: (_path, name) =>
+      name === "id" ? box.boxId : name === "output" ? "HDMI-A-1" : undefined,
     markers: [tag],
     data: { boxId: box.boxId },
   };
@@ -60,6 +71,7 @@ it("keeps every team's boxes to itself", async () => {
         "PATCH /boxes/:id": { name: "Mine now" },
         "POST /boxes/pairing-codes": { boxId: d.boxId },
         "PUT /services/:id": { boxIds: [d.boxId], options: {} },
+        "PUT /boxes/:id/displays/:output": { screen: "edge:status" },
       };
     },
   });

@@ -56,7 +56,7 @@ const MAX_WANTED_BYTES = 256 * 1024;
 const MAX_BUNDLE_BYTES = 20 * 1024 * 1024;
 
 /** A file the agent wrote: only a regular file, not a link, up to `max` bytes; null otherwise. */
-function readOwnFile(path: string, max: number): Buffer | null {
+export function readOwnFile(path: string, max: number): Buffer | null {
   let fd: number;
   try {
     fd = openSync(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
@@ -93,7 +93,7 @@ function readBundle(paths: SandboxPaths, i: SandboxInstance): Buffer | null {
 }
 
 /** Writes a root-owned file whole (a new file, then renamed over the old one). */
-function writeRoot(path: string, data: string | Buffer, mode: number) {
+export function writeRoot(path: string, data: string | Buffer, mode: number) {
   const temp = `${path}.${randomBytes(6).toString("hex")}.new`;
   writeFileSync(temp, data, { mode, flag: "wx" });
   renameSync(temp, path);

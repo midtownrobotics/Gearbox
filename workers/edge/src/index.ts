@@ -8,6 +8,7 @@ import packageJson from "../package.json";
 import { CONNECT_PATH, agentLink } from "./lib/agent-link";
 import { recordAgentContact, requireAgentKey } from "./middleware/auth";
 import { boxesRouter } from "./routes/boxes";
+import { agentDisplaysRouter, displaysRouter } from "./routes/displays";
 import { externalRouter } from "./routes/external";
 import {
   agentServicesRouter,
@@ -50,6 +51,7 @@ const app = base
     }),
   )
   .route("/boxes", boxesRouter)
+  .route("/boxes", displaysRouter)
   .route("/services", servicesRouter)
   .route("/team-settings", teamSettingsRouter)
   // Agent-facing routes (a box's key, on its team's address).
@@ -70,6 +72,8 @@ const app = base
   // A box's supervisor: which services it runs and their bundles, and what hardware it has.
   .route("/agent/services", agentServicesRouter)
   .route("/agent/hardware", hardwareRouter)
+  // What its displays show (E.12).
+  .route("/agent/displays", agentDisplaysRouter)
   // A box's service sending to the app that owns it (and Network's paths from before services).
   .route("/agent", agentOutRouter)
   .route("/internal", internalRouter)

@@ -1,6 +1,6 @@
 ---
 title: Network
-summary: The shop network through your edge box: data use by device and site, blocking, a shared drive and door sounds.
+summary: The shop network through your edge box: data use by device and site, blocking and a shared drive.
 order: 19
 ---
 
@@ -11,11 +11,10 @@ With a box running Network, your team gets:
 - **Usage:** data used by each device and site, against a monthly cap
 - **Blocking:** blocklists, and exceptions for one device for a while
 - **Drive:** a shared drive on the shop network for big files
-- **Door sounds:** a sound when the shop door opens
 
 ## Who does what
 
-Everyone sees the data used and who's online. Site data, blocking and choosing boxes are for admins: site data is members' browsing, so only admins see it. Members can suggest door sounds; mentors and admins manage them.
+Everyone sees the data used and who's online. Site data, blocking and choosing boxes are for admins: site data is members' browsing, so only admins see it.
 
 ## Pages
 
@@ -24,6 +23,4 @@ Everyone sees the data used and who's online. Site data, blocking and choosing b
 | Overview, Clients, Sites | Data used: in total, by device and by site, for any range of days |
 | Controls | Admins: blocklists, exceptions and DNS hardening |
 | Drive | A link to the shop drive |
-| Door Sounds | Mentors and admins: the sounds the door plays |
-| Suggest a sound | Members: send a sound for the door, for an admin to approve |
-| Admin | Admins: choose which boxes run Network, the drive and door sounds |
+| Admin | Admins: choose which boxes run Network and the drive |

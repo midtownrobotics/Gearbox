@@ -7,7 +7,7 @@ function AdminPage() {
   return (
     <Page
       title="Admin"
-      description="Choose which of your edge boxes run Network, the shop drive and door sounds. A box starts or stops one within a minute of saving."
+      description="Choose which of your edge boxes run Network and the shop drive. A box starts or stops one within a minute of saving."
     >
       <EdgeServices app="network" />
     </Page>

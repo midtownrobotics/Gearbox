@@ -107,6 +107,28 @@ export type AppService = {
   page: string;
 };
 
+/**
+ * A screen an app offers for a box's display (docs/roadmap/edge.md, E.12): a web page the box
+ * shows full screen. Admins choose each display's screen on the box's page in Portal; the app
+ * never chooses a display. Its id is `<app>:<name>`.
+ */
+export type AppScreen = {
+  name: string;
+  label: string;
+  /** One sentence: what it shows. */
+  summary: string;
+  /**
+   * What it shows: one of the app's pages on the team's address (`path` in the app, "/monitor"),
+   * or a page one of its services serves on the box (`service` is its name in `services`; `path`
+   * is under `/screen`, the only part of the service the display reaches).
+   */
+  source: { kind: "page"; path: string } | { kind: "service"; service: string; path: string };
+  /** "display": signed in as the box's display (a later step); "none": a page anyone may see. */
+  session: "display" | "none";
+  /** "touch": people use it with a touchscreen; "none": it only shows. */
+  input: "touch" | "none";
+};
+
 export type AppManifest = {
   /** The app's name in site.ts: its address (<app>-<number>) and its key everywhere. */
   slug: AppName;
@@ -168,6 +190,8 @@ export type AppManifest = {
   plugins: AppPlugin[];
   /** What it runs on the team's edge boxes, if anything. */
   services?: AppService[];
+  /** What it can show on a box's display, if anything. */
+  screens?: AppScreen[];
 };
 
 export function defineManifest(manifest: AppManifest): AppManifest {

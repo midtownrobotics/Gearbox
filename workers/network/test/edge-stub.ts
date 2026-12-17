@@ -1,8 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // A stand-in for Edge's internal service routes (workers/edge/src/routes/service-calls.ts), for
-// Network's tests: door sounds answer as if a box ran them, saying what reached it (its path and
-// body's size), and anything else (the Network box) is down. Runs in the test runner, so it keeps
-// nothing between calls: what it was sent comes back in its answer.
+// Network's tests: the Network box is down, and one old team's rows wait to be copied. Runs in the
+// test runner, so it keeps nothing between calls.
 
 /** A team whose network data is still in Edge's database (lib/import.ts copies it). */
 export const OLD_TEAM = "frc8888";
@@ -73,25 +72,9 @@ export async function edgeStub(request: Request) {
   }
   const match = url.pathname.match(/\/services\/([^/]+)\/(call|boxes|poke)(\/.*)?$/);
   if (!match) return Response.json({ error: "Not found." }, { status: 404 });
-  const [, service, kind, rest = "/"] = match;
+  const kind = match[2];
   if (kind === "poke") return Response.json({ ok: true }, { status: 202 });
-  if (decodeURIComponent(service) !== "network:door-sounds") {
-    return kind === "boxes"
-      ? Response.json({ boxes: [] })
-      : Response.json({ error: "The edge box isn't connected right now." }, { status: 503 });
-  }
-  if (kind === "boxes")
-    return Response.json({ boxes: [{ id: "b1", name: "Box", connected: true }] });
-  const body = request.method === "GET" ? 0 : (await request.arrayBuffer()).byteLength;
-  return Response.json(
-    {
-      ok: true,
-      sounds: [],
-      submissions: [],
-      submission: { status: "pending" },
-      reached: `${request.method} ${rest}${url.search}`,
-      size: body,
-    },
-    { status: request.method === "POST" && rest === "/submissions" ? 201 : 200 },
-  );
+  return kind === "boxes"
+    ? Response.json({ boxes: [] })
+    : Response.json({ error: "The edge box isn't connected right now." }, { status: 503 });
 }

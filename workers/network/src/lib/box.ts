@@ -3,7 +3,7 @@ import { edgeService } from "@g3/auth";
 import type { AppEnv } from "../types";
 
 // Network's services on the team's edge boxes (docs/roadmap/edge.md, E.7): `network:router` (usage,
-// sites, who's online, blocking) and `network:door-sounds`, reached through Edge (`edgeService` in
+// sites, who's online, blocking), reached through Edge (`edgeService` in
 // @g3/auth) on the boxes the team's admins chose on Network's Admin page. Paths are the service's
 // own: Edge adds its bundle's name.
 
@@ -30,7 +30,7 @@ export const AGENT_TOO_OLD =
 export async function boxFetch(
   env: AppEnv["Bindings"],
   teamId: string,
-  service: "network:router" | "network:door-sounds",
+  service: "network:router",
   path: string,
   init: Parameters<ReturnType<typeof edgeService>["fetch"]>[1] = {},
 ) {

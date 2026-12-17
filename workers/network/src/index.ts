@@ -10,14 +10,12 @@ import { createNetworkDb } from "./db";
 import { continueAllImports, continueImport, importDone } from "./lib/import";
 import { networkRouter, networkScheduled } from "./modules/network";
 import { teamTimeZone } from "./modules/network/common";
-import { switchRouter } from "./modules/switch/routes";
 import { internalRouter } from "./routes/internal";
 import { teamSettingsRouter } from "./routes/team-settings";
 import type { AppEnv } from "./types";
 
 // Network (docs/roadmap/edge.md, E.7): the shop network through the team's edge box running
-// Network's `network:router` service (usage, sites, who's online, blocking), its shop drive and
-// door sounds. Its data came from Edge's database, copied once per team (lib/import.ts).
+// Network's `network:router` service (usage, sites, who's online, blocking) and its shop drive. Its data came from Edge's database, copied once per team (lib/import.ts).
 
 const base = new Hono<AppEnv>();
 
@@ -62,7 +60,6 @@ const app = base
     });
   })
   .route("/network", networkRouter)
-  .route("/switch", switchRouter)
   .route("/team-settings", teamSettingsRouter)
   .route("/internal", internalRouter);
 

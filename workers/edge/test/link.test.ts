@@ -164,7 +164,7 @@ describe("the box's link", () => {
   it("carries bodies bigger than one frame both ways", async () => {
     const size = CHUNK_BYTES * 2 + 123;
     await connectAgent(({ path, body }) => {
-      if (path.startsWith("/switch/sounds")) {
+      if (path.startsWith("/print/jobs")) {
         // Echo what arrived: its size and a checksum, and a big body back.
         let sum = 0;
         for (const b of body) sum = (sum + b) % 65521;
@@ -179,10 +179,10 @@ describe("the box's link", () => {
     let sum = 0;
     for (const b of data) sum = (sum + b) % 65521;
 
-    // An app's call to its service (Network's door sounds), as edgeService sends it.
+    // An app's call to its service (Shop's printing), as edgeService sends it.
     const res = await call(
-      `/internal/teams/${admin.teamId}/services/network:door-sounds/call/sounds?name=test-sound.wav`,
-      { method: "POST", headers: { "Content-Type": "audio/wav" }, body: data },
+      `/internal/teams/${admin.teamId}/services/shop:print/call/jobs?title=big.pdf`,
+      { method: "POST", headers: { "Content-Type": "application/pdf" }, body: data },
     );
     expect(res.status).toBe(200);
     const echoed = (await res.json()) as { size: number; sum: number; pad: string };

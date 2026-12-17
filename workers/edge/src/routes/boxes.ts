@@ -4,7 +4,7 @@ import { eq } from "drizzle-orm";
 import { Hono } from "hono";
 import { validator } from "hono/validator";
 import { createEdgeDb } from "../db";
-import { edgeBoxes, edgePairingCodes, edgeServiceBoxes } from "../db/schema";
+import { edgeBoxDisplays, edgeBoxes, edgePairingCodes, edgeServiceBoxes } from "../db/schema";
 import {
   AGENT_TOO_OLD,
   AgentError,
@@ -17,7 +17,7 @@ import { writeAudit } from "../lib/audit";
 import { newPairingCode, normalizeCode, sha256, teamBox, teamBoxes } from "../lib/box-key";
 import type { InterfacesResponse } from "../lib/interface-types";
 import { latestRelease } from "../lib/releases";
-import { SERVICES } from "../lib/services";
+import { SERVICES, pokeBoxes } from "../lib/services";
 import { externalTeamServices } from "../lib/team-services";
 import type { AppEnv } from "../types";
 
@@ -49,9 +49,15 @@ export interface HardwareReport {
   audio?: string[];
   cups?: boolean;
   usb?: string[];
+  /** Its display outputs (E.12), connected or not. */
+  displays?: { output: string; connected: boolean; monitor: string | null; mode: string | null }[];
+  /** Its touchscreens, by name. */
+  touchscreens?: string[];
+  /** Whether someone's desktop is running on it (its displays are then the desktop's). */
+  desktop?: boolean;
 }
 
-function parseHardware(raw: string | null): HardwareReport | null {
+export function parseHardware(raw: string | null): HardwareReport | null {
   if (!raw) return null;
   try {
     return JSON.parse(raw) as HardwareReport;
@@ -234,6 +240,8 @@ export const boxesRouter = new Hono<AppEnv>()
         .where(inTeam(edgeBoxes, teamId, eq(edgeBoxes.id, box.id))),
       writeAudit(db, teamId, user, "box.rename", { box: box.name, name }),
     ]);
+    // Its status screen shows its name.
+    await pokeBoxes(c.env, [box.id]);
     return c.json({ ok: true });
   })
   .delete("/:id", requireAdmin, async (c) => {
@@ -244,6 +252,9 @@ export const boxesRouter = new Hono<AppEnv>()
     const user = { id: c.get("userId"), displayName: c.get("userDisplayName") };
     await db.batch([
       db.delete(edgeBoxes).where(inTeam(edgeBoxes, teamId, eq(edgeBoxes.id, box.id))),
+      db
+        .delete(edgeBoxDisplays)
+        .where(inTeam(edgeBoxDisplays, teamId, eq(edgeBoxDisplays.boxId, box.id))),
       // The services it ran stop with it (a service on one box has none until another is chosen).
       db
         .delete(edgeServiceBoxes)

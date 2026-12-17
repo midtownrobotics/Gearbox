@@ -1,12 +1,18 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import { loadConfig } from "./core/config";
 import { getMeta, openDb, setMeta } from "./core/db";
+import { runDesktop } from "./core/desktop-run";
+import { DisplayManager } from "./core/display";
+import { installDisplays, runDisplayApply } from "./core/display-apply";
+import { runDisplays } from "./core/display-run";
 import { hardwareReport } from "./core/hardware";
+import { readAllInterfaces } from "./core/interfaces";
 import { WorkerLink } from "./core/link";
 import { pair } from "./core/pair";
 import { SystemdSandbox, sandboxInstalled } from "./core/sandbox";
 import { installSandbox, runSandboxApply } from "./core/sandbox-apply";
 import { createAgentApp, startServer } from "./core/server";
+import { statusScreen, statusView } from "./core/status-screen";
 import { Supervisor } from "./core/supervisor";
 import { requestUpdate, runUpdate } from "./core/update";
 import { AGENT_VERSION } from "./core/version";
@@ -21,8 +27,18 @@ if (process.argv[2] === "pair") process.exit(await pair(process.argv.slice(3)));
 if (process.argv[2] === "update") process.exit(await runUpdate());
 // `g3-edge-agent ext-apply`, as root from g3-edge-ext-apply.service (core/sandbox-apply.ts).
 if (process.argv[2] === "ext-apply") process.exit(runSandboxApply());
-// `g3-edge-agent ext-install`, as root from the installers and the updater: the sandbox's units.
-if (process.argv[2] === "ext-install") process.exit(installSandbox());
+// `g3-edge-agent ext-install`, as root from the installers and the updater: the sandbox's units,
+// and the units that show screens on the box's displays.
+if (process.argv[2] === "ext-install") {
+  const sandboxCode = installSandbox();
+  process.exit(installDisplays() || sandboxCode);
+}
+// `g3-edge-agent display-apply`, as root from g3-edge-display-apply.service (core/display-apply.ts).
+if (process.argv[2] === "display-apply") process.exit(runDisplayApply());
+// `g3-edge-agent display-run`, as the display user from g3-edge-display.service (core/display-run.ts).
+if (process.argv[2] === "display-run") process.exit(await runDisplays());
+// `g3-edge-agent desktop-run`, as the signed-in user on a desktop box (core/desktop-run.ts).
+if (process.argv[2] === "desktop-run") process.exit(await runDesktop());
 
 const config = loadConfig();
 const startedAt = Math.floor(Date.now() / 1000);
@@ -46,9 +62,45 @@ if (sandbox && !sandboxInstalled() && getMeta(db, "sandbox_asked") !== AGENT_VER
   if (requestUpdate()) console.log("[agent] asked the updater to install the sandbox");
 }
 let link: WorkerLink | null = null;
-const app = createAgentApp(supervisor, startedAt, config.agentKey, () => ({
-  link: link?.status() ?? null,
-}));
+// What the box's displays show (core/display.ts): a service's screen is reached through the
+// supervisor.
+const displays = new DisplayManager(config, db, headers, (bundle) => supervisor.get(bundle));
+/** What the box's status screen shows (core/status-screen.ts). */
+async function statusData() {
+  const [interfaces, services] = await Promise.all([
+    readAllInterfaces().catch(() => []),
+    supervisor.status(),
+  ]);
+  return {
+    workerUrl: config.workerUrl,
+    boxName: displays.boxName,
+    version: AGENT_VERSION,
+    connected: link?.status().connected ?? false,
+    addresses: interfaces.map((i) => ({
+      name: i.name,
+      addresses: i.addresses.filter((a) => a.family === "ipv4").map((a) => a.address),
+    })),
+    services: services.map((s) => ({ name: supervisor.labelOf(s.name), running: s.running })),
+  };
+}
+
+const app = createAgentApp(
+  supervisor,
+  startedAt,
+  config.agentKey,
+  () => ({ link: link?.status() ?? null }),
+  {
+    status: () => displays.status(),
+    refresh: () => displays.refresh(),
+    reportDesktop: (value) => displays.reportDesktop(value),
+    desktop: () => ({
+      mode: displays.mode,
+      displays: displays.mode === "desktop" ? displays.desktopDisplays : [],
+    }),
+    statusScreen: async () => statusScreen(await statusData()),
+    statusView: async () => statusView(await statusData()),
+  },
+);
 link = new WorkerLink(config.workerUrl, headers, app.fetch, config.agentKey);
 
 /** Tells the worker what this box has (Boxes page), now and every 6 hours; retried until it works. */
@@ -71,6 +123,7 @@ const server = startServer(config.httpPort, app);
 // How the worker reaches the box (print, lookup, sync pokes, updates, ...).
 link.start();
 await supervisor.start();
+void displays.start();
 void reportHardware();
 console.log(
   `[agent] g3-edge-agent ${AGENT_VERSION} listening on 127.0.0.1:${server.port}${config.mock ? " (mock mode)" : ""}`,
@@ -81,6 +134,7 @@ async function shutdown(signal: string) {
   link?.stop();
   server.stop();
   await supervisor.stop();
+  displays.stop();
   db.close();
   process.exit(0);
 }

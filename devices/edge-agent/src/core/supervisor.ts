@@ -30,10 +30,12 @@ export interface WantedService {
   size: number;
   /** The service API its bundle speaks (core/service.ts' SERVICE_API). */
   api: number;
-  /** Its options on this box, as environment variables (EDGE_SWITCH_AUDIO_DEVICE, …). */
+  /** Its options on this box, as environment variables (EDGE_DRIVE_HOST, …). */
   env?: Record<string, string>;
   /** Its id (`shop:print`, `external:stats:scale`): where its calls out go. */
   service?: string;
+  /** How people know it ("Shop: Printing"), for the box's status screen. */
+  label?: string;
   /** An external app's service: runs only in the sandbox, with only these permissions. */
   external?: { app: string; permissions: string[] };
 }
@@ -288,8 +290,21 @@ export class Supervisor {
     );
   }
 
+  /** Each service's name for people, by its name on the box. */
+  private labels = new Map<string, string>();
+
+  /** How people know a service ("Testing: Hello"), or its name on the box. */
+  labelOf(name: string) {
+    return this.labels.get(name) ?? name;
+  }
+
   /** Makes the running services match `wanted`. */
   async apply(all: WantedService[]) {
+    this.labels = new Map(
+      all.flatMap((s) =>
+        typeof s.label === "string" && s.label.length <= 120 ? [[s.name, s.label]] : [],
+      ),
+    );
     const wanted = all.filter((s) => !s.external);
     await this.applyExternal(all.filter((s) => s.external));
     const names = new Set(wanted.map((s) => s.name));

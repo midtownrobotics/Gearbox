@@ -22,6 +22,7 @@ import {
 import { type FormEvent, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { type Box, loadBoxes } from "./boxes-page";
+import { BoxDisplays } from "./displays";
 import { HardwareList, ServiceList, hardwareSummary } from "./hardware";
 import { PairingCommands } from "./pairing";
 import { api, formatAgo, formatDateTime, formatDuration, getErrorMessage, useLoad } from "./shared";
@@ -139,6 +140,8 @@ export function BoxPage() {
       </Card>
 
       <BoxServices box={box} onChanged={reload} />
+
+      <BoxDisplays box={box} />
 
       {renaming && (
         <RenameDialog

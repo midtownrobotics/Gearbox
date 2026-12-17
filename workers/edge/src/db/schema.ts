@@ -50,6 +50,24 @@ export const edgeServiceBoxes = sqliteTable(
   (t) => [primaryKey({ columns: [t.teamId, t.service, t.boxId] })],
 );
 
+/** What each of a box's displays shows (migration 0012, lib/displays.ts). */
+export const edgeBoxDisplays = sqliteTable(
+  "edge_box_displays",
+  {
+    teamId: teamId(),
+    boxId: text("box_id").notNull(),
+    output: text("output").notNull(),
+    screen: text("screen").notNull(),
+    url: text("url"),
+    rotation: integer("rotation").notNull().default(0),
+    touchscreen: text("touchscreen"),
+    assignedBy: text("assigned_by").notNull(),
+    assignedByName: text("assigned_by_name").notNull(),
+    assignedAt: integer("assigned_at").notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.teamId, t.boxId, t.output] })],
+);
+
 /**
  * Codes an admin makes to pair a box (or re-pair one: `boxId`); used once, within 30 minutes. Once
  * used, `boxId` is the box it paired.

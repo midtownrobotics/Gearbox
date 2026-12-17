@@ -19,6 +19,17 @@ export function createAgentApp(
   agentKey: string,
   /** Extra /health fields from core (the link's state). */
   coreStatus: () => Record<string, unknown> = () => ({}),
+  /** The box's displays (core/display.ts): their state, the status screen, and the poke. */
+  displays?: {
+    status(): Promise<unknown>;
+    refresh(): Promise<void>;
+    statusScreen(): Promise<string>;
+    statusView(): Promise<unknown>;
+    /** What a desktop's session shows (core/desktop-run.ts). */
+    desktop(): { mode: string; displays: unknown[] };
+    /** The desktop's session helper's report on its windows; whether it was one. */
+    reportDesktop(value: unknown): boolean;
+  },
 ) {
   const authorized = (header: string | undefined) => bearerMatches(header, agentKey);
   const app = new Hono()
@@ -34,8 +45,42 @@ export function createAgentApp(
           lastRefreshError: supervisor.lastRefreshError,
         },
         services: await supervisor.status(),
+        displays: displays ? await displays.status() : null,
       }),
     )
+    // The box's status screen (Edge's `edge:status`), shown on its displays: nothing secret, so
+    // no key, like /health.
+    .get("/screen/status", async (c) =>
+      displays ? c.html(await displays.statusScreen()) : c.notFound(),
+    )
+    // What the status screen redraws from, every few seconds.
+    .get("/screen/status.json", async (c) =>
+      displays ? c.json(await displays.statusView()) : c.notFound(),
+    )
+    // What the desktop's session helper opens (core/desktop-run.ts, run as the signed-in user):
+    // the displays' addresses, nothing secret. No key.
+    .get("/screen/displays", (c) =>
+      displays ? c.json(displays.desktop()) : c.json({ mode: "off", displays: [] }),
+    )
+    // The session helper's report on its windows, shown on the box's page. Only JSON: a page in
+    // a browser can't send that here without asking first, which the agent never allows.
+    .post("/screen/desktop", async (c) => {
+      if (!displays) return c.notFound();
+      if (!c.req.header("Content-Type")?.startsWith("application/json")) {
+        return c.json({ error: "JSON only." }, 415);
+      }
+      const text = await c.req.text();
+      if (text.length > 64 * 1024) return c.json({ error: "Too big." }, 413);
+      let value: unknown;
+      try {
+        value = JSON.parse(text);
+      } catch {
+        return c.json({ error: "Not JSON." }, 400);
+      }
+      return displays.reportDesktop(value)
+        ? c.json({ ok: true })
+        : c.json({ error: "Not a report." }, 400);
+    })
     // The worker's "something changed" poke: which services to run may have changed, and the
     // services fetch their own desired state from the worker.
     .post("/sync", (c) => {
@@ -43,6 +88,7 @@ export function createAgentApp(
         return c.json({ error: "Unauthorized." }, 401);
       }
       void supervisor.refresh().then(() => supervisor.syncServices());
+      void displays?.refresh();
       return c.json({ ok: true }, 202);
     })
     // Update this box to the latest published agent (core/update.ts): the root updater does it,
