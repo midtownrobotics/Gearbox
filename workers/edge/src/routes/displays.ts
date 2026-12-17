@@ -9,6 +9,7 @@ import { AgentError, boxFetch } from "../lib/agent";
 import { writeAudit } from "../lib/audit";
 import { teamBox } from "../lib/box-key";
 import {
+  type CatalogScreen,
   ROTATIONS,
   URL_SCREEN,
   agentDisplay,
@@ -21,7 +22,8 @@ import {
 import { pokeBoxes } from "../lib/services";
 import { requireAgentKey } from "../middleware/auth";
 import type { AppEnv } from "../types";
-import { parseHardware } from "./boxes";
+import { type HardwareReport, parseHardware } from "./boxes";
+import { missingNeeds } from "./services";
 
 // What a box's displays show (docs/roadmap/edge.md, E.12): chosen per display on the box's page in
 // Portal (admins only), and asked for by the box's agent (devices/edge-agent/src/core/display.ts).
@@ -51,6 +53,13 @@ const displayValidator = validator("json", (v, c) => {
 });
 
 const now = () => Math.floor(Date.now() / 1000);
+
+/**
+ * Whether a screen can show on a box: a service's screen only where its service can run (what the
+ * box lacks, from its hardware report; a box that hasn't said is given the benefit of the doubt).
+ */
+const canShow = (screen: CatalogScreen, hardware: HardwareReport | null) =>
+  !screen.service || !missingNeeds(screen.service.needs, hardware)?.length;
 
 /** A display's state as its box says it (devices/edge-agent/src/core/display-status.ts). */
 type DisplayState = "showing" | "starting" | "waiting" | "problem";
@@ -93,17 +102,20 @@ export const displaysRouter = new Hono<AppEnv>()
       desktop: hardware?.desktop ?? false,
       outputs,
       touchscreens: hardware?.touchscreens ?? [],
-      screens: [...screens.values()].map((s) => ({
-        id: s.id,
-        app: s.app,
-        appName: s.appName,
-        label: s.label,
-        summary: s.summary,
-        input: s.input,
-        /** A service's screen: the service, which must run on this box to show it. */
-        service: s.service?.label ?? null,
-        needsUrl: s.id === URL_SCREEN,
-      })),
+      // A screen whose service can't run on this box isn't offered, unless a display shows it.
+      screens: [...screens.values()]
+        .filter((s) => canShow(s, hardware) || chosen.some((d) => d.screen === s.id))
+        .map((s) => ({
+          id: s.id,
+          app: s.app,
+          appName: s.appName,
+          label: s.label,
+          summary: s.summary,
+          input: s.input,
+          /** A service's screen: the service, which must run on this box to show it. */
+          service: s.service?.label ?? null,
+          needsUrl: s.id === URL_SCREEN,
+        })),
       displays: chosen.map((d) => ({
         output: d.output,
         screen: d.screen,
@@ -124,8 +136,11 @@ export const displaysRouter = new Hono<AppEnv>()
     if (!isOutputName(output))
       return c.json({ error: "That isn't one of the box's displays." }, 400);
     const input = c.req.valid("json");
-    if (!(await teamScreens(c.env, teamId)).has(input.screen)) {
-      return c.json({ error: "Choose a screen." }, 400);
+    const screen = (await teamScreens(c.env, teamId)).get(input.screen);
+    if (!screen) return c.json({ error: "Choose a screen." }, 400);
+    const shown = (await boxDisplays(db, teamId, box.id)).find((d) => d.output === output);
+    if (shown?.screen !== screen.id && !canShow(screen, parseHardware(box.hardware))) {
+      return c.json({ error: `${screen.service?.label} can't run on this box.` }, 400);
     }
     const user = { id: c.get("userId"), displayName: c.get("userDisplayName") };
     const values = {

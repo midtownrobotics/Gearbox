@@ -336,6 +336,27 @@ describe("screens for boxes' displays", () => {
     ]);
   });
 
+  it("offers no screen of a service the box can't run", async () => {
+    const { team, boxId, key } = await teamWithBox();
+    await list(team.teamId, [await scale({ permissions: [], needs: ["cups"], screens: [SCREEN] })]);
+    const hardware = await boxCall(team.teamId, key, "/agent/hardware", {
+      method: "POST",
+      body: JSON.stringify({ arch: "arm64", cups: false, displays: [] }),
+    });
+    expect(hardware.status).toBe(200);
+    const listing = await jsonAs<{ screens: { id: string }[] }>(
+      team.admin,
+      `/boxes/${boxId}/displays`,
+    );
+    expect(listing.screens.map((s) => s.id)).toContain("edge:status");
+    expect(listing.screens.map((s) => s.id)).not.toContain(`${ID}:big`);
+    const refused = await callAs(team.admin, `/boxes/${boxId}/displays/HDMI-A-1`, {
+      method: "PUT",
+      body: { screen: `${ID}:big` },
+    });
+    expect(refused.status).toBe(400);
+  });
+
   it("offers no screens of a version nobody approved, and drops a screen its app stops listing", async () => {
     const { team, boxId, key } = await teamWithBox();
     await list(team.teamId, [await scale({ screens: [SCREEN] })]);

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-import { type AppScreen, inTeam } from "@g3/auth";
+import { type AppScreen, type ServiceNeed, inTeam } from "@g3/auth";
 import { type AppName, teamAppUrlVia } from "@g3/site-config";
 import { eq } from "drizzle-orm";
 import type { EdgeDb } from "../db";
@@ -23,8 +23,11 @@ export type CatalogScreen = {
   /** Its app's slug ("pit"), or `external:<slug>`. */
   app: string;
   appName: string;
-  /** For a service's screen: the service's label, and (an external one's) its name on the box. */
-  service?: { label: string; bundle?: string };
+  /**
+   * For a service's screen: the service's label, what a box needs to run it, and (an external
+   * one's) its name on the box.
+   */
+  service?: { label: string; needs: ServiceNeed[]; bundle?: string };
   label: string;
   summary: string;
   source: AppScreen["source"] | { kind: "status" } | { kind: "url" };
@@ -58,6 +61,12 @@ const BUILT_IN: CatalogScreen[] = [
   },
 ];
 
+/** A built-in service's screen's service: its label and what a box needs to run it. */
+function serviceOf(m: (typeof MANIFESTS)[number], name: string): CatalogScreen["service"] {
+  const service = m.services?.find((x) => x.name === name);
+  return { label: service?.label ?? name, needs: service?.needs ?? [] };
+}
+
 export const SCREENS: ReadonlyMap<string, CatalogScreen> = new Map(
   [
     ...BUILT_IN,
@@ -68,15 +77,7 @@ export const SCREENS: ReadonlyMap<string, CatalogScreen> = new Map(
           id: `${m.slug}:${s.name}`,
           app: m.slug,
           appName: m.name,
-          ...(s.source.kind === "service"
-            ? {
-                service: {
-                  label:
-                    m.services?.find((x) => x.name === (s.source as { service: string }).service)
-                      ?.label ?? s.source.service,
-                },
-              }
-            : {}),
+          ...(s.source.kind === "service" ? { service: serviceOf(m, s.source.service) } : {}),
         }),
       ),
     ),
@@ -205,7 +206,7 @@ export async function teamScreens(
         appName: service.appName,
         label: screen.label,
         summary: screen.summary,
-        service: { label: service.label, bundle: service.bundle },
+        service: { label: service.label, needs: runs?.needs ?? [], bundle: service.bundle },
         source: { kind: "service", service: service.name, path: screen.path },
         session: "none",
         input: screen.input,
