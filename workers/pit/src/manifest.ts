@@ -58,7 +58,8 @@ export const manifest = defineManifest({
       name: "monitor",
       label: "Monitor",
       summary: "The next match, the queue, batteries and checklists, for the pit's screen.",
-      source: { kind: "page", path: "/monitor" },
+      // Always full screen: no bar, no Full screen button.
+      source: { kind: "page", path: "/monitor?fullscreen" },
       session: "display",
       input: "none",
     },
