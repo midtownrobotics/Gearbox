@@ -10,4 +10,4 @@
 "@g3/worker-schedule": patch
 ---
 
-An edge box's display can show Attendance's sign-in QR codes or Pit's Monitor: choose it under Displays on the box's page. The display signs itself in as the admin who chose it, but can only look.
+An edge box's display can show Attendance's sign-in QR codes or Pit's Monitor: choose it under Displays on the box's page. The display signs itself in as the admin who chose it, but can only look. Pit's Monitor stays full screen, with no bar or button, when its address ends in `?fullscreen`.
