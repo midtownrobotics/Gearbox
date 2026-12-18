@@ -5,6 +5,7 @@ import { eq } from "drizzle-orm";
 import type { EdgeDb } from "../db";
 import { edgeBoxDisplays } from "../db/schema";
 import type { AppEnv } from "../types";
+import { signInUrl } from "./display-sign-in";
 import { MANIFESTS, SERVICES } from "./services";
 import { externalTeamServices } from "./team-services";
 
@@ -172,6 +173,16 @@ export function agentDisplay(
     return url ? { ...base, show: { kind: "url", url } } : null;
   }
   if (source.kind === "page") {
+    // A screen that needs someone signed in opens through ID, which signs the display in first.
+    if (screen.session === "display") {
+      if (!row.signInToken) return null;
+      const url = signInUrl(env, teamId, {
+        boxId: row.boxId,
+        output: row.output,
+        token: row.signInToken,
+      });
+      return { ...base, show: { kind: "url", url } };
+    }
     const path = source.path.startsWith("/") ? source.path : `/${source.path}`;
     return {
       ...base,

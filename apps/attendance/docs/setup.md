@@ -25,4 +25,6 @@ Hours count from the day your school year starts (1 August unless you change it)
 1. On the screen's computer, sign in with an admin account.
 2. Open one of the addresses on the QR Codes page and make the page full screen.
 
+If your team has an edge box with a TV plugged in, it can show the codes instead: on the box's page in Portal's [Boxes](/portal/boxes#show-a-screen-on-a-box-s-display), choose **Attendance: Sign-in QR codes** for that display. No one has to sign in on it.
+
 The code changes every 30 seconds, so a photo of it doesn't work later. If the screen loses its connection it says so and keeps trying; the last code keeps working for a short while.

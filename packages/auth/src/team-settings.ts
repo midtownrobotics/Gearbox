@@ -125,7 +125,7 @@ export function parseSettingValue(
 
 /** Whether this user may change a setting: its editors, never a kiosk session. */
 const mayEdit = (c: Context<G3AuthEnv>, setting: AppSetting) =>
-  c.get("sessionType") !== "pin" &&
+  c.get("sessionType") === "oauth" &&
   (setting.editedBy === "admin" ? c.get("userIsAdmin") : hasMentorAccess(c));
 
 /**
@@ -160,7 +160,7 @@ export function teamSettingsRoutes<E extends G3AuthEnv>(
 
   const readers: MiddlewareHandler<E> = async (c, next) => {
     const g = c as unknown as Context<G3AuthEnv>;
-    if (g.get("sessionType") === "pin" || !hasMentorAccess(g)) {
+    if (g.get("sessionType") !== "oauth" || !hasMentorAccess(g)) {
       return c.json({ error: "Mentor access required." }, 403);
     }
     await next();

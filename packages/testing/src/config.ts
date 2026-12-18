@@ -64,7 +64,7 @@ export const g3idStub: ServiceStub = async (request) => {
   }
   if (url.pathname === "/auth/me") {
     if (!user) return json({ error: "Unauthorized." }, 401);
-    const pin = user.sessionType === "pin";
+    const pin = user.sessionType !== "oauth";
     return json({
       ...user,
       status: "active",
