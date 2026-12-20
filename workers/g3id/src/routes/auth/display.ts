@@ -36,7 +36,7 @@ export const displayAuthRouter = new Hono<AppEnv>().get("/display", async (c) =>
   if (!res.ok) return refused();
   const signIn = (await res.json()) as SignIn;
 
-  // The admin who chose the screen, still an active member of this team.
+  // The admin who chose the screen, still an active admin of this team.
   const user = await createDb(c.env.DB)
     .select({ id: coreUsers.id })
     .from(coreUsers)
@@ -45,6 +45,7 @@ export const displayAuthRouter = new Hono<AppEnv>().get("/display", async (c) =>
         eq(coreUsers.id, signIn.userId),
         eq(coreUsers.teamId, team),
         eq(coreUsers.status, "active"),
+        eq(coreUsers.isAdmin, 1),
       ),
     )
     .get();

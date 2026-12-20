@@ -448,6 +448,9 @@ type Identity = {
   displayApps?: string[];
 };
 
+/** More session cookies than a browser ever sends (an old and a new one at most): refused. */
+const MAX_SESSION_COOKIES = 3;
+
 /** Every page calls these: who's signed in, the team's look, its apps. */
 const EVERY_DISPLAY_CALLS: ReadonlySet<Worker> = new Set(["id", "platform"]);
 
@@ -652,13 +655,22 @@ export default {
         );
       }
 
-      // The host-only cookie; a plain g3_session only in local dev.
-      const session = sessionIdsIn(cookie, local)[0];
-      if (session && team !== null) {
-        const user = await sessionIdentity(session, () =>
-          loadIdentity(env, `${SESSION_COOKIE}=${session}`),
-        );
-        if (user && user.teamId === team) {
+      // The host-only cookie; a plain g3_session only in local dev. The session is the first that's
+      // still signed in, as G3ID reads it: checking only the first cookie would let a stale one in
+      // front hide a display's session from the checks below.
+      const sessions = sessionIdsIn(cookie, local);
+      if (sessions.length > MAX_SESSION_COOKIES) return json(400, "Too many session cookies.");
+      let user: Identity | null = null;
+      if (team !== null) {
+        for (const session of sessions) {
+          user = await sessionIdentity(session, () =>
+            loadIdentity(env, `${SESSION_COOKIE}=${session}`),
+          );
+          if (user) break;
+        }
+      }
+      if (user && team !== null) {
+        if (user.teamId === team) {
           if (!displayMayCall(user, target.app)) {
             return json(403, "Not allowed from this display.");
           }
@@ -666,7 +678,7 @@ export default {
           headers.set(IDENTITY_HEADERS.sessionType, user.sessionType ?? "oauth");
           const roles = [user.isAdmin && "admin", user.isMentor && "mentor"].filter(Boolean);
           headers.set(IDENTITY_HEADERS.roles, roles.join(","));
-        } else if (user) {
+        } else {
           // Another team's member: to this team's apps they aren't signed in.
           headers.set("Cookie", withoutSessionCookies(cookie));
         }

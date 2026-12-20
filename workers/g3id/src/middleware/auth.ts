@@ -6,18 +6,21 @@ import { createMiddleware } from "hono/factory";
 import { createDb } from "../db";
 import { coreUsers, kioskDevices } from "../db/schema";
 import { plainSessionCookie, sessionIdOf } from "../lib/cookie";
-import { displayMetaOf } from "../lib/display-sessions";
+import { displayMetaOf, stillDisplayAdmin } from "../lib/display-sessions";
 import type { AppEnv } from "../types";
 
 const READS = new Set(["GET", "HEAD", "OPTIONS"]);
 
-/** Whether a box's display (lib/display-sessions.ts) is trying to change something: it only reads. */
-async function displayWrites(c: Context<AppEnv>) {
-  return !READS.has(c.req.method) && Boolean(await displayMetaOf(c.env, await sessionIdOf(c)));
+/**
+ * The answer refusing a box's display (lib/display-sessions.ts), or null: it only reads, and only
+ * while the admin who chose its screen is still an active admin (else it's signed out).
+ */
+async function displayRefusal(c: Context<AppEnv>, userId: string): Promise<Response | null> {
+  if (!(await displayMetaOf(c.env, await sessionIdOf(c)))) return null;
+  if (!READS.has(c.req.method)) return c.json({ error: "Not allowed from a display." }, 403);
+  if (!(await stillDisplayAdmin(c.env, userId))) return c.json({ error: "Unauthorized." }, 401);
+  return null;
 }
-
-const displayRefused = (c: Context<AppEnv>) =>
-  c.json({ error: "Not allowed from a display." }, 403);
 
 export const requireAuth = createMiddleware<AppEnv>(async (c, next) => {
   const userId = await resolveUserId(
@@ -26,7 +29,8 @@ export const requireAuth = createMiddleware<AppEnv>(async (c, next) => {
     plainSessionCookie(c.env),
   );
   if (!userId) return c.json({ error: "Unauthorized." }, 401);
-  if (await displayWrites(c)) return displayRefused(c);
+  const refused = await displayRefusal(c, userId);
+  if (refused) return refused;
   c.set("userId", userId);
   await next();
 });
@@ -85,7 +89,8 @@ export const requireActive = createMiddleware<AppEnv>(async (c, next) => {
     .get();
 
   if (!user || user.status !== "active") return c.json({ error: "Forbidden." }, 403);
-  if (await displayWrites(c)) return displayRefused(c);
+  const refused = await displayRefusal(c, userId);
+  if (refused) return refused;
 
   c.set("userId", userId);
   await next();

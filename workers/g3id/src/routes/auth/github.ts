@@ -1,10 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-import { resolveUserId } from "@g3/auth";
 import { and, eq } from "drizzle-orm";
 import { Hono } from "hono";
 import { createDb } from "../../db";
 import { coreUserIdentities, coreUsers } from "../../db/schema";
-import { plainSessionCookie } from "../../lib/cookie";
+import { LIMITED_SESSION, sessionHolder } from "../../lib/full-session";
 import { finishSignIn } from "../../lib/handoff";
 import { newId } from "../../lib/id";
 import { decodeState, encodeState } from "../../lib/oauth-state";
@@ -196,12 +195,11 @@ export const githubAuthRouter = new Hono<AppEnv>()
   // Link initiation — user must already be signed in
   .get("/github/link", async (c) => {
     const app = (path: string) => `${c.env.FRONTEND_URL}${path}`;
-    const userId = await resolveUserId(
-      c.req.header("Cookie") ?? "",
-      c.env,
-      plainSessionCookie(c.env),
-    );
-    if (!userId) return c.redirect(app("/login"));
+    const holder = await sessionHolder(c);
+    if (!holder) return c.redirect(app("/login"));
+    // Never from a kiosk or a box's display: whoever holds it could add their own sign-in.
+    if (holder.limited) return c.text(LIMITED_SESSION, 403);
+    const { userId } = holder;
 
     const team = await teamOfUser(createDb(c.env.DB), userId);
     const off = await methodOff(c.env, team, "github");
@@ -305,12 +303,8 @@ export const githubAuthRouter = new Hono<AppEnv>()
 
     // --- Link flow ---
     if (isLink && linkUserId) {
-      const currentUserId = await resolveUserId(
-        c.req.header("Cookie") ?? "",
-        c.env,
-        plainSessionCookie(c.env),
-      );
-      if (currentUserId !== linkUserId) {
+      const current = await sessionHolder(c);
+      if (current?.userId !== linkUserId || current.limited) {
         return err("Your sign-in session expired. Sign in again before linking GitHub.");
       }
 

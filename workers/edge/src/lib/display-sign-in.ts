@@ -37,6 +37,24 @@ export function signInUrl(
   return `${teamAppUrlVia(env.LOCAL_GATEWAY_URL, teamId, "id")}/api/auth/display?${params}`;
 }
 
+/**
+ * A display's address as the box's page shows it: a sign-in address without its token, which
+ * would let whoever reads it (any of the team's admins, even from an older agent) sign in as the
+ * display. Every other address as it is.
+ */
+export function withoutSignInToken(url: string): string {
+  try {
+    const parsed = new URL(url);
+    if (!parsed.pathname.endsWith("/api/auth/display") || !parsed.searchParams.has("token")) {
+      return url;
+    }
+    parsed.searchParams.delete("token");
+    return parsed.toString();
+  } catch {
+    return url;
+  }
+}
+
 /** Ends the ID sessions of these displays of a box. Never fails what called it. */
 export async function endDisplaySessions(
   env: AppEnv["Bindings"],

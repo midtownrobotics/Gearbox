@@ -235,6 +235,23 @@ describe("sessions and identity", () => {
     expect((await routed(`${app(ours, "orders")}/`)).app).toBe("ORDERS");
   });
 
+  it("checks the session G3ID will read, not just the first cookie", async () => {
+    // A stale cookie in front doesn't hide the display's session behind it.
+    const hidden = await gateway(`${app(ours, "orders")}/api/me`, {
+      headers: { Cookie: "__Host-g3_session=stale; __Host-g3_session=display" },
+    });
+    expect(hidden.status).toBe(403);
+    // Nor another team's member's.
+    expect(
+      await api(`${app(ours, "orders")}/api/me`, undefined, {
+        headers: { Cookie: "__Host-g3_session=stale; __Host-g3_session=theirs" },
+      }),
+    ).toMatchObject({ user: null, cookie: null });
+    const many = Array.from({ length: 4 }, (_, i) => `__Host-g3_session=s${i}`).join("; ");
+    const refused = await gateway(`${app(ours, "orders")}/api/me`, { headers: { Cookie: many } });
+    expect(refused.status).toBe(400);
+  });
+
   it("drops another team's session, so its member is signed out here", async () => {
     expect(await api(`${app(ours, "orders")}/api/me`, "theirs")).toMatchObject({
       user: null,

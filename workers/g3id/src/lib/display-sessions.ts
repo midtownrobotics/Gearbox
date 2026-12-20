@@ -1,4 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
+import { and, eq } from "drizzle-orm";
+import { createDb } from "../db";
+import { coreUsers } from "../db/schema";
 import type { AppEnv } from "../types";
 import { createSession, deleteSession } from "./session";
 
@@ -88,4 +91,17 @@ export async function displayMetaOf(
   } catch {
     return null;
   }
+}
+
+/**
+ * Whether the admin a display acts as still is one, and active: a display stops working once the
+ * admin who chose its screen leaves, is demoted or is turned away.
+ */
+export async function stillDisplayAdmin(env: AppEnv["Bindings"], userId: string): Promise<boolean> {
+  const user = await createDb(env.DB)
+    .select({ id: coreUsers.id })
+    .from(coreUsers)
+    .where(and(eq(coreUsers.id, userId), eq(coreUsers.status, "active"), eq(coreUsers.isAdmin, 1)))
+    .get();
+  return Boolean(user);
 }

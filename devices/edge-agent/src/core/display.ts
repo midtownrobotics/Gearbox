@@ -38,7 +38,7 @@ export interface WantedDisplay {
 export interface DisplayPaths {
   /** The agent's display folder (writable by the agent): wanted.json and status.json. */
   agentDir: string;
-  /** What display-run reads (root-owned, world-readable). */
+  /** What display-run reads (root's, readable only by the display user's group). */
   config: string;
   /** systemd's units. */
   unitDir: string;
@@ -494,7 +494,8 @@ export class DisplayManager {
       // Nothing to show and never shown anything: leave the box's console alone.
       if (!existsSync(file) && displays.length === 0 && !desktop) return;
       mkdirSync(this.paths.agentDir, { recursive: true });
-      writeFileSync(`${file}.new`, text);
+      // Only the agent (and root) may read it: a screen that signs in has its token in its address.
+      writeFileSync(`${file}.new`, text, { mode: 0o600 });
       renameSync(`${file}.new`, file);
     } catch (err) {
       console.warn(`[display] couldn't write what to show: ${err}`);

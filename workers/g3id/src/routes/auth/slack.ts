@@ -4,11 +4,11 @@ import { Hono } from "hono";
 import { createDb } from "../../db";
 import { coreSlackLinkCodes } from "../../db/schema";
 import { setSessionCookie } from "../../lib/cookie";
+import { requireFullSession } from "../../lib/full-session";
 import { sanitizeRedirect } from "../../lib/redirect";
 import { nameToken } from "../../lib/signup-name";
 import { createLinkCode, createSigninCode } from "../../lib/slack-code";
 import { requestTeamId, teamFrontend, teamOfUser, teamUrl } from "../../lib/team";
-import { requireAuth } from "../../middleware/auth";
 import type { AppEnv } from "../../types";
 
 export const slackAuthRouter = new Hono<AppEnv>()
@@ -24,7 +24,8 @@ export const slackAuthRouter = new Hono<AppEnv>()
     );
   })
   // Link initiation — user must already be signed in, returns JSON code + token
-  .get("/slack/link", requireAuth, async (c) => {
+  // Never from a kiosk or a box's display: whoever holds it could link their own Slack account.
+  .get("/slack/link", requireFullSession, async (c) => {
     const userId = c.get("userId") as string;
     const db = createDb(c.env.DB);
     return c.json(await createLinkCode(db, await teamOfUser(db, userId), userId));

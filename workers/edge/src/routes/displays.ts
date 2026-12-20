@@ -8,7 +8,12 @@ import { edgeBoxDisplays } from "../db/schema";
 import { AgentError, boxFetch } from "../lib/agent";
 import { writeAudit } from "../lib/audit";
 import { teamBox } from "../lib/box-key";
-import { endDisplaySessions, newSignInToken, sameToken } from "../lib/display-sign-in";
+import {
+  endDisplaySessions,
+  newSignInToken,
+  sameToken,
+  withoutSignInToken,
+} from "../lib/display-sign-in";
 import {
   type CatalogScreen,
   ROTATIONS,
@@ -199,7 +204,7 @@ export const displaysRouter = new Hono<AppEnv>()
         outputs: d.outputs.map((o) => ({
           output: String(o.output),
           screen: String(o.screen),
-          url: typeof o.url === "string" ? o.url : null,
+          url: typeof o.url === "string" ? withoutSignInToken(o.url) : null,
           state: STATES.includes(o.state) ? o.state : "problem",
           message: typeof o.message === "string" ? o.message.slice(0, 300) : null,
         })),

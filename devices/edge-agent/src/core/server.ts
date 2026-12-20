@@ -6,6 +6,16 @@ import type { Supervisor } from "./supervisor";
 import { readUpdateStatus, requestUpdate } from "./update";
 import { AGENT_VERSION } from "./version";
 
+/** Whether a request named the agent by its local address (127.0.0.1, localhost), not a site's. */
+export function isLocalName(url: string): boolean {
+  try {
+    const { hostname } = new URL(url);
+    return hostname === "127.0.0.1" || hostname === "localhost" || hostname === "[::1]";
+  } catch {
+    return false;
+  }
+}
+
 /**
  * The agent's API: /health, POST /sync (the worker's "something changed" poke), /update, and each
  * service's routes at /<service>, passed to that service's own process (core/supervisor.ts).
@@ -58,10 +68,13 @@ export function createAgentApp(
       displays ? c.json(await displays.statusView()) : c.notFound(),
     )
     // What the desktop's session helper opens (core/desktop-run.ts, run as the signed-in user):
-    // the displays' addresses, nothing secret. No key.
-    .get("/screen/displays", (c) =>
-      displays ? c.json(displays.desktop()) : c.json({ mode: "off", displays: [] }),
-    )
+    // the displays' addresses, which for a screen that signs in hold its sign-in token. No key
+    // (the helper has none), but only by the agent's own local name: a web page whose address
+    // was pointed at 127.0.0.1 (DNS rebinding) comes with its own name and gets nothing.
+    .get("/screen/displays", (c) => {
+      if (!isLocalName(c.req.url)) return c.json({ error: "Not found." }, 404);
+      return displays ? c.json(displays.desktop()) : c.json({ mode: "off", displays: [] });
+    })
     // The session helper's report on its windows, shown on the box's page. Only JSON: a page in
     // a browser can't send that here without asking first, which the agent never allows.
     .post("/screen/desktop", async (c) => {

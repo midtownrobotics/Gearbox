@@ -1,6 +1,12 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import { describe, expect, it } from "bun:test";
-import { type StatusInput, displayStatuses, parseDesktopReport } from "./display-status";
+import {
+  type StatusInput,
+  displayStatuses,
+  parseDesktopReport,
+  reportedUrl,
+} from "./display-status";
+import { isLocalName } from "./server";
 
 // What the box's page says about each display (core/display-status.ts).
 
@@ -121,5 +127,34 @@ describe("a desktop's report", () => {
     expect(parseDesktopReport({ windows: [{ ...window, state: "on fire" }] }, NOW)).toBeNull();
     expect(parseDesktopReport({ windows: Array(20).fill(window) }, NOW)).toBeNull();
     expect(parseDesktopReport("nope", NOW)).toBeNull();
+  });
+});
+
+describe("a screen's sign-in token", () => {
+  const signIn = "https://1648.example.org/id/api/auth/display?box=b1&output=HDMI-A-1&token=abc123";
+
+  it("is left out of what the agent reports and logs", () => {
+    expect(reportedUrl(signIn)).toBe(
+      "https://1648.example.org/id/api/auth/display?box=b1&output=HDMI-A-1",
+    );
+    const [status] = displayStatuses(
+      input({
+        displays: [{ output: "HDMI-A-1", screen: "pit:monitor", label: "Monitor", url: signIn }],
+      }),
+    );
+    expect(status.url).not.toContain("abc123");
+  });
+
+  it("leaves every other address as it is, a web address's own token included", () => {
+    expect(reportedUrl(URL)).toBe(URL);
+    expect(reportedUrl("https://example.com/?token=mine")).toBe("https://example.com/?token=mine");
+    expect(reportedUrl(null)).toBeNull();
+  });
+
+  it("is given to the desktop's helper only by the agent's local name", () => {
+    expect(isLocalName("http://127.0.0.1:8700/screen/displays")).toBe(true);
+    expect(isLocalName("http://localhost:8700/screen/displays")).toBe(true);
+    // A site's name pointed at 127.0.0.1 (DNS rebinding).
+    expect(isLocalName("http://evil.example.com:8700/screen/displays")).toBe(false);
   });
 });

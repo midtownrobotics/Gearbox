@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSyn
 import { homedir } from "node:os";
 import { basename, join } from "node:path";
 import { type WantedDisplay, checkDisplays, screenDir } from "./display";
-import type { DesktopWindow } from "./display-status";
+import { type DesktopWindow, reportedUrl } from "./display-status";
 
 // `g3-edge-agent desktop-run`: on a desktop box (docs/roadmap/edge.md, E.12), the screens open as
 // windows in the signed-in person's session, never over it. The desktop starts this in each
@@ -201,7 +201,7 @@ export async function runDesktop(): Promise<number> {
     const entry = { proc, closing: false };
     windows.set(key, entry);
     states.set(key, { ...about, state: "open", browser: BROWSER_NAMES[browser.name] });
-    console.log(`[desktop-run] opened ${d.url} with ${browser.name}`);
+    console.log(`[desktop-run] opened ${reportedUrl(d.url)} with ${browser.name}`);
     void proc.exited.then((code) => {
       windows.delete(key);
       if (entry.closing) return;
@@ -209,12 +209,12 @@ export async function runDesktop(): Promise<number> {
         // The person closed it: it stays closed until the screen changes or they sign in again.
         dismissed.add(key);
         states.set(key, { ...about, state: "closed" });
-        console.log(`[desktop-run] closed by you: ${d.url}`);
+        console.log(`[desktop-run] closed by you: ${reportedUrl(d.url)}`);
         return;
       }
       const failed = Date.now() - startedAt < 30_000 ? (failures.get(key) ?? 0) + 1 : 1;
       failures.set(key, failed);
-      console.warn(`[desktop-run] ${browser.name} stopped (${code}) for ${d.url}`);
+      console.warn(`[desktop-run] ${browser.name} stopped (${code}) for ${reportedUrl(d.url)}`);
       states.set(key, {
         ...about,
         state: "failed",

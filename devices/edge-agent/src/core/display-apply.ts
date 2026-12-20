@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, rmSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync } from "node:fs";
 import { dirname, join } from "node:path";
 import {
   DEFAULT_DISPLAY_PATHS,
@@ -100,6 +100,8 @@ function ensureUser(paths: DisplayPaths, run: Run): boolean {
     "--create-home",
     "--shell",
     "/usr/sbin/nologin",
+    // A group of its own: display.json is readable by it alone (protectConfig).
+    "--user-group",
     ...(groups.length ? ["--groups", groups.join(",")] : []),
     DISPLAY_USER,
   ]);
@@ -133,6 +135,23 @@ function writeIfChanged(path: string, text: string, mode: number) {
   mkdirSync(dirname(path), { recursive: true });
   writeRoot(path, text, mode);
   return true;
+}
+
+/**
+ * display.json holds the screens' addresses, and a screen that signs in has its sign-in token in
+ * its address: only root and the display user may read it (written 0600, then given to the display
+ * user's group). If the group can't be set, it stays readable by all, so the screens still show.
+ */
+function protectConfig(paths: DisplayPaths, run: Run) {
+  try {
+    if (run("chown", [`root:${DISPLAY_USER}`, paths.config])) chmodSync(paths.config, 0o640);
+    else {
+      console.warn("[display-apply] couldn't give display.json to the display user's group");
+      chmodSync(paths.config, 0o644);
+    }
+  } catch (err) {
+    console.error(`[display-apply] couldn't set display.json's mode: ${err}`);
+  }
 }
 
 /** Stops showing screens: the box's console comes back. */
@@ -202,8 +221,9 @@ export function applyDisplaysOnce(
   const configChanged = writeIfChanged(
     paths.config,
     `${JSON.stringify({ displays }, null, 2)}\n`,
-    0o644,
+    0o600,
   );
+  protectConfig(paths, run);
   const rule = touchRule(displays);
   let ruleChanged = false;
   if (rule) ruleChanged = writeIfChanged(paths.udevRule, rule, 0o644);

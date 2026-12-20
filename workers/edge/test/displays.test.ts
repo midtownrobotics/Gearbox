@@ -2,6 +2,7 @@
 import { newTeamId, teamUsers } from "@g3/testing/users";
 import { call, callAs, jsonAs } from "@g3/testing/worker";
 import { describe, expect, it } from "vitest";
+import { withoutSignInToken } from "../src/lib/display-sign-in";
 import { boxCall, pairBox } from "./box";
 
 // What a box's displays show (docs/roadmap/edge.md, E.12): chosen per display by an admin, read by
@@ -194,5 +195,17 @@ describe("box displays", () => {
     const again = await pairBox(team.admin, "Pit box");
     const listing = await jsonAs<Listing>(team.admin, `/boxes/${again.boxId}/displays`);
     expect(listing.displays).toEqual([]);
+  });
+});
+
+describe("a display's sign-in token on the box's page", () => {
+  it("is left out of the address the page shows, and nothing else is", () => {
+    const signIn = "https://1648.example.org/id/api/auth/display?box=b1&output=HDMI-A-1&token=abc";
+    expect(withoutSignInToken(signIn)).toBe(
+      "https://1648.example.org/id/api/auth/display?box=b1&output=HDMI-A-1",
+    );
+    expect(withoutSignInToken("https://example.com/?token=mine")).toBe(
+      "https://example.com/?token=mine",
+    );
   });
 });
