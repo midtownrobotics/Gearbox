@@ -223,7 +223,7 @@ function DisplayRow({
             label="Shows"
             hint={
               chosen
-                ? `${chosen.summary}${chosen.service ? ` Shows while ${chosen.service} runs on this box.` : ""}${chosen.signsIn ? " Signed in as you, and can only look." : ""}`
+                ? `${chosen.summary}${chosen.service ? ` Shows while ${chosen.service} runs on this box.` : ""}${chosen.signsIn ? " Signed in as you, and can only look. It stops if you're no longer an admin." : ""}`
                 : "The box's own console."
             }
           >
@@ -304,7 +304,17 @@ function DisplayRow({
           Save
         </Button>
         {error && <ErrorBanner message={error} />}
-        <DisplayStatusLine current={current} live={live} output={output.output} />
+        {current?.signedOut ? (
+          <p className="flex flex-wrap items-center gap-2 text-sm text-red-700">
+            <Badge colors={tones.danger}>Signed out</Badge>
+            <span className="min-w-0">
+              {current.signedOut.adminName ?? "The admin who chose its screen"} is no longer an
+              admin, so it stopped showing its screen. Save it to sign it in as you.
+            </span>
+          </p>
+        ) : (
+          <DisplayStatusLine current={current} live={live} output={output.output} />
+        )}
       </form>
     </li>
   );

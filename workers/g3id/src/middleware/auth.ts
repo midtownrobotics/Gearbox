@@ -6,20 +6,35 @@ import { createMiddleware } from "hono/factory";
 import { createDb } from "../db";
 import { coreUsers, kioskDevices } from "../db/schema";
 import { plainSessionCookie, sessionIdOf } from "../lib/cookie";
-import { displayMetaOf, stillDisplayAdmin } from "../lib/display-sessions";
+import { displayAdmin, displayMetaOf, signDisplayOut } from "../lib/display-sessions";
 import type { AppEnv } from "../types";
 
 const READS = new Set(["GET", "HEAD", "OPTIONS"]);
 
 /**
  * The answer refusing a box's display (lib/display-sessions.ts), or null: it only reads, and only
- * while the admin who chose its screen is still an active admin (else it's signed out).
+ * while the admin who chose its screen is still an active admin. Once they aren't, it's signed out
+ * for that reason, which its sign-in page and the box's page in Portal then show.
  */
 async function displayRefusal(c: Context<AppEnv>, userId: string): Promise<Response | null> {
-  if (!(await displayMetaOf(c.env, await sessionIdOf(c)))) return null;
+  const meta = await displayMetaOf(c.env, await sessionIdOf(c));
+  if (!meta) return null;
   if (!READS.has(c.req.method)) return c.json({ error: "Not allowed from a display." }, 403);
-  if (!(await stillDisplayAdmin(c.env, userId))) return c.json({ error: "Unauthorized." }, 401);
-  return null;
+  const admin = await displayAdmin(c.env, userId);
+  if (admin?.stillAdmin) return null;
+  if (admin) {
+    await signDisplayOut(c.env, admin.teamId, meta.boxId, meta.output, {
+      reason: "admin",
+      adminName: admin.displayName,
+    });
+  }
+  return c.json(
+    {
+      error: "This display is signed out: the admin who chose its screen is no longer an admin.",
+      code: "display_signed_out",
+    },
+    401,
+  );
 }
 
 export const requireAuth = createMiddleware<AppEnv>(async (c, next) => {

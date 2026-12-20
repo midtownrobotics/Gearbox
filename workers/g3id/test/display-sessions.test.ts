@@ -63,24 +63,71 @@ describe("display sessions", () => {
     expect(pin.status).toBe(403);
   });
 
-  it("refuses a wrong token, a member who left, or one who's no longer an admin", async () => {
-    expect((await signIn("bad")).status).toBe(403);
+  // Where the display goes instead of its screen: ID's /display page, with the reason.
+  const problemOf = (res: Response) => {
+    expect(res.status).toBe(302);
+    const to = new URL(res.headers.get("Location") ?? "");
+    expect(to.pathname).toMatch(/\/display$/);
+    return Object.fromEntries(to.searchParams);
+  };
+  const markOf = (res: Response) =>
+    (res.headers.get("Set-Cookie") ?? "").match(/g3_display=[^;]+/)?.[0] ?? "";
+
+  it("says why it can't sign in: an old address, the app off, or an admin no longer one", async () => {
+    expect(problemOf(await signIn("bad"))).toEqual({ reason: "address" });
+    expect(problemOf(await signIn("off"))).toEqual({ reason: "app_off", app: "Pit" });
     const gone = await createUser({ isAdmin: true, status: "rejected" });
-    expect((await signIn(`good:${gone}`)).status).toBe(403);
-    const member = await createUser();
-    expect((await signIn(`good:${member}`)).status).toBe(403);
+    expect(problemOf(await signIn(`good:${gone}`))).toEqual({ reason: "admin" });
+    const member = await createUser({ displayName: "Sam Member" });
+    const res = await signIn(`good:${member}`);
+    expect(problemOf(res)).toEqual({ reason: "admin" });
+    // No session, but the browser is marked as the display, so its pages can say who and why.
+    expect(cookieFrom(res)).toBeNull();
+    expect(await (await g3id("/auth/display/state", { cookie: markOf(res) })).json()).toEqual({
+      display: true,
+      reason: "admin",
+      adminName: "Sam Member",
+    });
   });
 
-  it("is signed out once the admin who chose the screen is demoted", async () => {
-    const adminId = await createUser({ isAdmin: true });
-    const cookie = cookieFrom(await signIn(`good:${adminId}`)) ?? "";
+  it("tells any other browser it isn't a display", async () => {
+    expect(await (await g3id("/auth/display/state")).json()).toEqual({
+      display: false,
+      reason: null,
+      adminName: null,
+    });
+  });
+
+  it("is signed out once the admin who chose the screen is demoted, and says so", async () => {
+    const adminId = await createUser({ isAdmin: true, displayName: "Alex Admin" });
+    const res = await signIn(`good:${adminId}`);
+    const cookie = `${cookieFrom(res) ?? ""}; ${markOf(res)}`;
     expect((await g3id("/auth/me", { cookie })).status).toBe(200);
+    // Signed in, it has no reason to show.
+    expect(await (await g3id("/auth/display/state", { cookie })).json()).toMatchObject({
+      reason: "ended",
+    });
     await createDb(testEnv.DB)
       .update(coreUsers)
       .set({ isAdmin: 0 })
       .where(eq(coreUsers.id, adminId));
-    expect((await g3id("/auth/me", { cookie })).status).toBe(401);
+    const me = await g3id("/auth/me", { cookie });
+    expect(me.status).toBe(401);
+    expect(await me.json()).toMatchObject({ code: "display_signed_out" });
     expect((await g3id("/users/attendance-eligible", { cookie })).status).toBe(401);
+    // Why, for the display's own page and for the box's page in Portal (through Edge).
+    expect(await (await g3id("/auth/display/state", { cookie })).json()).toEqual({
+      display: true,
+      reason: "admin",
+      adminName: "Alex Admin",
+    });
+    const state = "/internal/teams/frc1648/display-sessions/box1/HDMI-A-1";
+    expect(await (await g3id(state)).json()).toMatchObject({
+      signedOut: { reason: "admin", adminName: "Alex Admin" },
+    });
+    // Saving its screen again is a new start: the reason is gone.
+    await g3id(state, { method: "DELETE" });
+    expect(await (await g3id(state)).json()).toEqual({ signedOut: null });
   });
 
   // Linking a sign-in starts with a GET: whoever holds a display's or a kiosk's session could add

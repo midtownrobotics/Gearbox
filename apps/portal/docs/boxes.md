@@ -75,7 +75,9 @@ The first time, the box installs what it needs to show screens, which takes a fe
 
 Anyone near the display can see what it shows. A web address isn't signed in to Gearbox.
 
-Attendance's **Sign-in QR codes** and Pit's **Monitor** are offered while your team has those apps on. The display signs itself in as you, the admin who chose the screen, but it can only look: it never has admin access and can't change anything. If you choose another screen or remove the box, its sign-in ends. If you leave the team or lose your account, choose the screen again as another admin.
+Attendance's **Sign-in QR codes** and Pit's **Monitor** are offered while your team has those apps on. The display signs itself in as you, the admin who chose the screen, but it can only look: it never has admin access and can't change anything. If you choose another screen or remove the box, its sign-in ends.
+
+It stays signed in only while you're an admin of the team. If you stop being one, leave the team or lose your account, the display stops showing its screen and says why, and its box's page shows **Signed out** with your name. Another admin saves the display again to sign it in as them. The display also says why when the screen's app is switched off.
 
 Under each display, the box says how it's going: **Showing**, **Setting up** (the first time, it installs what it needs, which takes a few minutes), **Waiting** (for someone to sign in to its desktop, say) or **Problem**, with what went wrong, such as nothing plugged in or a service that isn't running. After you save, it says **Sending** until the box has your choice.
 

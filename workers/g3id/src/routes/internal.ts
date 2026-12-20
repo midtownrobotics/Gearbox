@@ -22,7 +22,7 @@ import {
 } from "../lib/chat";
 import { saveDiscordInstallation } from "../lib/discord-install";
 import { signInWithDiscord } from "../lib/discord-sign-in";
-import { endDisplaySessions } from "../lib/display-sessions";
+import { displaySignedOut, endDisplaySessions } from "../lib/display-sessions";
 import { MOVE_EMAIL_SENDS, emailUsage } from "../lib/email";
 import { createHandoff } from "../lib/handoff";
 import { dmAdmins, dmMembers } from "../lib/member-dm";
@@ -307,14 +307,25 @@ export const internalRouter = new Hono<AppEnv>()
       .all();
     return c.json(users);
   })
-  // An operator deletes a team, with every account in it, their sign-ins and sessions, its kiosks
-  // and its Slack connection. The site's team (site.ts) can't be: its apps' data isn't per team.
   // Edge, when a display's screen changes or its box is removed: its sessions end
   // (lib/display-sessions.ts).
   .delete("/teams/:id/display-sessions/:boxId/:output", async (c) => {
     await endDisplaySessions(c.env, c.req.param("id"), c.req.param("boxId"), c.req.param("output"));
     return c.json({ ok: true });
   })
+  // Edge, for the box's page: whether a display was signed out, and why.
+  .get("/teams/:id/display-sessions/:boxId/:output", async (c) =>
+    c.json({
+      signedOut: await displaySignedOut(
+        c.env,
+        c.req.param("id"),
+        c.req.param("boxId"),
+        c.req.param("output"),
+      ),
+    }),
+  )
+  // An operator deletes a team, with every account in it, their sign-ins and sessions, its kiosks
+  // and its Slack connection. The site's team (site.ts) can't be: its apps' data isn't per team.
   .delete("/teams/:id", async (c) => {
     const id = c.req.param("id");
     if (id === siteTeamId) return c.json({ error: "The site's own team can't be deleted." }, 409);

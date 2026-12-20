@@ -13,7 +13,13 @@ type Listing = {
   outputs: { output: string; connected: boolean; monitor: string | null }[];
   touchscreens: string[];
   screens: { id: string; needsUrl: boolean; signsIn: boolean }[];
-  displays: { output: string; screen: string; url: string | null; rotation: number }[];
+  displays: {
+    output: string;
+    screen: string;
+    url: string | null;
+    rotation: number;
+    signedOut?: { reason: string; adminName: string | null } | null;
+  }[];
 };
 type AgentDisplays = {
   displays: {
@@ -157,6 +163,21 @@ describe("box displays", () => {
       await boxCall(team.admin.teamId, box.key, "/agent/displays")
     ).json()) as AgentDisplays;
     expect(status.displays.map((d) => d.show)).toEqual([{ kind: "status" }]);
+  });
+
+  it("says when a display that signs in was signed out, and why", async () => {
+    const { team, box } = await setup();
+    // The ID stand-in signed DP-9's display out: its admin, Alex Admin, no longer is one.
+    for (const output of ["DP-9", "HDMI-A-1"]) {
+      await jsonAs(team.admin, `/boxes/${box.boxId}/displays/${output}`, {
+        method: "PUT",
+        body: { screen: "attendance:kiosk" },
+      });
+    }
+    const listing = await jsonAs<Listing>(team.admin, `/boxes/${box.boxId}/displays`);
+    const of = (output: string) => listing.displays.find((d) => d.output === output)?.signedOut;
+    expect(of("DP-9")).toMatchObject({ reason: "admin", adminName: "Alex Admin" });
+    expect(of("HDMI-A-1")).toBeNull();
   });
 
   it("refuses what isn't a screen, an address or a turn", async () => {

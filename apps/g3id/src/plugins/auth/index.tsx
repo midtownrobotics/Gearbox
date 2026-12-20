@@ -3,6 +3,7 @@ import { Moved } from "../../shared/moved";
 import type { Plugin } from "../../shared/plugin-types";
 import { CheckPage } from "./check-page";
 import { DemoPage } from "./demo-page";
+import { DisplayPage } from "./display-page";
 import { EmailLoginPage } from "./email-login-page";
 import { ForgotPage } from "./forgot-page";
 import { LoginPage } from "./login-page";
@@ -18,6 +19,8 @@ export const authPlugin: Plugin = {
   routes: [
     { path: "/login", element: <LoginPage /> },
     { path: "/demo", element: <DemoPage /> },
+    // A box's display that can't show its screen: why.
+    { path: "/display", element: <DisplayPage /> },
     { path: "/login/email", element: <EmailLoginPage /> },
     { path: "/login/forgot", element: <ForgotPage /> },
     { path: "/login/error", element: <OAuthErrorPage /> },

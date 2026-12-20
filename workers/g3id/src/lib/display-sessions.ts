@@ -1,8 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-import { and, eq } from "drizzle-orm";
+import { eq } from "drizzle-orm";
+import type { Context } from "hono";
+import { getCookie, setCookie } from "hono/cookie";
 import { createDb } from "../db";
 import { coreUsers } from "../db/schema";
 import type { AppEnv } from "../types";
+import { isHttps } from "./cookie";
 import { createSession, deleteSession } from "./session";
 
 // Sessions for a box's display (docs/roadmap/edge.md, E.12, "Signing a screen in"): a screen that
@@ -57,12 +60,27 @@ export async function createDisplaySession(
   await Promise.all([
     env.SESSIONS.put(key, JSON.stringify(sessions), { expirationTtl: DISPLAY_TTL }),
     ...old.map((id) => deleteSession(id, env)),
+    // Signed in again: whatever signed it out before no longer holds.
+    env.SESSIONS.delete(signedOutKey(teamId, display.boxId, display.output)),
   ]);
   return sessionId;
 }
 
-/** Ends every session of one of a box's displays. Safe to run again. */
+/**
+ * Ends every session of one of a box's displays, and forgets why it was signed out (Edge calls this
+ * when its screen is saved, cleared or its box removed: a new start). Safe to run again.
+ */
 export async function endDisplaySessions(
+  env: AppEnv["Bindings"],
+  teamId: string,
+  boxId: string,
+  output: string,
+) {
+  await endSessionsOnly(env, teamId, boxId, output);
+  await env.SESSIONS.delete(signedOutKey(teamId, boxId, output));
+}
+
+async function endSessionsOnly(
   env: AppEnv["Bindings"],
   teamId: string,
   boxId: string,
@@ -71,6 +89,74 @@ export async function endDisplaySessions(
   const key = listKey(teamId, boxId, output);
   const sessions = await listed(env, key);
   await Promise.all([...sessions.map((id) => deleteSession(id, env)), env.SESSIONS.delete(key)]);
+}
+
+/**
+ * Why a display was signed out, for the display itself (ID's /display page) and the box's page in
+ * Portal: the admin who chose its screen is no longer an active admin (`admin`). Kept until its
+ * screen is saved again or a year passes.
+ */
+export type SignedOut = { reason: "admin"; adminName: string | null; at: number };
+
+const signedOutKey = (teamId: string, boxId: string, output: string) =>
+  `display-signed-out:${teamId}:${boxId}:${output}`;
+
+/** Signs a display out for a reason: ends its sessions and keeps the reason. */
+export async function signDisplayOut(
+  env: AppEnv["Bindings"],
+  teamId: string,
+  boxId: string,
+  output: string,
+  why: Omit<SignedOut, "at">,
+) {
+  await endSessionsOnly(env, teamId, boxId, output);
+  const value: SignedOut = { ...why, at: Math.floor(Date.now() / 1000) };
+  await env.SESSIONS.put(signedOutKey(teamId, boxId, output), JSON.stringify(value), {
+    expirationTtl: DISPLAY_TTL,
+  });
+}
+
+/** Why a display was signed out, or null when it wasn't (or its screen was saved since). */
+export async function displaySignedOut(
+  env: AppEnv["Bindings"],
+  teamId: string,
+  boxId: string,
+  output: string,
+): Promise<SignedOut | null> {
+  try {
+    const value = JSON.parse(
+      (await env.SESSIONS.get(signedOutKey(teamId, boxId, output))) ?? "null",
+    );
+    return value?.reason === "admin" ? (value as SignedOut) : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * A cookie saying this browser is one of a box's displays (`<box> <output>`, nothing secret), so
+ * once it's signed out, ID's sign-in page shows why instead of a sign-in nobody at a display can
+ * use. Set once its token checks out; kept 400 days (the most a browser keeps one), past the
+ * year-long session.
+ */
+const markName = (url: string) => (isHttps(url) ? "__Host-g3_display" : "g3_display");
+const MARK_TTL = 400 * 24 * 60 * 60;
+
+export function markDisplay(c: Context<AppEnv>, boxId: string, output: string) {
+  setCookie(c, markName(c.req.url), `${boxId} ${output}`, {
+    httpOnly: true,
+    secure: isHttps(c.req.url),
+    sameSite: "Lax",
+    maxAge: MARK_TTL,
+    path: "/",
+  });
+}
+
+/** The display this browser is, from its cookie, or null. */
+export function markedDisplay(c: Context<AppEnv>): { boxId: string; output: string } | null {
+  const [boxId, output, ...rest] = (getCookie(c, markName(c.req.url)) ?? "").split(" ");
+  if (!boxId || !output || rest.length || boxId.length > 64 || output.length > 32) return null;
+  return { boxId, output };
 }
 
 /**
@@ -94,14 +180,28 @@ export async function displayMetaOf(
 }
 
 /**
- * Whether the admin a display acts as still is one, and active: a display stops working once the
- * admin who chose its screen leaves, is demoted or is turned away.
+ * The admin a display acts as, and whether they still are an active admin: a display is signed
+ * out once the admin who chose its screen leaves, is demoted or is turned away. Null when the
+ * account is gone.
  */
-export async function stillDisplayAdmin(env: AppEnv["Bindings"], userId: string): Promise<boolean> {
+export async function displayAdmin(
+  env: AppEnv["Bindings"],
+  userId: string,
+): Promise<{ teamId: string; displayName: string; stillAdmin: boolean } | null> {
   const user = await createDb(env.DB)
-    .select({ id: coreUsers.id })
+    .select({
+      teamId: coreUsers.teamId,
+      displayName: coreUsers.displayName,
+      status: coreUsers.status,
+      isAdmin: coreUsers.isAdmin,
+    })
     .from(coreUsers)
-    .where(and(eq(coreUsers.id, userId), eq(coreUsers.status, "active"), eq(coreUsers.isAdmin, 1)))
+    .where(eq(coreUsers.id, userId))
     .get();
-  return Boolean(user);
+  if (!user) return null;
+  return {
+    teamId: user.teamId,
+    displayName: user.displayName,
+    stillAdmin: user.status === "active" && user.isAdmin === 1,
+  };
 }

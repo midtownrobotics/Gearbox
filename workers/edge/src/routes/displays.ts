@@ -9,6 +9,7 @@ import { AgentError, boxFetch } from "../lib/agent";
 import { writeAudit } from "../lib/audit";
 import { teamBox } from "../lib/box-key";
 import {
+  displaySignedOut,
   endDisplaySessions,
   newSignInToken,
   sameToken,
@@ -95,6 +96,17 @@ export const displaysRouter = new Hono<AppEnv>()
       boxDisplays(db, teamId, box.id),
       teamScreens(c.env, teamId),
     ]);
+    // A display that signs in and was signed out: why (its admin is no longer one), from ID.
+    const signedOut = new Map(
+      await Promise.all(
+        chosen
+          .filter((d) => d.signInToken)
+          .map(
+            async (d) =>
+              [d.output, await displaySignedOut(c.env, teamId, box.id, d.output)] as const,
+          ),
+      ),
+    );
     const reported = hardware?.displays ?? [];
     const outputs = [
       ...reported,
@@ -132,6 +144,8 @@ export const displaysRouter = new Hono<AppEnv>()
         touchscreen: d.touchscreen,
         assignedByName: d.assignedByName,
         assignedAt: d.assignedAt,
+        /** Signed out, and why: its admin is no longer an active admin. Saving it signs it in again. */
+        signedOut: signedOut.get(d.output) ?? null,
       })),
     });
   })
@@ -288,7 +302,10 @@ export const displaySignInRouter = new Hono<AppEnv>().post(
       output?: unknown;
       token?: unknown;
     } | null;
-    const refused = () => c.json({ error: "This display can't sign in." }, 403);
+    // Why, for the page the display shows instead: its address is out of date (a new token, a
+    // screen that no longer signs in), or the screen's app is switched off.
+    const refused = (reason: "address" | "app_off" = "address", app?: string) =>
+      c.json({ error: "This display can't sign in.", reason, ...(app ? { app } : {}) }, 403);
     if (
       typeof body?.boxId !== "string" ||
       typeof body.output !== "string" ||
@@ -301,7 +318,9 @@ export const displaySignInRouter = new Hono<AppEnv>().post(
     if (!row?.signInToken || !sameToken(row.signInToken, body.token)) return refused();
     const screen = (await teamScreens(c.env, teamId)).get(row.screen);
     if (screen?.session !== "display" || screen.source.kind !== "page") return refused();
-    if ((await teamHasApp(c.env, teamId, screen.app)) === false) return refused();
+    if ((await teamHasApp(c.env, teamId, screen.app)) === false) {
+      return refused("app_off", screen.appName);
+    }
     return c.json({
       userId: row.assignedBy,
       app: screen.app,

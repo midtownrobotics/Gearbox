@@ -55,6 +55,34 @@ export function withoutSignInToken(url: string): string {
   }
 }
 
+/** Why ID signed a display out (its admin is no longer an active admin), or null. Never fails. */
+export async function displaySignedOut(
+  env: AppEnv["Bindings"],
+  teamId: string,
+  boxId: string,
+  output: string,
+): Promise<{ reason: "admin"; adminName: string | null; at: number } | null> {
+  try {
+    const res = await env.G3ID.fetch(
+      new Request(
+        `http://g3id/api/internal/teams/${encodeURIComponent(teamId)}/display-sessions/${encodeURIComponent(boxId)}/${encodeURIComponent(output)}`,
+      ),
+    );
+    if (!res.ok) return null;
+    const { signedOut } = (await res.json()) as {
+      signedOut?: { reason?: unknown; adminName?: unknown; at?: unknown } | null;
+    };
+    if (signedOut?.reason !== "admin") return null;
+    return {
+      reason: "admin",
+      adminName: typeof signedOut.adminName === "string" ? signedOut.adminName : null,
+      at: typeof signedOut.at === "number" ? signedOut.at : 0,
+    };
+  } catch {
+    return null;
+  }
+}
+
 /** Ends the ID sessions of these displays of a box. Never fails what called it. */
 export async function endDisplaySessions(
   env: AppEnv["Bindings"],

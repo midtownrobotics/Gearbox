@@ -8,7 +8,7 @@ function AppContent() {
   const allRoutes = plugins.flatMap((p) => p.routes);
   const navItems = plugins.flatMap((p) => p.navItems ?? []).sort((a, b) => a.order - b.order);
   const location = useLocation();
-  const hideNavBar = location.pathname.startsWith("/kiosk/");
+  const hideNavBar = location.pathname.startsWith("/kiosk/") || location.pathname === "/display";
 
   return (
     <div className="flex flex-1 flex-col bg-page">
