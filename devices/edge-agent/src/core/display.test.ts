@@ -108,7 +108,7 @@ describe("the root helper", () => {
     expect(calls).toContain(
       `useradd --system --home-dir ${p.home} --create-home --shell /usr/sbin/nologin --user-group --groups video,input g3-edge-display`,
     );
-    // The settings hold a screen's sign-in token: root's, for the display user's group alone.
+    // The settings hold a screen's sign-in code: root's, for the display user's group alone.
     expect(calls).toContain(`chown root:g3-edge-display ${p.config}`);
     expect(statSync(p.config).mode & 0o777).toBe(0o640);
     expect(calls).toContain("apt-get install -y --no-install-recommends cog weston");

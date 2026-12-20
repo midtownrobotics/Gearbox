@@ -494,7 +494,7 @@ export class DisplayManager {
       // Nothing to show and never shown anything: leave the box's console alone.
       if (!existsSync(file) && displays.length === 0 && !desktop) return;
       mkdirSync(this.paths.agentDir, { recursive: true });
-      // Only the agent (and root) may read it: a screen that signs in has its token in its address.
+      // Only the agent (and root) may read it: a screen that signs in has its sign-in code in its address.
       writeFileSync(`${file}.new`, text, { mode: 0o600 });
       renameSync(`${file}.new`, file);
     } catch (err) {

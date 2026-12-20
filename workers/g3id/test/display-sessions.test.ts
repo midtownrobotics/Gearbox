@@ -6,6 +6,7 @@ import { coreUsers } from "../src/db/schema";
 import {
   activateKiosk,
   cookieFrom,
+  createTeam,
   createUser,
   createUserWithPin,
   g3id,
@@ -14,16 +15,18 @@ import {
 } from "./helpers";
 
 // A box's display signing in (src/lib/display-sessions.ts, src/routes/auth/display.ts): Edge (a
-// stand-in in vitest.config.mts) says whether the token is right; the session only reads, is
-// never admin and ends when Edge says the display changed.
+// stand-in in vitest.config.mts) says whether the code is right; the display is itself, never a
+// member, only reads, and ends when Edge says the display changed.
 
-const signIn = (token: string, output = "HDMI-A-1") =>
-  g3id(`/auth/display?box=box1&output=${output}&token=${encodeURIComponent(token)}`, {
+const signIn = (code: string, init: Parameters<typeof g3id>[1] = {}) =>
+  g3id(`/auth/display?box=box1&output=HDMI-A-1&code=${encodeURIComponent(code)}`, {
     redirect: "manual",
+    ...init,
   });
+const DISPLAY = "display-box1-HDMI-A-1";
 
 describe("display sessions", () => {
-  it("signs a display in as the admin who chose its screen, with no roles, and opens it", async () => {
+  it("signs a display in as itself, not the admin who chose its screen, and opens it", async () => {
     const adminId = await createUser({ isAdmin: true, isMentor: true });
     const res = await signIn(`good:${adminId}`);
     expect(res.status).toBe(302);
@@ -34,8 +37,13 @@ describe("display sessions", () => {
       string,
       unknown
     >;
+    // Nothing of the admin's: not their id, email or sign-ins.
     expect(me).toMatchObject({
-      id: adminId,
+      id: DISPLAY,
+      teamId: "frc1648",
+      displayName: "Shop TV's display",
+      email: "",
+      identities: [],
       isAdmin: false,
       isMentor: false,
       sessionType: "display",
@@ -55,12 +63,30 @@ describe("display sessions", () => {
     });
   });
 
-  it("only reads, and never reaches admin pages", async () => {
+  it("only reads, and from ID only who it is", async () => {
     const adminId = await createUser({ isAdmin: true });
     const cookie = cookieFrom(await signIn(`good:${adminId}`)) ?? "";
     expect((await g3id("/admin/users", { cookie })).status).toBe(403);
     const pin = await g3id("/auth/pin/regenerate", { method: "POST", cookie });
     expect(pin.status).toBe(403);
+    for (const path of ["/users/attendance-eligible", "/auth/users?ids=x", "/external/grants"]) {
+      const { status } = await g3id(path, { cookie });
+      expect([path, status === 401 || status === 403]).toEqual([path, true]);
+    }
+    expect((await g3id("/team/ui", { cookie })).status).toBe(200);
+  });
+
+  it("opens its screen again without a code while it's signed in", async () => {
+    const adminId = await createUser({ isAdmin: true });
+    const cookie = cookieFrom(await signIn(`good:${adminId}`)) ?? "";
+    // Its browser started again with the address it had: the code is spent, the session isn't.
+    const again = await signIn("spent", { cookie });
+    expect(again.headers.get("Location")).toMatch(/\/attendance\/kiosk$/);
+    expect(
+      await (await g3id("/internal/teams/frc1648/display-sessions/box1/HDMI-A-1")).json(),
+    ).toMatchObject({ live: true });
+    // Without its session, a spent code is just an old address.
+    expect(problemOf(await signIn("spent"))).toEqual({ reason: "address" });
   });
 
   // Where the display goes instead of its screen: ID's /display page, with the reason.
@@ -114,7 +140,6 @@ describe("display sessions", () => {
     const me = await g3id("/auth/me", { cookie });
     expect(me.status).toBe(401);
     expect(await me.json()).toMatchObject({ code: "display_signed_out" });
-    expect((await g3id("/users/attendance-eligible", { cookie })).status).toBe(401);
     // Why, for the display's own page and for the box's page in Portal (through Edge).
     expect(await (await g3id("/auth/display/state", { cookie })).json()).toEqual({
       display: true,
@@ -127,7 +152,7 @@ describe("display sessions", () => {
     });
     // Saving its screen again is a new start: the reason is gone.
     await g3id(state, { method: "DELETE" });
-    expect(await (await g3id(state)).json()).toEqual({ signedOut: null });
+    expect(await (await g3id(state)).json()).toEqual({ signedOut: null, live: false });
   });
 
   // Linking a sign-in starts with a GET: whoever holds a display's or a kiosk's session could add
@@ -177,5 +202,44 @@ describe("display sessions", () => {
     });
     expect(end.status).toBe(200);
     expect((await g3id("/auth/me", { cookie })).status).toBe(401);
+  });
+
+  it("ends every session a display has, however many times it signed in", async () => {
+    const adminId = await createUser({ isAdmin: true });
+    const output = "HDMI-A-1";
+    const cookies = await Promise.all(
+      [1, 2, 3].map(async () => cookieFrom(await signIn(`good:${adminId}`)) ?? ""),
+    );
+    for (const cookie of cookies) expect((await g3id("/auth/me", { cookie })).status).toBe(200);
+    await g3id(`/internal/teams/frc1648/display-sessions/box1/${output}`, { method: "DELETE" });
+    for (const cookie of cookies) expect((await g3id("/auth/me", { cookie })).status).toBe(401);
+    const left = await testEnv.DB.prepare(
+      "SELECT count(*) AS n FROM display_sessions WHERE box_id = 'box1' AND output = ?",
+    )
+      .bind(output)
+      .first<{ n: number }>();
+    expect(left?.n).toBe(0);
+  });
+
+  it("ends a display's sessions when its team moves", async () => {
+    const from = await createTeam();
+    const adminId = await createUser({ isAdmin: true, teamId: from });
+    const cookie =
+      cookieFrom(await signIn(`good:${adminId}`, { headers: { "X-Team-Id": from } })) ?? "";
+    expect((await g3id("/auth/me", { cookie })).status).toBe(200);
+    const to = from.replace(/^frc/, "ftc");
+    const moved = await g3id(`/api/internal/teams/${from}/move`, { method: "POST", body: { to } });
+    expect(moved.status).toBe(200);
+    expect((await g3id("/auth/me", { cookie })).status).toBe(401);
+  });
+
+  it("stops counting a member's session once they're turned away or deleted", async () => {
+    for (const change of [{ status: "rejected" }, { deletedAt: 1 }] as const) {
+      const id = await createUser();
+      const cookie = await sessionCookie(id);
+      expect((await g3id("/auth/me", { cookie })).status).toBe(200);
+      await createDb(testEnv.DB).update(coreUsers).set(change).where(eq(coreUsers.id, id));
+      expect((await g3id("/auth/me", { cookie })).status).toBe(401);
+    }
   });
 });

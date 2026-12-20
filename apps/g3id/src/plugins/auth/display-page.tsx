@@ -5,8 +5,8 @@ import { api } from "../../lib/api";
 
 // What a box's display shows when it can't show its screen (the worker's routes/auth/display.ts):
 // why, in words people near it and the admin who comes to look can act on. It never offers a
-// sign-in: nobody can sign in at a display. The box opens the screen again by itself once an admin
-// saves it on the box's page.
+// sign-in: nobody can sign in at a display. The box signs in again by itself (a new code from Edge,
+// within 10 minutes) unless its admin is no longer one; then once an admin saves its screen again.
 
 type Reason = "address" | "app_off" | "admin" | "ended";
 
@@ -15,13 +15,13 @@ const BOXES = "the box's page (Admin → Boxes)";
 function message(reason: Reason, app: string | null, adminName: string | null): string {
   switch (reason) {
     case "admin":
-      return `${adminName ?? "The admin who chose its screen"}${adminName ? ", who chose its screen," : ""} is no longer an admin of the team. An admin can choose the screen again on ${BOXES} to sign it in as them.`;
+      return `${adminName ?? "The admin who chose its screen"}${adminName ? ", who chose its screen," : ""} is no longer an admin of the team. An admin can choose its screen again on ${BOXES} to sign it in again.`;
     case "app_off":
       return `${app ?? "Its screen's app"} is switched off for the team. An admin can switch it on in Manage Apps, or choose another screen on ${BOXES}.`;
     case "address":
-      return `Its screen changed, and the box is getting the new one. If this stays for more than a few minutes, an admin can choose its screen again on ${BOXES}.`;
+      return `Its sign-in link was already used or too old. The box gets a new one and signs in again by itself within a few minutes. If this stays, an admin can choose its screen again on ${BOXES}.`;
     default:
-      return `Its sign-in ended. An admin can choose its screen again on ${BOXES}.`;
+      return `Its sign-in ended (it lasts 30 days, and ends when its screen changes). The box signs in again by itself within 10 minutes. If this stays, an admin can choose its screen again on ${BOXES}.`;
   }
 }
 

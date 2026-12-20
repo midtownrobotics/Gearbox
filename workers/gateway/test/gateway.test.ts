@@ -218,12 +218,26 @@ describe("sessions and identity", () => {
     });
   });
 
-  it("lets a box's display call only its screen's apps, ID and the platform", async () => {
-    for (const name of ["pit", "schedule", "id", "platform"] as const) {
+  it("lets a box's display call only its screen's apps, ID and the platform's list of apps", async () => {
+    for (const name of ["pit", "schedule", "id"] as const) {
       expect(await api(`${app(ours, name)}/api/me`, "display")).toMatchObject({
         user: "u-ours",
         sessionType: "display",
       });
+    }
+    expect(await api(`${app(ours, "platform")}/api/team/apps`, "display")).toMatchObject({
+      sessionType: "display",
+    });
+    for (const [path, method] of [
+      ["/api/me", "GET"],
+      ["/api/team/apps", "POST"],
+      ["/api/team/reports/reporter", "GET"],
+    ] as const) {
+      const res = await gateway(`${app(ours, "platform")}${path}`, {
+        method,
+        headers: { Cookie: "__Host-g3_session=display" },
+      });
+      expect([path, method, res.status]).toEqual([path, method, 403]);
     }
     for (const name of ["orders", "inventory", "attendance", "shop"] as const) {
       const res = await gateway(`${app(ours, name)}/api/me`, {

@@ -68,7 +68,7 @@ export function createAgentApp(
       displays ? c.json(await displays.statusView()) : c.notFound(),
     )
     // What the desktop's session helper opens (core/desktop-run.ts, run as the signed-in user):
-    // the displays' addresses, which for a screen that signs in hold its sign-in token. No key
+    // the displays' addresses, which for a screen that signs in hold its sign-in code. No key
     // (the helper has none), but only by the agent's own local name: a web page whose address
     // was pointed at 127.0.0.1 (DNS rebinding) comes with its own name and gets nothing.
     .get("/screen/displays", (c) => {

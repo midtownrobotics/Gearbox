@@ -61,8 +61,13 @@ export const edgeBoxDisplays = sqliteTable(
     url: text("url"),
     rotation: integer("rotation").notNull().default(0),
     touchscreen: text("touchscreen"),
-    /** For a screen that signs in (migration 0014): ID's /auth/display takes it. */
+    /**
+     * For a screen that signs in: a one-time code ID's /auth/display takes (migrations 0014, 0015;
+     * lib/display-sign-in.ts), good until `signInCodeExpiresAt` and spent once `signInCodeUsedAt`.
+     */
     signInToken: text("sign_in_token"),
+    signInCodeExpiresAt: integer("sign_in_code_expires_at"),
+    signInCodeUsedAt: integer("sign_in_code_used_at"),
     assignedBy: text("assigned_by").notNull(),
     assignedByName: text("assigned_by_name").notNull(),
     assignedAt: integer("assigned_at").notNull(),

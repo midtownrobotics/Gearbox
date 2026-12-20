@@ -131,6 +131,21 @@ export const coreUserIdentities = sqliteTable(
   ],
 );
 
+/** A box's display's sessions (migration 0031, lib/display-sessions.ts). */
+export const displaySessions = sqliteTable(
+  "display_sessions",
+  {
+    sessionId: text("session_id").primaryKey(),
+    teamId: text("team_id")
+      .notNull()
+      .references(() => teams.id),
+    boxId: text("box_id").notNull(),
+    output: text("output").notNull(),
+    createdAt: integer("created_at").notNull(),
+  },
+  (t) => [index("display_sessions_display").on(t.teamId, t.boxId, t.output, t.createdAt)],
+);
+
 export const coreSessions = sqliteTable("core_sessions", {
   id: text("id").primaryKey(),
   userId: text("user_id")

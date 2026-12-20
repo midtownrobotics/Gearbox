@@ -452,15 +452,18 @@ type Identity = {
 const MAX_SESSION_COOKIES = 3;
 
 /** Every page calls these: who's signed in, the team's look, its apps. */
-const EVERY_DISPLAY_CALLS: ReadonlySet<Worker> = new Set(["id", "platform"]);
-
 /**
- * Whether a box's display (G3ID's lib/display-sessions.ts) may call this app's API: only its own
- * screen's app, the apps that screen reads from, ID and the platform. Anyone else may call any.
+ * Whether a box's display (G3ID's lib/display-sessions.ts) may make this call: its own screen's
+ * app and the apps that screen reads from; ID, which answers it only who it is; and from the
+ * platform only the team's apps, which every page reads. Anyone else may call any.
  */
-function displayMayCall(user: Identity, app: Worker): boolean {
+function displayMayCall(user: Identity, target: Target, method: string): boolean {
   if (user.sessionType !== "display") return true;
-  return EVERY_DISPLAY_CALLS.has(app) || (user.displayApps ?? []).includes(app);
+  if (target.app === "id") return true;
+  if (target.app === "platform") {
+    return (method === "GET" || method === "HEAD") && /^\/api\/team\/apps\/?$/.test(target.rest);
+  }
+  return (user.displayApps ?? []).includes(target.app);
 }
 
 async function loadIdentity(env: Env, sessionCookie: string): Promise<Identity | null> {
@@ -671,7 +674,7 @@ export default {
       }
       if (user && team !== null) {
         if (user.teamId === team) {
-          if (!displayMayCall(user, target.app)) {
+          if (!displayMayCall(user, target, request.method)) {
             return json(403, "Not allowed from this display.");
           }
           headers.set(IDENTITY_HEADERS.user, user.id);

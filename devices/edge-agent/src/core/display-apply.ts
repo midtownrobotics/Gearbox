@@ -138,7 +138,7 @@ function writeIfChanged(path: string, text: string, mode: number) {
 }
 
 /**
- * display.json holds the screens' addresses, and a screen that signs in has its sign-in token in
+ * display.json holds the screens' addresses, and a screen that signs in has its sign-in code in
  * its address: only root and the display user may read it (written 0600, then given to the display
  * user's group). If the group can't be set, it stays readable by all, so the screens still show.
  */

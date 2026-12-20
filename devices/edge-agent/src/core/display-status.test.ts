@@ -130,11 +130,15 @@ describe("a desktop's report", () => {
   });
 });
 
-describe("a screen's sign-in token", () => {
-  const signIn = "https://1648.example.org/id/api/auth/display?box=b1&output=HDMI-A-1&token=abc123";
+describe("a screen's sign-in code", () => {
+  const signIn = "https://1648.example.org/id/api/auth/display?box=b1&output=HDMI-A-1&code=abc123";
 
   it("is left out of what the agent reports and logs", () => {
     expect(reportedUrl(signIn)).toBe(
+      "https://1648.example.org/id/api/auth/display?box=b1&output=HDMI-A-1",
+    );
+    // An older Edge's token too.
+    expect(reportedUrl(signIn.replace("code=", "token="))).toBe(
       "https://1648.example.org/id/api/auth/display?box=b1&output=HDMI-A-1",
     );
     const [status] = displayStatuses(

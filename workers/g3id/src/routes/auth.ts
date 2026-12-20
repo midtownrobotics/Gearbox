@@ -4,7 +4,7 @@ import { Hono } from "hono";
 import { createDb } from "../db";
 import { coreUserIdentities, coreUserPins, coreUsers, kioskDevices } from "../db/schema";
 import { clearSessionCookies, sessionIdOf } from "../lib/cookie";
-import { displayApps, displayMetaOf } from "../lib/display-sessions";
+import { displayApps, displayMetaOf, displayPrincipal } from "../lib/display-sessions";
 import { regeneratePinForUser } from "../lib/pin";
 import { deleteSession, isPinSession } from "../lib/session";
 import { slackForTeam } from "../lib/slack-install";
@@ -17,6 +17,34 @@ export const authRouter = new Hono<AppEnv>()
     const userId = c.get("userId") as string;
     const sessionId = await sessionIdOf(c);
     const db = createDb(c.env.DB);
+
+    // A box's display is itself, never a member (lib/display-sessions.ts): its name, its team, no
+    // email, sign-ins or roles. Its last seen is nobody's.
+    const display = await displayMetaOf(c.env, sessionId);
+    if (display) {
+      return c.json({
+        id: displayPrincipal(display.boxId, display.output),
+        teamId: display.teamId,
+        email: "",
+        displayName: display.name,
+        username: null,
+        status: "active",
+        createdAt: 0,
+        identities: [] as {
+          id: string;
+          provider: string;
+          createdAt: number;
+          providerEmail: string | null;
+          providerId: string;
+        }[],
+        isAdmin: false,
+        isMentor: false,
+        sessionType: "display" as const,
+        // The app whose screen it shows, and every app it may call (the gateway refuses it the rest).
+        displayApp: display.app,
+        displayApps: displayApps(display),
+      });
+    }
 
     const user = await db
       .select({
@@ -36,26 +64,22 @@ export const authRouter = new Hono<AppEnv>()
 
     if (!user) return c.json({ error: "User not found." }, 404);
 
-    const display = await displayMetaOf(c.env, sessionId);
-
     // Every app asks this on each call, so it's when the member last used Gearbox. Written at most
-    // once a minute, after answering; never for a box's display, which isn't the member using it.
+    // once a minute, after answering.
     const now = Math.floor(Date.now() / 1000);
-    if (!display) {
-      c.executionCtx.waitUntil(
-        db
-          .update(coreUsers)
-          .set({ lastSeenAt: now })
-          .where(
-            and(
-              eq(coreUsers.id, userId),
-              or(isNull(coreUsers.lastSeenAt), lt(coreUsers.lastSeenAt, now - 60)),
-            ),
-          )
-          .run()
-          .catch((err) => console.error("[g3id] last seen", err)),
-      );
-    }
+    c.executionCtx.waitUntil(
+      db
+        .update(coreUsers)
+        .set({ lastSeenAt: now })
+        .where(
+          and(
+            eq(coreUsers.id, userId),
+            or(isNull(coreUsers.lastSeenAt), lt(coreUsers.lastSeenAt, now - 60)),
+          ),
+        )
+        .run()
+        .catch((err) => console.error("[g3id] last seen", err)),
+    );
 
     const includeIdentities = c.req.query("includeIdentities") !== "false";
     const identities = includeIdentities
@@ -72,7 +96,7 @@ export const authRouter = new Hono<AppEnv>()
           .all()
       : [];
 
-    let sessionType: "oauth" | "pin" | "display" = display ? "display" : "oauth";
+    let sessionType: "oauth" | "pin" = "oauth";
     let kioskDeviceId: number | undefined;
 
     if (sessionId) {
@@ -112,9 +136,6 @@ export const authRouter = new Hono<AppEnv>()
       isAdmin,
       isMentor,
       sessionType,
-      // A box's display: the app whose screen it shows, and every app it may call (the gateway
-      // refuses it the rest; lib/display-sessions.ts).
-      ...(display && { displayApp: display.app, displayApps: displayApps(display) }),
       ...(kioskDeviceId && { kioskDeviceId }),
       ...(kioskDeviceName && { kioskDeviceName }),
     });

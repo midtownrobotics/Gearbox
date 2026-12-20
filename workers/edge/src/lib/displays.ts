@@ -180,7 +180,7 @@ export function agentDisplay(
       const url = signInUrl(env, teamId, {
         boxId: row.boxId,
         output: row.output,
-        token: row.signInToken,
+        code: row.signInToken,
       });
       return { ...base, show: { kind: "url", url } };
     }

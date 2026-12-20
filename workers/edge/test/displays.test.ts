@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
+import { env } from "cloudflare:test";
 import { newTeamId, teamUsers } from "@g3/testing/users";
 import { call, callAs, jsonAs } from "@g3/testing/worker";
 import { describe, expect, it } from "vitest";
@@ -49,6 +50,13 @@ async function setup() {
   });
   expect(res.status).toBe(200);
   return { team, box };
+}
+
+/** The sign-in code in the address the box gets for one of its displays. */
+async function agentCode(teamId: string, key: string, output = "HDMI-A-1"): Promise<string> {
+  const body = (await (await boxCall(teamId, key, "/agent/displays")).json()) as AgentDisplays;
+  const url = body.displays.find((d) => d.output === output)?.show.url ?? "";
+  return new URL(url).searchParams.get("code") ?? "";
 }
 
 describe("box displays", () => {
@@ -128,13 +136,17 @@ describe("box displays", () => {
     expect(url.pathname).toMatch(/\/id\/api\/auth\/display$/);
     expect(url.searchParams.get("box")).toBe(box.boxId);
     expect(url.searchParams.get("output")).toBe("HDMI-A-1");
-    const token = url.searchParams.get("token") ?? "";
+    const token = url.searchParams.get("code") ?? "";
+    // Until it's used, the box keeps the same address.
+    expect(await agentCode(team.admin.teamId, box.key)).toBe(token);
 
-    const signIn = (t: string) =>
+    const signIn = (t: string, output = "HDMI-A-1") =>
       call(`/internal/teams/${team.teamId}/displays/sign-in`, {
         method: "POST",
-        body: JSON.stringify({ boxId: box.boxId, output: "HDMI-A-1", token: t }),
+        body: JSON.stringify({ boxId: box.boxId, output, code: t }),
       });
+    const wrong = `${token.slice(0, -1)}${token.endsWith("0") ? "1" : "0"}`;
+    expect((await signIn(wrong)).status).toBe(403);
     const ok = await signIn(token);
     expect(ok.status).toBe(200);
     expect(await ok.json()).toEqual({
@@ -142,17 +154,19 @@ describe("box displays", () => {
       app: "attendance",
       path: "/kiosk",
       reads: [],
+      name: "Pit box display (HDMI-A-1)",
     });
-    const wrong = `${token.slice(0, -1)}${token.endsWith("0") ? "1" : "0"}`;
-    expect((await signIn(wrong)).status).toBe(403);
-
-    // Saved again (here as another screen that signs in): a new token, and the old one is no good.
-    await jsonAs(team.admin, path, { method: "PUT", body: { screen: "pit:monitor" } });
+    // One use only.
     expect((await signIn(token)).status).toBe(403);
-    const monitor = (await (
-      await boxCall(team.admin.teamId, box.key, "/agent/displays")
-    ).json()) as AgentDisplays;
-    const monitorToken = new URL(monitor.displays[0].show.url ?? "").searchParams.get("token");
+    // Spent and not signed in (the ID stand-in says so for HDMI-A-1): its box gets a new code.
+    const next = await agentCode(team.admin.teamId, box.key);
+    expect(next).not.toBe(token);
+    expect((await signIn(next)).status).toBe(200);
+
+    // Saved again (here as another screen that signs in): a new code, and the old one is no good.
+    await jsonAs(team.admin, path, { method: "PUT", body: { screen: "pit:monitor" } });
+    expect((await signIn(next)).status).toBe(403);
+    const monitorToken = await agentCode(team.admin.teamId, box.key);
     // The Monitor also reads who's in the pit from Schedule.
     expect(await (await signIn(monitorToken ?? "")).json()).toMatchObject({
       app: "pit",
@@ -163,6 +177,60 @@ describe("box displays", () => {
       await boxCall(team.admin.teamId, box.key, "/agent/displays")
     ).json()) as AgentDisplays;
     expect(status.displays.map((d) => d.show)).toEqual([{ kind: "status" }]);
+  });
+
+  it("keeps a signed-in display's address, and gives none to one signed out for its admin", async () => {
+    const { team, box } = await setup();
+    const signIn = (output: string, code: string) =>
+      call(`/internal/teams/${team.teamId}/displays/sign-in`, {
+        method: "POST",
+        body: JSON.stringify({ boxId: box.boxId, output, code }),
+      });
+    for (const output of ["HDMI-A-2", "DP-9"]) {
+      await jsonAs(team.admin, `/boxes/${box.boxId}/displays/${output}`, {
+        method: "PUT",
+        body: { screen: "attendance:kiosk" },
+      });
+      const code = await agentCode(team.admin.teamId, box.key, output);
+      expect((await signIn(output, code)).status).toBe(200);
+      // The ID stand-in says HDMI-A-2 is still signed in, and DP-9 signed out (its admin isn't
+      // one): neither gets a new code, so its browser isn't started again for nothing.
+      expect(await agentCode(team.admin.teamId, box.key, output)).toBe(code);
+    }
+  });
+
+  it("refuses a code past its 15 minutes, and gives the box a new one", async () => {
+    const { team, box } = await setup();
+    await jsonAs(team.admin, `/boxes/${box.boxId}/displays/HDMI-A-1`, {
+      method: "PUT",
+      body: { screen: "attendance:kiosk" },
+    });
+    const code = await agentCode(team.admin.teamId, box.key);
+    await (env as unknown as { EDGE_DB: D1Database }).EDGE_DB.prepare(
+      "UPDATE edge_box_displays SET sign_in_code_expires_at = 1 WHERE team_id = ? AND box_id = ?",
+    )
+      .bind(team.teamId, box.boxId)
+      .run();
+    const res = await call(`/internal/teams/${team.teamId}/displays/sign-in`, {
+      method: "POST",
+      body: JSON.stringify({ boxId: box.boxId, output: "HDMI-A-1", code }),
+    });
+    expect(res.status).toBe(403);
+    expect(await agentCode(team.admin.teamId, box.key)).not.toBe(code);
+  });
+
+  it("changes nothing when ID can't sign the display out", async () => {
+    const { team, box } = await setup();
+    const path = `/boxes/${box.boxId}/displays/DP-DOWN`;
+    await jsonAs(team.admin, path, { method: "PUT", body: { screen: "attendance:kiosk" } });
+    const put = await callAs(team.admin, path, { method: "PUT", body: { screen: "edge:status" } });
+    expect(put.status).toBe(503);
+    expect((await callAs(team.admin, path, { method: "DELETE" })).status).toBe(503);
+    expect((await callAs(team.admin, `/boxes/${box.boxId}`, { method: "DELETE" })).status).toBe(
+      503,
+    );
+    const listing = await jsonAs<Listing>(team.admin, `/boxes/${box.boxId}/displays`);
+    expect(listing.displays.map((d) => d.screen)).toEqual(["attendance:kiosk"]);
   });
 
   it("says when a display that signs in was signed out, and why", async () => {

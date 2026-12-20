@@ -1,74 +1,114 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-import { eq } from "drizzle-orm";
+import { and, desc, eq, inArray } from "drizzle-orm";
 import type { Context } from "hono";
 import { getCookie, setCookie } from "hono/cookie";
 import { createDb } from "../db";
-import { coreUsers } from "../db/schema";
+import { coreSessions, coreUsers, displaySessions } from "../db/schema";
 import type { AppEnv } from "../types";
 import { isHttps } from "./cookie";
-import { createSession, deleteSession } from "./session";
+import { newId } from "./id";
+import { deleteSession } from "./session";
 
 // Sessions for a box's display (docs/roadmap/edge.md, E.12, "Signing a screen in"): a screen that
-// needs someone signed in (Attendance's QR codes, Pit's Monitor) opens ID's GET /auth/display with
-// the display's sign-in token, which Edge checks (routes/auth/display.ts). The session acts as the
-// admin who chose the screen, but is never admin or mentor and only reads (GET): `@g3/auth` and
-// ID's middleware refuse anything else, and the gateway refuses it every app's API but its own,
-// the screen's `reads`, ID's and the platform's (displayApps). Edge ends a display's sessions when
-// its screen changes or the box is removed (DELETE /internal/teams/:id/display-sessions/:boxId/:output).
+// needs someone signed in (Attendance's QR codes, Pit's Monitor) opens ID's GET /auth/display with a
+// one-time code, which Edge checks (routes/auth/display.ts). The display acts as itself
+// (`display-<box>-<output>`), never as a member: an admin chose its screen and vouches for it, and
+// it works only while they're an active admin. It only reads (GET): `@g3/auth` and ID's middleware
+// refuse anything else, ID answers it only `/auth/me`, and the gateway refuses it every app's API
+// but its own, the screen's `reads`, ID's and the platform's list of apps (displayApps). Each
+// session is a row in `display_sessions` (migration 0031), so Edge ends them all when its screen
+// changes or the box is removed (DELETE /internal/teams/:id/display-sessions/:boxId/:output).
 
-/** A year: the display keeps its session until its screen changes. */
-const DISPLAY_TTL = 365 * 24 * 60 * 60;
-/** The sessions kept per display: Cog starts again (and signs in again) now and then. */
+/** 30 days: then the box signs it in again by itself, with a new code from Edge. */
+export const DISPLAY_TTL = 30 * 24 * 60 * 60;
+/** The sessions kept per display: Cog starts again (and may sign in again) now and then. */
 const MAX_PER_DISPLAY = 5;
 
 export type DisplayMeta = {
   sessionType: "display";
+  teamId: string;
+  /** The admin who chose its screen: it works only while they're an active admin. */
+  adminId: string;
+  /** What `/auth/me` calls it ("Shop TV's display"). */
+  name: string;
   app: string;
-  /** Other apps the screen's page reads from (an older session has none). */
-  reads?: string[];
+  /** Its screen's page in the app, which /auth/display opens again while it's signed in. */
+  path: string;
+  /** Other apps the screen's page reads from. */
+  reads: string[];
   boxId: string;
   output: string;
 };
 
-const listKey = (teamId: string, boxId: string, output: string) =>
-  `display-sessions:${teamId}:${boxId}:${output}`;
+/** Who a display is to every app: itself, never a member. */
+export const displayPrincipal = (boxId: string, output: string) => `display-${boxId}-${output}`;
 
-async function listed(env: AppEnv["Bindings"], key: string): Promise<string[]> {
-  try {
-    const value = JSON.parse((await env.SESSIONS.get(key)) ?? "[]");
-    return Array.isArray(value) ? value.filter((v) => typeof v === "string") : [];
-  } catch {
-    return [];
-  }
-}
+const ofDisplay = (teamId: string, boxId: string, output: string) =>
+  and(
+    eq(displaySessions.teamId, teamId),
+    eq(displaySessions.boxId, boxId),
+    eq(displaySessions.output, output),
+  );
 
-/** A new session for one of a box's displays, acting as `userId` for `app`. */
+/** A new session for one of a box's displays. */
 export async function createDisplaySession(
   env: AppEnv["Bindings"],
-  teamId: string,
-  userId: string,
   display: Omit<DisplayMeta, "sessionType">,
 ): Promise<string> {
-  const sessionId = await createSession(userId, env, DISPLAY_TTL);
+  const db = createDb(env.DB);
+  const sessionId = newId();
+  const now = Math.floor(Date.now() / 1000);
   const meta: DisplayMeta = { sessionType: "display", ...display };
-  await env.SESSIONS.put(`session:${sessionId}:meta`, JSON.stringify(meta), {
-    expirationTtl: DISPLAY_TTL,
-  });
-  const key = listKey(teamId, display.boxId, display.output);
-  const sessions = [...(await listed(env, key)), sessionId];
-  const old = sessions.splice(0, Math.max(0, sessions.length - MAX_PER_DISPLAY));
-  await Promise.all([
-    env.SESSIONS.put(key, JSON.stringify(sessions), { expirationTtl: DISPLAY_TTL }),
-    ...old.map((id) => deleteSession(id, env)),
-    // Signed in again: whatever signed it out before no longer holds.
-    env.SESSIONS.delete(signedOutKey(teamId, display.boxId, display.output)),
+  await db.batch([
+    db.insert(coreSessions).values({
+      id: sessionId,
+      userId: display.adminId,
+      expiresAt: now + DISPLAY_TTL,
+      createdAt: now,
+    }),
+    db.insert(displaySessions).values({
+      sessionId,
+      teamId: display.teamId,
+      boxId: display.boxId,
+      output: display.output,
+      createdAt: now,
+    }),
   ]);
+  await Promise.all([
+    env.SESSIONS.put(`session:${sessionId}`, displayPrincipal(display.boxId, display.output), {
+      expirationTtl: DISPLAY_TTL,
+    }),
+    env.SESSIONS.put(`session:${sessionId}:meta`, JSON.stringify(meta), {
+      expirationTtl: DISPLAY_TTL,
+    }),
+    // Signed in again: whatever signed it out before no longer holds.
+    env.SESSIONS.delete(signedOutKey(display.teamId, display.boxId, display.output)),
+  ]);
+  // Only the newest few.
+  const old = await db
+    .select({ sessionId: displaySessions.sessionId })
+    .from(displaySessions)
+    .where(ofDisplay(display.teamId, display.boxId, display.output))
+    .orderBy(desc(displaySessions.createdAt), desc(displaySessions.sessionId))
+    .limit(100)
+    .offset(MAX_PER_DISPLAY);
+  await endSessions(
+    env,
+    old.map((r) => r.sessionId),
+  );
   return sessionId;
+}
+
+/** Ends these display sessions: their KV entries and rows. */
+async function endSessions(env: AppEnv["Bindings"], ids: string[]) {
+  if (!ids.length) return;
+  await Promise.all(ids.map((id) => deleteSession(id, env)));
+  await createDb(env.DB).delete(displaySessions).where(inArray(displaySessions.sessionId, ids));
 }
 
 /**
  * Ends every session of one of a box's displays, and forgets why it was signed out (Edge calls this
- * when its screen is saved, cleared or its box removed: a new start). Safe to run again.
+ * before its screen is saved or cleared or its box removed: a new start). Safe to run again.
  */
 export async function endDisplaySessions(
   env: AppEnv["Bindings"],
@@ -86,15 +126,42 @@ async function endSessionsOnly(
   boxId: string,
   output: string,
 ) {
-  const key = listKey(teamId, boxId, output);
-  const sessions = await listed(env, key);
-  await Promise.all([...sessions.map((id) => deleteSession(id, env)), env.SESSIONS.delete(key)]);
+  const rows = await createDb(env.DB)
+    .select({ sessionId: displaySessions.sessionId })
+    .from(displaySessions)
+    .where(ofDisplay(teamId, boxId, output))
+    .all();
+  await endSessions(
+    env,
+    rows.map((r) => r.sessionId),
+  );
+}
+
+/**
+ * Whether a display has a session that's still signed in. Edge asks before giving its box a new
+ * code: one that's signed in keeps the address it has, so its browser isn't started again.
+ */
+export async function displayLive(
+  env: AppEnv["Bindings"],
+  teamId: string,
+  boxId: string,
+  output: string,
+): Promise<boolean> {
+  const rows = await createDb(env.DB)
+    .select({ sessionId: displaySessions.sessionId })
+    .from(displaySessions)
+    .where(ofDisplay(teamId, boxId, output))
+    .all();
+  for (const { sessionId } of rows) {
+    if (await env.SESSIONS.get(`session:${sessionId}`)) return true;
+  }
+  return false;
 }
 
 /**
  * Why a display was signed out, for the display itself (ID's /display page) and the box's page in
  * Portal: the admin who chose its screen is no longer an active admin (`admin`). Kept until its
- * screen is saved again or a year passes.
+ * screen is saved again or it signs in again.
  */
 export type SignedOut = { reason: "admin"; adminName: string | null; at: number };
 
@@ -112,7 +179,7 @@ export async function signDisplayOut(
   await endSessionsOnly(env, teamId, boxId, output);
   const value: SignedOut = { ...why, at: Math.floor(Date.now() / 1000) };
   await env.SESSIONS.put(signedOutKey(teamId, boxId, output), JSON.stringify(value), {
-    expirationTtl: DISPLAY_TTL,
+    expirationTtl: MARK_TTL,
   });
 }
 
@@ -136,8 +203,7 @@ export async function displaySignedOut(
 /**
  * A cookie saying this browser is one of a box's displays (`<box> <output>`, nothing secret), so
  * once it's signed out, ID's sign-in page shows why instead of a sign-in nobody at a display can
- * use. Set once its token checks out; kept 400 days (the most a browser keeps one), past the
- * year-long session.
+ * use. Set once its code checks out; kept 400 days, the most a browser keeps one.
  */
 const markName = (url: string) => (isHttps(url) ? "__Host-g3_display" : "g3_display");
 const MARK_TTL = 400 * 24 * 60 * 60;
@@ -163,7 +229,7 @@ export function markedDisplay(c: Context<AppEnv>): { boxId: string; output: stri
  * The apps a display's session may call, its own first: the gateway refuses it every other app's
  * API but ID's and the platform's, which every page uses.
  */
-export const displayApps = (meta: DisplayMeta): string[] => [meta.app, ...(meta.reads ?? [])];
+export const displayApps = (meta: DisplayMeta): string[] => [meta.app, ...meta.reads];
 
 /** The session's metadata, if it's a display's. */
 export async function displayMetaOf(
@@ -173,16 +239,18 @@ export async function displayMetaOf(
   if (!sessionId) return null;
   try {
     const meta = JSON.parse((await env.SESSIONS.get(`session:${sessionId}:meta`)) ?? "null");
-    return meta?.sessionType === "display" ? (meta as DisplayMeta) : null;
+    // A display session from before it acted as itself (no `adminId`) counts as none.
+    return meta?.sessionType === "display" && typeof meta.adminId === "string"
+      ? (meta as DisplayMeta)
+      : null;
   } catch {
     return null;
   }
 }
 
 /**
- * The admin a display acts as, and whether they still are an active admin: a display is signed
- * out once the admin who chose its screen leaves, is demoted or is turned away. Null when the
- * account is gone.
+ * The admin who chose a display's screen, and whether they still are an active admin: a display
+ * is signed out once they leave, are demoted or are turned away. Null when the account is gone.
  */
 export async function displayAdmin(
   env: AppEnv["Bindings"],
