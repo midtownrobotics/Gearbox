@@ -61,6 +61,8 @@ export const manifest = defineManifest({
       // Always full screen: no bar, no Full screen button.
       source: { kind: "page", path: "/monitor?fullscreen" },
       session: "display",
+      // Who's in the pit now (shared/in-the-pit.tsx).
+      reads: ["schedule"],
       input: "none",
     },
   ],

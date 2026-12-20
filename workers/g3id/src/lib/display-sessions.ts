@@ -6,15 +6,23 @@ import { createSession, deleteSession } from "./session";
 // needs someone signed in (Attendance's QR codes, Pit's Monitor) opens ID's GET /auth/display with
 // the display's sign-in token, which Edge checks (routes/auth/display.ts). The session acts as the
 // admin who chose the screen, but is never admin or mentor and only reads (GET): `@g3/auth` and
-// ID's middleware refuse anything else. Edge ends a display's sessions when its screen changes or
-// the box is removed (DELETE /internal/teams/:id/display-sessions/:boxId/:output).
+// ID's middleware refuse anything else, and the gateway refuses it every app's API but its own,
+// the screen's `reads`, ID's and the platform's (displayApps). Edge ends a display's sessions when
+// its screen changes or the box is removed (DELETE /internal/teams/:id/display-sessions/:boxId/:output).
 
 /** A year: the display keeps its session until its screen changes. */
 const DISPLAY_TTL = 365 * 24 * 60 * 60;
 /** The sessions kept per display: Cog starts again (and signs in again) now and then. */
 const MAX_PER_DISPLAY = 5;
 
-export type DisplayMeta = { sessionType: "display"; app: string; boxId: string; output: string };
+export type DisplayMeta = {
+  sessionType: "display";
+  app: string;
+  /** Other apps the screen's page reads from (an older session has none). */
+  reads?: string[];
+  boxId: string;
+  output: string;
+};
 
 const listKey = (teamId: string, boxId: string, output: string) =>
   `display-sessions:${teamId}:${boxId}:${output}`;
@@ -61,6 +69,12 @@ export async function endDisplaySessions(
   const sessions = await listed(env, key);
   await Promise.all([...sessions.map((id) => deleteSession(id, env)), env.SESSIONS.delete(key)]);
 }
+
+/**
+ * The apps a display's session may call, its own first: the gateway refuses it every other app's
+ * API but ID's and the platform's, which every page uses.
+ */
+export const displayApps = (meta: DisplayMeta): string[] => [meta.app, ...(meta.reads ?? [])];
 
 /** The session's metadata, if it's a display's. */
 export async function displayMetaOf(

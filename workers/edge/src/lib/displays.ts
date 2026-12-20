@@ -33,6 +33,7 @@ export type CatalogScreen = {
   summary: string;
   source: AppScreen["source"] | { kind: "status" } | { kind: "url" };
   session: AppScreen["session"];
+  reads?: AppScreen["reads"];
   input: AppScreen["input"];
 };
 

@@ -271,7 +271,8 @@ export const agentDisplaysRouter = new Hono<AppEnv>().get("/", requireAgentKey, 
 
 /**
  * ID asking whether a display may sign in (workers/g3id/src/routes/auth/display.ts): its token,
- * a screen that signs in, of an app the team has on. Answers who it acts as and what it opens.
+ * a screen that signs in, of an app the team has on. Answers who it acts as, what it opens and
+ * which other apps its page reads from.
  */
 export const displaySignInRouter = new Hono<AppEnv>().post(
   "/teams/:teamId/displays/sign-in",
@@ -296,6 +297,11 @@ export const displaySignInRouter = new Hono<AppEnv>().post(
     const screen = (await teamScreens(c.env, teamId)).get(row.screen);
     if (screen?.session !== "display" || screen.source.kind !== "page") return refused();
     if ((await teamHasApp(c.env, teamId, screen.app)) === false) return refused();
-    return c.json({ userId: row.assignedBy, app: screen.app, path: screen.source.path });
+    return c.json({
+      userId: row.assignedBy,
+      app: screen.app,
+      path: screen.source.path,
+      reads: screen.reads ?? [],
+    });
   },
 );

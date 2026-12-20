@@ -13,7 +13,7 @@ import type { AppEnv } from "../../types";
 // address, as the screen's address. Edge says whether the token is the display's and what it
 // shows; ID makes the session, sets its cookie on this address and opens the screen.
 
-type SignIn = { userId: string; app: AppName; path: string };
+type SignIn = { userId: string; app: AppName; path: string; reads?: unknown };
 
 /** A year, like the session. */
 const YEAR_S = 365 * 24 * 60 * 60;
@@ -52,6 +52,9 @@ export const displayAuthRouter = new Hono<AppEnv>().get("/display", async (c) =>
 
   const sessionId = await createDisplaySession(c.env, team, user.id, {
     app: signIn.app,
+    reads: Array.isArray(signIn.reads)
+      ? signIn.reads.filter((a): a is string => typeof a === "string")
+      : [],
     boxId,
     output,
   });

@@ -4,7 +4,7 @@ import { Hono } from "hono";
 import { createDb } from "../db";
 import { coreUserIdentities, coreUserPins, coreUsers, kioskDevices } from "../db/schema";
 import { clearSessionCookies, sessionIdOf } from "../lib/cookie";
-import { displayMetaOf } from "../lib/display-sessions";
+import { displayApps, displayMetaOf } from "../lib/display-sessions";
 import { regeneratePinForUser } from "../lib/pin";
 import { deleteSession, isPinSession } from "../lib/session";
 import { slackForTeam } from "../lib/slack-install";
@@ -112,8 +112,9 @@ export const authRouter = new Hono<AppEnv>()
       isAdmin,
       isMentor,
       sessionType,
-      // A box's display: the app whose screen it shows (lib/display-sessions.ts).
-      ...(display && { displayApp: display.app }),
+      // A box's display: the app whose screen it shows, and every app it may call (the gateway
+      // refuses it the rest; lib/display-sessions.ts).
+      ...(display && { displayApp: display.app, displayApps: displayApps(display) }),
       ...(kioskDeviceId && { kioskDeviceId }),
       ...(kioskDeviceName && { kioskDeviceName }),
     });

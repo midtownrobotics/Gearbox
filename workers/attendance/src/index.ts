@@ -56,11 +56,11 @@ base.use(
   }),
 );
 
-/** The signed-in user's team's records. */
 /** A box's display showing the QR codes (Edge's screen `attendance:kiosk`): it may read the code. */
 const isKioskDisplay = (c: Context<AppEnv>) =>
   c.get("sessionType") === "display" && c.get("displayApp") === "attendance";
 
+/** The signed-in user's team's records. */
 const teamDb = (c: Context<AppEnv>) => new AttendanceDb(c.env.ATTENDANCE_DB, c.get("teamId"));
 
 async function listOpenSessions(store: AttendanceDb) {

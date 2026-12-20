@@ -123,8 +123,14 @@ export type AppScreen = {
    * is under `/screen`, the only part of the service the display reaches).
    */
   source: { kind: "page"; path: string } | { kind: "service"; service: string; path: string };
-  /** "display": signed in as the box's display (a later step); "none": a page anyone may see. */
+  /**
+   * "display": signed in as the box's display, which only reads, and only from its own app, the
+   * apps in `reads`, ID and the platform (the gateway refuses the rest); "none": a page anyone may
+   * see.
+   */
   session: "display" | "none";
+  /** A "display" screen's page also reads from these apps' APIs (Pit's Monitor: Schedule). */
+  reads?: AppName[];
   /** "touch": people use it with a touchscreen; "none": it only shows. */
   input: "touch" | "none";
 };

@@ -130,13 +130,27 @@ describe("box displays", () => {
       });
     const ok = await signIn(token);
     expect(ok.status).toBe(200);
-    expect(await ok.json()).toEqual({ userId: team.admin.id, app: "attendance", path: "/kiosk" });
+    expect(await ok.json()).toEqual({
+      userId: team.admin.id,
+      app: "attendance",
+      path: "/kiosk",
+      reads: [],
+    });
     const wrong = `${token.slice(0, -1)}${token.endsWith("0") ? "1" : "0"}`;
     expect((await signIn(wrong)).status).toBe(403);
 
     // Saved again (here as another screen that signs in): a new token, and the old one is no good.
     await jsonAs(team.admin, path, { method: "PUT", body: { screen: "pit:monitor" } });
     expect((await signIn(token)).status).toBe(403);
+    const monitor = (await (
+      await boxCall(team.admin.teamId, box.key, "/agent/displays")
+    ).json()) as AgentDisplays;
+    const monitorToken = new URL(monitor.displays[0].show.url ?? "").searchParams.get("token");
+    // The Monitor also reads who's in the pit from Schedule.
+    expect(await (await signIn(monitorToken ?? "")).json()).toMatchObject({
+      app: "pit",
+      reads: ["schedule"],
+    });
     await jsonAs(team.admin, path, { method: "PUT", body: { screen: "edge:status" } });
     const status = (await (
       await boxCall(team.admin.teamId, box.key, "/agent/displays")

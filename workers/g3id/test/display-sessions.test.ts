@@ -29,6 +29,18 @@ describe("display sessions", () => {
       isMentor: false,
       sessionType: "display",
       displayApp: "attendance",
+      displayApps: ["attendance"],
+    });
+  });
+
+  it("names every app a display may call: its screen's and what that screen reads", async () => {
+    const adminId = await createUser({ isAdmin: true });
+    const res = await signIn(`pit:${adminId}`);
+    expect(res.headers.get("Location")).toMatch(/\/pit\/monitor\?fullscreen$/);
+    const cookie = cookieFrom(res) ?? "";
+    expect(await (await g3id("/auth/me", { cookie })).json()).toMatchObject({
+      displayApp: "pit",
+      displayApps: ["pit", "schedule"],
     });
   });
 

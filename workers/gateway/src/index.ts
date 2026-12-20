@@ -136,7 +136,7 @@ export const IDENTITY_HEADERS = {
   team: "X-Team-Id",
   /** The signed-in user, when their session belongs to that team. */
   user: "X-User-Id",
-  /** "oauth", or "pin" on a shop kiosk. */
+  /** "oauth", "pin" on a shop kiosk, or "display" on a box's display. */
   sessionType: "X-Session-Type",
   /** Comma-separated: "admin", "mentor" (never on a kiosk PIN session). */
   roles: "X-User-Roles",
@@ -444,7 +444,21 @@ type Identity = {
   sessionType?: "oauth" | "pin" | "display";
   isAdmin?: boolean;
   isMentor?: boolean;
+  /** A box's display: the apps whose APIs it may call (its screen's app and what that reads). */
+  displayApps?: string[];
 };
+
+/** Every page calls these: who's signed in, the team's look, its apps. */
+const EVERY_DISPLAY_CALLS: ReadonlySet<Worker> = new Set(["id", "platform"]);
+
+/**
+ * Whether a box's display (G3ID's lib/display-sessions.ts) may call this app's API: only its own
+ * screen's app, the apps that screen reads from, ID and the platform. Anyone else may call any.
+ */
+function displayMayCall(user: Identity, app: Worker): boolean {
+  if (user.sessionType !== "display") return true;
+  return EVERY_DISPLAY_CALLS.has(app) || (user.displayApps ?? []).includes(app);
+}
 
 async function loadIdentity(env: Env, sessionCookie: string): Promise<Identity | null> {
   const res = await env.G3ID.fetch(
@@ -645,6 +659,9 @@ export default {
           loadIdentity(env, `${SESSION_COOKIE}=${session}`),
         );
         if (user && user.teamId === team) {
+          if (!displayMayCall(user, target.app)) {
+            return json(403, "Not allowed from this display.");
+          }
           headers.set(IDENTITY_HEADERS.user, user.id);
           headers.set(IDENTITY_HEADERS.sessionType, user.sessionType ?? "oauth");
           const roles = [user.isAdmin && "admin", user.isMentor && "mentor"].filter(Boolean);

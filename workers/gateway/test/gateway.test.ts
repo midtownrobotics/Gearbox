@@ -218,6 +218,23 @@ describe("sessions and identity", () => {
     });
   });
 
+  it("lets a box's display call only its screen's apps, ID and the platform", async () => {
+    for (const name of ["pit", "schedule", "id", "platform"] as const) {
+      expect(await api(`${app(ours, name)}/api/me`, "display")).toMatchObject({
+        user: "u-ours",
+        sessionType: "display",
+      });
+    }
+    for (const name of ["orders", "inventory", "attendance", "shop"] as const) {
+      const res = await gateway(`${app(ours, name)}/api/me`, {
+        headers: { Cookie: "__Host-g3_session=display" },
+      });
+      expect(res.status).toBe(403);
+    }
+    // Pages aren't APIs: they carry nothing the display couldn't see.
+    expect((await routed(`${app(ours, "orders")}/`)).app).toBe("ORDERS");
+  });
+
   it("drops another team's session, so its member is signed out here", async () => {
     expect(await api(`${app(ours, "orders")}/api/me`, "theirs")).toMatchObject({
       user: null,
