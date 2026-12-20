@@ -306,6 +306,9 @@ export class Supervisor {
       ),
     );
     const wanted = all.filter((s) => !s.external);
+    // A service this box no longer runs has no problem to show (an old failed download, say).
+    const listed = new Set(all.map((s) => s.name));
+    for (const name of this.problems.keys()) if (!listed.has(name)) this.problems.delete(name);
     await this.applyExternal(all.filter((s) => s.external));
     const names = new Set(wanted.map((s) => s.name));
     for (const [name, svc] of this.services) {
@@ -498,7 +501,12 @@ export class Supervisor {
     const res = await fetch(`${this.config.workerUrl}/agent/services/${want.name}/download`, {
       headers: this.headers(),
     });
-    if (!res.ok) throw new Error(`its download answered HTTP ${res.status}`);
+    if (!res.ok) {
+      // Edge's reason when it gives one ("The app's server didn't give its bundle.").
+      const body = (await res.json().catch(() => null)) as { error?: unknown } | null;
+      const reason = typeof body?.error === "string" ? body.error.slice(0, 200) : null;
+      throw new Error(`its download answered HTTP ${res.status}${reason ? `: ${reason}` : ""}`);
+    }
     const bytes = new Uint8Array(await res.arrayBuffer());
     const sha = createHash("sha256").update(bytes).digest("hex");
     if (sha !== want.sha256) throw new Error("its download is damaged (the SHA-256 doesn't match)");
