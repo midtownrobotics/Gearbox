@@ -411,7 +411,7 @@ After Phase 3 every app serves any number of teams from one deployment, and noth
 | 8 | Edge | 11 | Done for Phase 3: the data cap is the team's setting (G3's 50 GB stays G3's; a new team starts with none), each box has its own key (made on the Edge Box page, stored hashed) in place of the shared `EDGE_AGENT_KEY`, and days are counted in the box's own time zone, which the agent reports. Which services run on which box is E.5 | **Done: E.1 and E.2** (taken before Scouting and Portal). See "Edge: boxes and the services apps run on them" |
 | 9 | Inventory | 9 | None: fields, locations, robots and subsystems are rows a team makes on Settings or loads from a setup file (`workers/inventory/content/starter-setup.json` is the starter) | **Done.** Built for this from the start: all nine tables are team data. `team_id` on each (migration `0003`); `intake_receipts.source_key` is now unique within a team. Its hand-written stock SQL moved to Drizzle with `inTeam`/`withTeam`, keeping its guards (stock never below zero, "only if the row still exists", all-or-nothing batches), with direct tests of those guards; the tenancy lint also checks aliased tables in subqueries. Orders sends deliveries with the member's team (`forwardIdentity`). Isolation test. Settings is for G3ID admins until team roles reach apps |
 
-Core apps must not depend on Edge. Orders part lookup and Shop printing become optional providers: a team whose Edge box is connected gets both from it, and a team without one enters part details by hand and sees no print button. Part lookup now reads REV and Shopify stores (most FRC vendors) straight from the vendor, so only other sites, such as Amazon, McMaster and DigiKey, need the box.
+Core apps must not depend on Edge (a rule until 26 December 2026, when it was dropped so Pit's match logs can come only from a box: `pit-log-service.md`). Orders part lookup and Shop printing become optional providers: a team whose Edge box is connected gets both from it, and a team without one enters part details by hand and sees no print button. Part lookup now reads REV and Shopify stores (most FRC vendors) straight from the vendor, so only other sites, such as Amazon, McMaster and DigiKey, need the box.
 
 ### Shared pieces built once
 
@@ -523,7 +523,7 @@ Steps E.0 to E.8 are done (the box link, team-scoped data, a key per box; many b
 
 ## Pit log downloader
 
-A tool a team runs on a computer in the pit: when the computer joins the robot's network, it copies the robot's AdvantageKit match logs off the roboRIO and, if the team gives it one, uploads them to the team's Google Drive folder. It used to be its own repository with G3's team number and Drive folder in its code. It's optional, like Edge: Pit must keep working without it.
+A tool a team runs on a computer in the pit: when the computer joins the robot's network, it copies the robot's AdvantageKit match logs off the roboRIO and, if the team gives it one, uploads them to the team's Google Drive folder. It used to be its own repository with G3's team number and Drive folder in its code. Pit kept working without it; from L.6 it runs only on an edge box, and the laptop goes.
 
 | Step | Change | Where | Status |
 | --- | --- | --- | --- |
@@ -532,6 +532,7 @@ A tool a team runs on a computer in the pit: when the computer joins the robot's
 | L.3 | Logs in Pit: the paired downloader uploads its match logs to Pit, and Pit's Logs page lists them by event, to download (anyone) or delete (mentors and admins). Logs are gzipped, at most 40 MB each (a bigger one is trimmed on the downloader, with a suggested trim around the enabled time) and 20 per team (the team chooses whether a new one replaces the oldest or waits); Export and delete all downloads them as one zip. Pit's Monitor shows the newest three. Showing them beside the match and its checklist archive is still to do | `devices/pit-log-downloader`, `workers/pit`, `apps/pit` | Done (this PR), except beside the match |
 | L.5 | AdvantageScope in Pit: Lite served at `/scope/`, reading the team's match logs, with the team's preferences and layout in Pit's D1 and the team's uploaded assets in R2 (`pit/teams/<team>/scope-assets/`). Live connections stay in the Driver Station's or the desktop app's AdvantageScope | `vendor/advantagescope`, `apps/pit/advantagescope`, `workers/pit`, `apps/pit` | Done (this PR) |
 | L.4 | Where logs are kept: on the platform, in R2 (Shop's existing bucket, under `pit/teams/<team>/logs/`; no new product or bucket), decided by the owners in this PR. Google Drive is gone. The privacy draft lists them | `workers/pit`, `docs/legal/` | Done (this PR) |
+| L.6 | The downloader as an edge service (`pit:logs`): a box in the pit cart, cabled to the robot's radio, copies and uploads match logs with no laptop, chosen on Pit's Logs page with `EdgeServices`; while Edge is off, the page says logs need it. The laptop downloader goes. Plan: `docs/roadmap/pit-log-service.md` | `devices/pit-log-downloader`, `devices/edge-agent`, `workers/pit`, `workers/edge`, `apps/pit` | Proposed |
 
 ## Moving G3 in as the first team
 
