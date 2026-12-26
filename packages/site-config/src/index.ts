@@ -333,8 +333,12 @@ export type ExternalAppScope = keyof typeof EXTERNAL_APP_SCOPES;
 export const isExternalAppScope = (scope: string): scope is ExternalAppScope =>
   Object.prototype.hasOwnProperty.call(EXTERNAL_APP_SCOPES, scope);
 
-/** Hosts an external app's server may never be on: the platform's own, staging's and G3's. */
+/**
+ * Hosts an external app's server may never be on: the platform's own, staging's and G3's, but for
+ * the few names listed in `site.externalAppServers`.
+ */
 function reservedServerHost(host: string): boolean {
+  if ((site.externalAppServers as readonly string[]).includes(host)) return false;
   const own = [site.platformDomain, site.staging.domain, site.domain, DEV_DOMAIN];
   if (own.some((domain) => host === domain || host.endsWith(`.${domain}`))) return true;
   // A single label, or a local network's name.
@@ -349,7 +353,7 @@ const isIpLiteral = (host: string) =>
 /**
  * An external app's server address as stored (docs/roadmap/connections.md), or why it can't be
  * one: https on a public name (never an IP address, a local network's name or one of the
- * platform's hosts, which would loop), no user name or password, no query. In local dev
+ * platform's hosts, which would loop, unless `site.externalAppServers` lists it), no user name or password, no query. In local dev
  * (`local`), http://localhost and 127.0.0.1 too, for a creator's own server. The platform checks
  * it when an app is registered, and the gateway again before every request.
  */
