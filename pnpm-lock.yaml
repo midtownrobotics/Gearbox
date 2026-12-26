@@ -713,6 +713,12 @@ importers:
       hono:
         specifier: 4.12.19
         version: 4.12.19
+      node-ssh:
+        specifier: ^13.2.1
+        version: 13.2.1
+      ssh2:
+        specifier: ^1.17.0
+        version: 1.17.0
       tldts:
         specifier: ^7.4.16
         version: 7.4.16

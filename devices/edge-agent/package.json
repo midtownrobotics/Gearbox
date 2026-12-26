@@ -8,11 +8,14 @@
     "dev:mock": "bun --env-file=mock.env --watch src/index.ts",
     "build": "bun build src/index.ts --compile --target=bun-linux-arm64 --outfile dist/g3-edge-agent",
     "typecheck": "tsc --noEmit",
-    "test": "bun test"
+    "test": "bun test",
+    "mock-rio": "bun src/modules/pit-logs/mock-rio.ts"
   },
   "dependencies": {
     "@g3/site-config": "workspace:*",
     "hono": "4.12.19",
+    "node-ssh": "^13.2.1",
+    "ssh2": "^1.17.0",
     "tldts": "^7.4.16"
   },
   "devDependencies": {

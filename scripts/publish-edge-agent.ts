@@ -102,7 +102,20 @@ for (const entry of readdirSync(join(agentDir, "src/services"))) {
   const file = join(agentDir, "dist", "services", `${name}.js`);
   execFileSync(
     "bun",
-    ["build", `src/services/${entry}`, "--target=bun", "--minify", ...define, "--outfile", file],
+    [
+      "build",
+      `src/services/${entry}`,
+      "--target=bun",
+      "--minify",
+      // Optional add-ons ssh2 tries and goes on without (pit-logs; docs/roadmap/pit-log-service.md).
+      "--external",
+      "cpu-features",
+      "--external",
+      "*.node",
+      ...define,
+      "--outfile",
+      file,
+    ],
     { cwd: agentDir, stdio: "inherit" },
   );
   const key = `agent/${version}/services/${name}.js`;
