@@ -34,7 +34,7 @@ export const PERMISSIONS = {
 } as const;
 export type Permission = keyof typeof PERMISSIONS;
 
-const NEEDS: ServiceNeed[] = ["two network ports", "cups", "gpio", "audio"];
+const NEEDS: ServiceNeed[] = ["two network ports", "two network links", "cups", "gpio", "audio"];
 
 /** A service in an app's list, as read and checked. */
 export type ExternalServiceDef = {

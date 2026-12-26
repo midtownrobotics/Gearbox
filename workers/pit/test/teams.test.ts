@@ -11,6 +11,7 @@ import { type TeamUsers, newTeamId, teamUsers } from "@g3/testing/users";
 import { call, callAs, jsonAs } from "@g3/testing/worker";
 import { describe, expect, it } from "vitest";
 import { app } from "../src/index";
+import { asBox, setBoxes, uploadLog } from "./boxes";
 
 // Pit for many teams: each team's checklists, their archives, batteries and settings are its own,
 // its team number is its own, and the Blue Alliance and Nexus API keys are the platform's, never a
@@ -83,53 +84,24 @@ async function seed(team: TeamUsers): Promise<Seeded> {
     { method: "POST", body: { type: "match", details: `Qual ${tag}` } },
     201,
   );
-  // A paired log downloader, as the downloader pairs: on the team's address, with no session.
-  const { code } = await jsonAs<{ code: string }>(
-    team.mentor,
-    "/downloaders/codes",
-    { method: "POST" },
-    201,
-  );
-  const paired = (await (
-    await call("/downloaders/pair", {
-      method: "POST",
-      headers: { "Content-Type": "application/json", "X-Team-Id": team.teamId },
-      body: JSON.stringify({ code, name: `Downloader ${tag}` }),
-    })
-  ).json()) as { id: number; key: string };
-  const asDownloader = { Authorization: `Bearer ${paired.key}`, "X-Team-Id": team.teamId };
-  // A match log it uploaded, gzipped like the downloader sends them, in one part.
-  const gzipped = new Uint8Array(
-    await new Response(
-      new Blob([`log ${tag}`]).stream().pipeThrough(new CompressionStream("gzip")),
-    ).arrayBuffer(),
-  );
-  const log = (await (
-    await call("/downloader/logs", {
-      method: "POST",
-      headers: { ...asDownloader, "Content-Type": "application/json" },
-      body: JSON.stringify({
-        event: "seed",
-        name: "Qual-1",
-        matchType: "q",
-        matchNumber: 1,
-        size: gzipped.length,
-        rawSize: 4 + tag.length,
-      }),
-    })
-  ).json()) as { id: number };
-  const part = (await (
-    await call(`/downloader/logs/${log.id}/parts/1`, {
-      method: "PUT",
-      headers: asDownloader,
-      body: gzipped,
-    })
-  ).json()) as { partNumber: number; etag: string };
-  await call(`/downloader/logs/${log.id}/complete`, {
+  // An edge box running the log downloader, and a match log it uploaded.
+  const box = `box${tag}`;
+  await setBoxes(team.teamId, [{ id: box, name: `Downloader ${tag}` }]);
+  await asBox(team.teamId, box, "/status", {
     method: "POST",
-    headers: { ...asDownloader, "Content-Type": "application/json" },
-    body: JSON.stringify({ parts: [part] }),
+    body: JSON.stringify({
+      robot: false,
+      rioReachable: null,
+      copying: 0,
+      uploading: null,
+      pendingUpload: 0,
+      version: "1.0.0",
+      problem: null,
+    }),
   });
+  const log = {
+    id: await uploadLog(team.teamId, box, { name: "Qual-1", matchNumber: 1, text: `log ${tag}` }),
+  };
   // AdvantageScope: the team's layout, and an asset a mentor uploaded (a zip of one stored file).
   await callAs(team.student, "/scope/settings", {
     method: "PUT",
@@ -147,12 +119,13 @@ async function seed(team: TeamUsers): Promise<Seeded> {
       if (name === "itemId") return String(item.id);
       if (name === "issueId") return String(issue.id);
       if (name === "name") return assetName;
+      if (name === "boxId") return box;
+      if (name === "logId") return "seed-q-1";
       if (name === "file")
         return path.startsWith("/scope/logs") ? "seed_Qual-1.wpilog" : "config.json";
       if (name === "id") {
         if (path.startsWith("/batteries")) return String(battery.id);
-        if (path.startsWith("/downloaders")) return String(paired.id);
-        if (path.startsWith("/logs") || path.startsWith("/downloader/logs")) return String(log.id);
+        if (path.startsWith("/logs")) return String(log.id);
         return String(path.startsWith("/archives") ? archive.id : list.id);
       }
       return undefined;
@@ -193,12 +166,6 @@ async function snapshot(teamId: string) {
       .bind(teamId)
       .all()
   ).results;
-  out.log_downloader_codes = (
-    await database
-      .prepare("SELECT * FROM log_downloader_codes WHERE team_id = ? ORDER BY code")
-      .bind(teamId)
-      .all()
-  ).results;
   return out;
 }
 
@@ -225,7 +192,7 @@ it("keeps every team's checklists, archives, batteries, settings and log downloa
       "POST /batteries/timers": { paused: true },
       "PUT /admin/event-snapshot": { on: true },
       "PATCH /admin/settings": { eventKey: "2026mine" },
-      "POST /downloaders/pair": { code: "123456", name: "Mine now" },
+      "POST /downloaders/:boxId/logs/:logId/trim": { from: null },
       "PUT /logs/settings": { whenFull: "delete-oldest" },
       "DELETE /logs": { ids: [(b.data as { log: number }).log] },
       "PUT /scope/settings": { settings: { "AdvantageScopeLite/state": "{}" } },

@@ -12,6 +12,6 @@ Open [Monitor](team:pit/monitor) on the pit's screen and make the browser full s
 - the batteries Next Up and In Robot
 - who's on pit duty right now, if your team uses [Schedule](/schedule)
 - your [custom feed](setup#the-monitor-s-feed), if you set one
-- the 3 newest match logs, if you have a log downloader (the next page, Match logs)
+- the 3 newest match logs, if an edge box downloads them (the next page, Match logs)
 
 It refreshes itself. If it loses its connection it says **Offline** and reloads as soon as it's back.

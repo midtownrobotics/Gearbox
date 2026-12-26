@@ -1,29 +1,29 @@
 ---
 title: Match logs
-summary: Copy the robot's AdvantageKit logs off the roboRIO after each match, and keep them in Pit.
+summary: An edge box copies the robot's AdvantageKit logs off the roboRIO after each match, and keeps them in Pit.
 order: 4
 pages: /logs /logs/advantagescope
 ---
 
-The **pit log downloader** is a small program for a laptop in the pit (Windows, macOS or Linux). When the laptop joins the robot's network, it copies the robot's AdvantageKit match logs off the roboRIO, names them by match, and uploads them to Pit whenever it's online.
+The **Match log downloader** runs on one of your team's edge boxes, in the pit cart. When the box is on the robot's network, it copies the robot's AdvantageKit match logs off the roboRIO, names them by match, and uploads them to Pit. Nobody has to start it.
+
+Match logs need edge boxes: while your team has them off, [Logs](team:pit/logs) says so. A team admin turns them on on the home's **Integrations** page, then adds a box on **Boxes**.
 
 ## Set it up
 
-1. On [Logs](team:pit/logs), follow the setup steps for the laptop's system.
-2. A mentor or admin gets a **6-digit pairing code** on the same page. It works once, for 10 minutes.
-3. On the laptop, the downloader's page asks for your team's program (FRC or FTC) and number, the code and a name for the computer.
+1. The box needs two network connections: one to the robot and one to the internet. At an event, cable the robot's radio to the box's Ethernet and put the box on the venue's wifi or a phone's hotspot. In the shop, the box can join the robot's wifi and reach the internet over Ethernet.
+2. Set the box's robot connection so it never becomes the box's internet route (the home's Edge boxes guide shows how). Otherwise uploads stop when the robot's cable goes in.
+3. A team admin chooses the box under **Match log downloader** on Pit's [Admin](team:pit/admin) page. A spare box can run it too. Logs stay on a box for 14 days after they upload; change that beside the box there.
 
-The laptop now shows up on Logs. To stop it, remove it there.
-
-To update the downloader, stop it (Ctrl+C), run `git pull` in its Gearbox folder, and start it again.
+Each box shows on Logs with what it's doing: online, robot connected, copying, uploading, and anything to fix on the box. To stop a box, choose it again under **Match log downloader** on Admin, or remove it on the box's page.
 
 ## The logs
 
 Logs lists every log by event, for anyone signed in to download. Admins delete them.
 
-- Each team keeps at most 20 logs. On Logs, choose what happens when you're full: **Don't save new ones** (the default), or **Delete the oldest logs**. With cleanup on, logs over six months old go first, followed by the oldest remaining logs if needed to reach 18 stored logs. Recent logs can also be removed. The team-wide **Keep files and stop uploads at the cap** choice on the home's **Admin → Storage** page overrides this: logs stay on the downloader and automatic deletion stops.
-- A log over 40 MB (compressed) waits on the laptop until it's trimmed. The downloader's page can trim a log to the part you need, and suggests from just before the robot was first enabled to just after it was last disabled. The file on the laptop is never cut.
-- When Pit already has a different copy of a log (same match, another size), the downloader keeps its copy on the laptop and doesn't upload it. To replace Pit's copy, delete it on Logs, then choose **Upload again** on the downloader's page.
+- Each team keeps at most 20 logs. On Logs, choose what happens when you're full: **Don't save new ones** (the default), or **Delete the oldest logs**. With cleanup on, logs over six months old go first, followed by the oldest remaining logs if needed to reach 18 stored logs. Recent logs can also be removed. The team-wide **Keep files and stop uploads at the cap** choice on the home's **Admin → Storage** page overrides this: logs stay on the box and automatic deletion stops.
+- Each box's card on Logs lists the logs on it that need you. A log over 40 MB (compressed) waits on the box until it's trimmed: mentors and admins choose **Trim**, which suggests from just before the robot was first enabled to just after it was last disabled. The file on the box is never cut.
+- When Pit already has a different copy of a log (same match, another size), the box keeps its copy and doesn't upload it. To replace Pit's copy, delete it on Logs, then choose **Upload again** beside it on the box's card. **Upload again** also sends a log you deleted from Pit, while it's still on the box.
 - **Export and delete all** downloads everything as one zip, then offers to delete them.
 
 ## AdvantageScope
@@ -35,6 +35,6 @@ Logs lists every log by event, for anyone signed in to download. Admins delete t
 
 This is in beta.
 
-Up to three logs can upload at once. If a log upload takes more than 30 minutes, the downloader starts it again. Your completed logs stay available.
+Up to three logs can upload at once. If a log upload takes more than 30 minutes, the box starts it again. Your completed logs stay available.
 
 Download files you want to keep before reaching the cap. Admins receive grouped cleanup summaries with the amount removed and the files' upload dates and age.

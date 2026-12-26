@@ -25,7 +25,7 @@ import {
 } from "../../shared/getters/downloaders";
 import { canSaveLogs, saveAdvantageScope, saveLog, useSavedLogs } from "../../shared/saved-logs";
 
-// The match logs the team's downloaders uploaded, by event (the one uploaded to last first), each
+// The match logs the team's edge boxes uploaded, by event (the one uploaded to last first), each
 // event's matches latest first. Anyone signed in downloads them, one or all in a zip; mentors and
 // admins choose what happens once Pit has its limit, and admins delete them (one, or all after an
 // export). Logs can be saved on the device ahead, so AdvantageScope opens them without
@@ -79,7 +79,7 @@ function Storage({
           <p className="text-secondary-500">
             {full
               ? data.whenFull === "skip-new" || data.automaticDeletion === false
-                ? "Pit is full: new logs stay on the downloader until you delete some here."
+                ? "Pit is full: new logs stay on the edge box until you delete some here."
                 : "Pit is full: a new log removes the oldest logs toward 90% usage, including recent logs. Download logs you want to keep."
               : `Pit keeps up to ${data.limit} logs.`}
           </p>
@@ -133,7 +133,7 @@ function Storage({
           {data.automaticDeletion === false && (
             <p className="mb-3 text-sm text-secondary-600">
               Automatic file deletion is off for your team or could not be checked. New logs stay on
-              the downloader at capacity. A team admin can change this on Storage.
+              the edge box at capacity. A team admin can change this on Storage.
             </p>
           )}
           <div className="flex flex-wrap gap-x-5 gap-y-2">
@@ -258,8 +258,8 @@ export function MatchLogs() {
       {data.logs.length === 0 ? (
         <Card>
           <p className="text-sm text-secondary-500">
-            No match logs yet. They appear here once a log downloader copies them off the robot and
-            is online.
+            No match logs yet. They appear here once an edge box copies them off the robot and is
+            online.
           </p>
         </Card>
       ) : (

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import {
   STORAGE_CLEANUP_RATIO,
+  edgeService,
   inTeam,
   logTeamChange,
   notifyStorageCleanup,
@@ -18,16 +19,16 @@ import { Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { type Db, createDb } from "./db";
 import { logDownloaders, matchLogs, settings } from "./db/schema";
-import { requireDownloader } from "./downloaders";
+import { SERVICE, requireEdgeBox } from "./downloaders";
 import { WHEN_FULL, type WhenFull, getWhenFull } from "./settings";
 import type { AppEnv } from "./types";
 import { type ZipSource, writeZip, zipSize } from "./zip";
 
-// Match logs: the AdvantageKit .wpilog files the team's paired log downloaders copy off the robot,
+// Match logs: the AdvantageKit .wpilog files the team's log downloaders (edge boxes) copy off the robot,
 // gzipped, kept in the LOGS bucket (Shop's) under pit/teams/<team>/logs/, outside Shop's own
 // teams/<team>/, which Shop deletes when a team switches it off. A log goes up in parts (R2
 // multipart): Workers refuse a request body over 100 MB. A team keeps at most MAX_LOGS, each at
-// most MAX_SIZE gzipped; the downloader trims a bigger one to part of the match first.
+// most MAX_SIZE gzipped; a bigger one is trimmed to part of the match first (on Pit's Logs page).
 
 /** Each part but the last; R2 needs at least 5 MiB, and every part but the last the same size. */
 export const PART_SIZE = 10 * 1024 * 1024;
@@ -213,19 +214,14 @@ export const matchLogRoutes = new Hono<AppEnv>()
     return c.json({ ok: true });
   });
 
-/** The downloader's side (`/downloader/logs`), with its key: start an upload, send parts, finish. */
+/**
+ * A log downloader's uploads (an edge box, through Edge's calls out: /internal/edge/logs/uploads):
+ * start an upload, send parts, finish.
+ */
 export const logUploadRoutes = new Hono<AppEnv>()
-  // The logs Pit has, so the downloader's page says which are in Gearbox (deleted here, they aren't).
-  .get("/", requireDownloader, async (c) => {
-    const logs = await createDb(c.env.PIT_DB)
-      .select({ event: matchLogs.event, name: matchLogs.name })
-      .from(matchLogs)
-      .where(inTeam(matchLogs, c.get("teamId"), eq(matchLogs.status, "stored")));
-    return c.json({ logs });
-  })
   // Starts uploading a gzipped log, or says Pit already has it (the same event, name and size),
   // or that the team is full and keeps what it has (409, `full`).
-  .post("/", requireDownloader, async (c) => {
+  .post("/", requireEdgeBox, async (c) => {
     const body = (await c.req.json().catch(() => null)) as Record<string, unknown> | null;
     const event = String(body?.event ?? "");
     const name = String(body?.name ?? "");
@@ -358,11 +354,22 @@ export const logUploadRoutes = new Hono<AppEnv>()
           .catch(() => {});
       }
 
+      // The box's name as Edge has it now (a renamed box), kept with the log.
       const downloader = await db
-        .select({ name: logDownloaders.name })
+        .select({ name: logDownloaders.name, boxId: logDownloaders.boxId })
         .from(logDownloaders)
         .where(inTeam(logDownloaders, teamId, eq(logDownloaders.id, c.get("downloaderId"))))
         .get();
+      const box = (await edgeService(c.env, teamId, SERVICE).boxes()).find(
+        (b) => b.id === downloader?.boxId,
+      );
+      if (box && downloader && box.name !== downloader.name) {
+        downloader.name = box.name;
+        await db
+          .update(logDownloaders)
+          .set({ name: box.name })
+          .where(inTeam(logDownloaders, teamId, eq(logDownloaders.id, c.get("downloaderId"))));
+      }
       const r2Key = logKey(teamId, event, name);
       const upload = await c.env.LOGS.createMultipartUpload(r2Key, {
         httpMetadata: { contentType: "application/gzip" },
@@ -377,7 +384,7 @@ export const logUploadRoutes = new Hono<AppEnv>()
         status: "uploading" as const,
         uploadId: upload.uploadId,
         downloaderId: c.get("downloaderId"),
-        downloaderName: downloader?.name ?? "Log downloader",
+        downloaderName: downloader?.name ?? "Edge box",
         createdAt: Date.now(),
         uploadedAt: null,
       };
@@ -403,28 +410,10 @@ export const logUploadRoutes = new Hono<AppEnv>()
     });
   })
 
-  // Deleting a log from Pit from the pit computer (its status page), by event and name. The paired
-  // downloader is trusted with its team's logs; Pit's own pages leave deleting to admins.
-  .delete("/:event/:name", requireDownloader, async (c) => {
-    const event = c.req.param("event");
-    const name = c.req.param("name");
-    if (!EVENT.test(event) || !NAME.test(name)) return c.json({ error: "No such log." }, 400);
-    const db = createDb(c.env.PIT_DB);
-    const teamId = c.get("teamId");
-    const log = await db
-      .select({ id: matchLogs.id })
-      .from(matchLogs)
-      .where(inTeam(matchLogs, teamId, eq(matchLogs.event, event), eq(matchLogs.name, name)))
-      .get();
-    // Already gone counts as done.
-    if (log) await deleteLogs(db, c.env.LOGS, teamId, [log.id]);
-    return c.json({ ok: true });
-  })
-
   // One part: PART_SIZE bytes, or what's left for the last.
   .put(
     "/:id/parts/:part",
-    requireDownloader,
+    requireEdgeBox,
     bodyLimit({
       maxSize: PART_SIZE,
       onError: (c) => c.json({ error: "A part is at most 10 MiB." }, 413),
@@ -468,7 +457,7 @@ export const logUploadRoutes = new Hono<AppEnv>()
 
   // The parts, in order: the log is stored. With the team deleting its oldest when full, the
   // oldest beyond MAX_LOGS go now.
-  .post("/:id/complete", requireDownloader, async (c) => {
+  .post("/:id/complete", requireEdgeBox, async (c) => {
     const id = parseId(c.req.param("id"));
     if (!id) return c.json({ error: "Invalid id." }, 400);
     const body = (await c.req.json().catch(() => null)) as {
@@ -619,7 +608,7 @@ export const logUploadRoutes = new Hono<AppEnv>()
 /** Deletes every log file of a team (with its data, when the team or Pit goes). */
 /**
  * Before a team's files move to its new id (a team move): uploads still in progress can't be
- * finished under a new key, so they're stopped and forgotten, and the downloader sends those logs
+ * finished under a new key, so they're stopped and forgotten, and the box sends those logs
  * again.
  */
 export async function dropPendingUploads(bucket: R2Bucket, db: Db, teamId: string) {

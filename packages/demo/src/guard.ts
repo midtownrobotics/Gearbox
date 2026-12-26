@@ -57,7 +57,8 @@ export const DEMO_BLOCKED: readonly Blocked[] = [
   // Integrations: keys, webhooks and boxes stay unconnected.
   { app: "edge", method: "POST", path: /^\/(boxes\/pairing-codes|agent\/pair)/ },
   { app: "edge", method: "POST", path: /^\/boxes\/[^/]+\/update/ },
-  { app: "pit", method: "POST", path: /^\/downloaders\/(codes|pair)/ },
+  // Trimming a log or uploading it again reaches the team's edge boxes.
+  { app: "pit", method: "POST", path: /^\/downloaders\/[^/]+\/logs\// },
   { app: "shop", method: "POST", path: /^\/admin\/(onshape|chat)\// },
   // Printing reaches the team's edge boxes (and their printers).
   { app: "shop", method: "*", path: /^\/print(\/|$)/ },

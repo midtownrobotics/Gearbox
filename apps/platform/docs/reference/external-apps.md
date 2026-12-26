@@ -203,7 +203,7 @@ Your app can bring its own services for your team's edge boxes: code that runs o
 - `bundle`: an address on your own server, and its exact `size` (up to 20 MB) and `sha256`. A box downloads it through Gearbox, which checks both and keeps nothing.
 - `api`: the box's service API the bundle is built for (`1`).
 - `boxes`: `one` (one box at a time) or `many`.
-- `needs`: what a box needs, so admins see a box that seems to lack it: `two network ports`, `cups`, `gpio`, `audio`.
+- `needs`: what a box needs, so admins see a box that seems to lack it: `two network ports` (wired), `two network links` (wired or wifi), `cups`, `gpio`, `audio`.
 - `permissions`: what it does on the box: `gpio`, `audio`, `usb`, `serial`, `camera`, `printers`, `network` (the shop network's firewall). An admin approves each.
 - `options`: settings for each box, given to the service as environment variables (`EDGE_` and capitals).
 - `screens` (optional, up to 5): pages the service serves for a box's displays. `path` is `/screen` or under it, on the service; `input` is `touch` (people use it on a touchscreen) or `none`.

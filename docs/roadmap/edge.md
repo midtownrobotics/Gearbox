@@ -11,7 +11,7 @@ On 30 November 2026 the plan changed again (see "What this changed in the plan")
 - **Services belong to apps.** An app lists its services in its manifest. On the app's own Admin page an admin chooses which boxes run each one, and the box downloads and runs it. A team can put everything on one box, a box per service, or anything between. Custom apps (Phase 6) will bring their own services the same way.
 - **One access point.** An app's worker never picks a box. It calls its service, and the edge Worker sends the call to the boxes running it: a list is asked of every box and merged, and a call about one thing (a printer, a laser) goes to the box that has it. A service can use hardware on several boxes and still look like one to the app.
 
-It stays optional. Core apps must keep working without it, and most teams will never run a box.
+It stays optional, and most teams will never run a box. A feature may need one (decided 26 December 2026: Pit's match logs, `pit-log-service.md`); while Edge is off, its page leaves it out or says it needs Edge.
 
 ## Where it stands (1 December 2026)
 
@@ -53,6 +53,7 @@ Local traffic stays local: a service that serves the LAN (the shop drive) listen
 | Shop drive | `network:drive` | Network for now; it gets an app of its own later |
 | Door sounds | none: G3 Extras' own `door-sounds` service | G3 Extras, G3's own external app (decided 11 December 2026: no other team has the door switch, so it left Gearbox) |
 | The router box, the laser | Later services (not built yet) | Network, Shop |
+| The pit log downloader (was a laptop) | `pit:logs`, the Match log downloader (L.6: `docs/roadmap/pit-log-service.md`) | Pit |
 
 ## Steps
 

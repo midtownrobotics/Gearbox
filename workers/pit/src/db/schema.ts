@@ -110,50 +110,28 @@ export const checklistArchives = sqliteTable(
 );
 
 /**
- * Computers running the pit log downloader that the team has paired with its Pit (migration
- * 0013). Each has its own key; only its SHA-256 is kept (../downloaders.ts). Times are
- * milliseconds.
+ * Edge boxes running Pit's match log downloader (`pit:logs`, migration 0023, ../downloaders.ts):
+ * a row per box, made the first time it calls. Times are milliseconds.
  */
 export const logDownloaders = sqliteTable(
   "log_downloaders",
   {
     id: integer("id").primaryKey({ autoIncrement: true }),
     teamId: text("team_id").notNull(),
-    /** The computer's name, as the downloader gave it. */
+    /** The edge box (Edge's `edge_boxes.id`). */
+    boxId: text("box_id").notNull(),
+    /** The box's name, as Edge last gave it. */
     name: text("name").notNull(),
-    keyHash: text("key_hash").notNull(),
-    /** The key's last four characters, to tell keys apart. */
-    keyHint: text("key_hint").notNull(),
-    /** Who got the pairing code it used. */
-    pairedBy: text("paired_by").notNull(),
-    pairedByName: text("paired_by_name").notNull(),
-    pairedAt: integer("paired_at").notNull(),
     lastSeenAt: integer("last_seen_at"),
-    /** JSON, what it last said it was doing (`DownloaderStatus`, migration 0017). */
+    /** JSON, what it last said it was doing (`DownloaderStatus`). */
     status: text("status"),
     statusAt: integer("status_at"),
   },
-  (t) => [uniqueIndex("log_downloaders_key_idx").on(t.teamId, t.keyHash)],
-);
-
-/** The team's pairing code, while it has one (migration 0013). Times are milliseconds. */
-export const logDownloaderCodes = sqliteTable(
-  "log_downloader_codes",
-  {
-    teamId: text("team_id").notNull(),
-    code: text("code").notNull(),
-    createdBy: text("created_by").notNull(),
-    createdByName: text("created_by_name").notNull(),
-    createdAt: integer("created_at").notNull(),
-    expiresAt: integer("expires_at").notNull(),
-    /** Wrong codes tried while this one was the team's. */
-    attempts: integer("attempts").notNull().default(0),
-  },
-  (t) => [primaryKey({ columns: [t.teamId, t.code] })],
+  (t) => [uniqueIndex("log_downloaders_box_idx").on(t.teamId, t.boxId)],
 );
 
 /**
- * Match logs a paired log downloader uploaded (migration 0014), the files in the LOGS bucket at
+ * Match logs a log downloader uploaded (migration 0014), the files in the LOGS bucket at
  * `r2Key` (../match-logs.ts). Times are milliseconds.
  */
 export const matchLogs = sqliteTable(

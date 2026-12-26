@@ -80,7 +80,8 @@ async function statsServer(request: Request) {
 
 export default workerTestConfig({
   d1: "EDGE_DB",
-  services: { NETWORK: networkStub, PLATFORM: platformStub },
+  // Pit's stand-in is Network's: it says what Edge passed on.
+  services: { NETWORK: networkStub, PIT: networkStub, PLATFORM: platformStub },
   outbound: statsServer,
   vars: { EDGE_AGENT_URL: "" },
 });

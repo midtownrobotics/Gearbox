@@ -39,7 +39,6 @@ import {
   checklistIssues,
   checklistItems,
   checklistLists,
-  logDownloaderCodes,
   logDownloaders,
   matchLogs,
   scopeAssets,
@@ -47,7 +46,7 @@ import {
   settings,
 } from "./db/schema";
 import { demoWords, loadDemo } from "./demo";
-import { downloaderRoutes, downloaderSelfRoutes } from "./downloaders";
+import { boxStatusRoutes, downloaderRoutes } from "./downloaders";
 import { eventSnapshotRoutes, snapshotMonitorData } from "./event-snapshot";
 import { manifest } from "./manifest";
 import {
@@ -79,7 +78,6 @@ const TEAM_TABLES = [
   batteries,
   settings,
   logDownloaders,
-  logDownloaderCodes,
 ];
 
 /** Every file the team keeps in LOGS is under this (../match-logs.ts, ../advantagescope.ts). */
@@ -237,6 +235,10 @@ const app = base
     return c.json(await loadDemo(createDb(c.env.PIT_DB), teamId));
   })
   .get("/internal/demo/words", (c) => c.json({ words: demoWords() }))
+  // The match log downloader on the team's edge boxes: what it says and uploads, through Edge's
+  // calls out with the box (./downloaders.ts, ./match-logs.ts).
+  .route("/internal/edge/logs", boxStatusRoutes)
+  .route("/internal/edge/logs/uploads", logUploadRoutes)
   // How much every team keeps in R2 (match logs and AdvantageScope assets, both under
   // pit/teams/<team>/), for the operators' console. Counts only.
   .get("/internal/storage", async (c) =>
@@ -281,11 +283,10 @@ const app = base
         scopeSettings,
         scopeAssets,
       ],
-      { log_downloaders: ["keyHash"], match_logs: ["uploadId"] },
+      { match_logs: ["uploadId"] },
     );
     return c.json(
       teamExport(manifest, teamId, tables, [
-        "Log downloaders' keys and pairing codes aren't included: pair a downloader again on the Logs page.",
         "The match log files aren't included: download them on the Logs page.",
         "AdvantageScope's asset files aren't included, only their names and configs: upload them again in AdvantageScope.",
       ]),
@@ -910,10 +911,8 @@ const app = base
   // Checklist archives: "Archive and reset" and the Archives page (./archives.ts).
   .route("/archives", archiveRoutes)
 
-  // Log downloaders: pairing on Pit's Logs page, and the downloader's own key (./downloaders.ts).
+  // Log downloaders: the team's edge boxes running it, and their logs (./downloaders.ts).
   .route("/downloaders", downloaderRoutes)
-  .route("/downloader/logs", logUploadRoutes)
-  .route("/downloader", downloaderSelfRoutes)
 
   // Match logs the downloaders uploaded (./match-logs.ts).
   .route("/logs", matchLogRoutes)

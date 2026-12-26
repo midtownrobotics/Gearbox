@@ -15,7 +15,7 @@ import { TextField } from "./text-field";
 // chosen box, from Edge's API through the gateway (/api/~edge/services; admins only). Saving tells
 // the boxes, which start or stop the service within seconds.
 
-type Need = "two network ports" | "cups" | "gpio" | "audio";
+type Need = "two network ports" | "two network links" | "cups" | "gpio" | "audio";
 
 type Service = {
   id: string;
@@ -32,6 +32,7 @@ type Listing = { boxes: { id: string; name: string; connected: boolean }[]; serv
 
 const NEED_LABELS: Record<Need, string> = {
   "two network ports": "two wired network ports",
+  "two network links": "two network connections (wired or wifi)",
   cups: "printing (CUPS)",
   gpio: "GPIO",
   audio: "a sound output",

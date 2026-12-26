@@ -25,7 +25,7 @@ function header(path: string): string | null {
 }
 
 /** Vendored code and built output, which keep their own license or none. */
-const SKIP = [/^vendor\//, /^devices\/pit-log-downloader\/page\//, /\.d\.ts$/];
+const SKIP = [/^vendor\//, /\.d\.ts$/];
 
 const tracked = execFileSync("git", ["ls-files", "-z"], { cwd: root, encoding: "utf8" })
   .split("\0")

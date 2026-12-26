@@ -1,185 +1,172 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import {
+  Badge,
   Button,
   Card,
-  ConfirmButton,
   ErrorBanner,
   Loading,
   Page,
-  SuccessBanner,
   buttonClass,
-  useTeamNames,
+  tones,
+  useAppOn,
 } from "@g3/ui";
 import { useCallback, useEffect, useState } from "react";
 import { Link } from "react-router-dom";
-import { DownloaderStatusRows, currentDownloader } from "../../shared/downloader-status";
+import { DownloaderStatusRows } from "../../shared/downloader-status";
 import { advantageScopePage } from "../../shared/getters/advantagescope";
 import {
+  type BoxLog,
   type LogDownloader,
-  createPairingCode,
+  fetchBoxLogs,
   fetchDownloaders,
-  removeDownloader,
+  uploadAgain,
 } from "../../shared/getters/downloaders";
 import { MatchLogs } from "./match-logs";
 import { ScopeAssets } from "./scope-assets";
-import { SetupSteps } from "./setup-steps";
+import { TrimDialog } from "./trim-dialog";
 
-// Logs: the robot's match logs, which the team's paired log downloaders (devices/pit-log-
-// downloader) upload. A team with none is shown how to set one up and gets a code to pair it
-// with; with one, the page lists the logs and the downloaders.
+// Logs: the robot's match logs, which the team's edge boxes running the Match log downloader
+// copy off the robot and upload (docs/roadmap/pit-log-service.md). Admins choose the boxes on
+// Pit's Admin page (Edge's picker); each box's card says what it's doing and lists the logs on it, to trim one
+// that's too big or upload one again. A team with Edge off is told it needs it.
 
-const whenFormat = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" });
-
-/** How often the page looks for a newly paired downloader while a code may be in use. */
-const PAIRING_POLL_MS = 3000;
-/** How often it asks again what the downloader is doing (it tells Pit every 10 s). */
+/** How often it asks again what the boxes are doing (they tell Pit every 10 s). */
 const STATUS_POLL_MS = 10_000;
+/** How often it reads a box's logs again. */
+const BOX_LOGS_POLL_MS = 30_000;
 
-function ago(time: number | null) {
-  if (!time) return "never";
-  const minutes = Math.round((Date.now() - time) / 60_000);
-  if (minutes < 1) return "just now";
-  if (minutes < 60) return `${minutes} min ago`;
-  const hours = Math.round(minutes / 60);
-  if (hours < 48) return `${hours} h ago`;
-  return whenFormat.format(time);
+const mb = (bytes: number) => `${(bytes / 1024 / 1024).toFixed(1)} MB`;
+
+/** Whether a log needs someone: too big, a copy Pit didn't take, or deleted from Pit. */
+const needsLook = (log: BoxLog) =>
+  log.needsTrim || log.alreadySaved || (log.uploaded && !log.inPit) || log.uploading;
+
+function LogState({ log }: { log: BoxLog }) {
+  if (log.uploading) return <Badge colors={tones.info}>Uploading</Badge>;
+  if (log.needsTrim) return <Badge colors={tones.warning}>Too big: trim it</Badge>;
+  if (log.alreadySaved) return <Badge colors={tones.warning}>Pit has another copy</Badge>;
+  if (log.uploaded && log.inPit) return <Badge colors={tones.success}>In Pit</Badge>;
+  if (log.uploaded) return <Badge>Deleted from Pit</Badge>;
+  return <Badge>Waiting to upload</Badge>;
 }
 
-function useCountdown(until: number | null) {
-  const [now, setNow] = useState(Date.now());
-  useEffect(() => {
-    if (!until) return;
-    const timer = setInterval(() => setNow(Date.now()), 1000);
-    return () => clearInterval(timer);
-  }, [until]);
-  return until ? Math.max(0, until - now) : 0;
-}
-
-function PairingCode({ canManage }: { canManage: boolean }) {
-  const { number } = useTeamNames();
-  const [code, setCode] = useState<{ code: string; expiresAt: number } | null>(null);
+function BoxLogs({ downloader, canManage }: { downloader: LogDownloader; canManage: boolean }) {
+  const [logs, setLogs] = useState<BoxLog[] | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
-  const left = useCountdown(code?.expiresAt ?? null);
+  const [all, setAll] = useState(false);
+  const [trimming, setTrimming] = useState<BoxLog | null>(null);
+  const [busy, setBusy] = useState<string | null>(null);
+  const { boxId, connected } = downloader;
 
-  if (!canManage) {
+  const load = useCallback(async () => {
+    try {
+      setLogs((await fetchBoxLogs(boxId)).logs);
+      setError(null);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Couldn't reach the box.");
+    }
+  }, [boxId]);
+
+  useEffect(() => {
+    if (!connected) return;
+    void load();
+    const timer = setInterval(() => {
+      if (document.visibilityState === "visible") void load();
+    }, BOX_LOGS_POLL_MS);
+    return () => clearInterval(timer);
+  }, [connected, load]);
+
+  if (!connected) {
     return (
       <p className="text-sm text-secondary-600">
-        A mentor or admin gets the pairing code to enter in the downloader.
+        The box is offline. Its logs show here when it's back.
       </p>
     );
   }
+  if (error && !logs) return <ErrorBanner message={error} />;
+  if (!logs) return <Loading />;
+  if (logs.length === 0) return <p className="text-sm text-secondary-600">No logs on the box.</p>;
 
-  async function getCode() {
-    setBusy(true);
-    try {
-      setCode(await createPairingCode());
-      setError(null);
-    } catch {
-      setError("Couldn't get a pairing code. Check your connection and try again.");
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  const expired = code !== null && left === 0;
+  const shown = all ? logs : logs.filter(needsLook);
   return (
-    <div className="space-y-3">
+    <div className="space-y-2">
       {error && <ErrorBanner message={error} />}
-      {code && !expired ? (
-        <div className="flex flex-wrap items-center gap-x-6 gap-y-2">
-          <p className="font-mono text-4xl font-semibold tracking-[0.3em] text-secondary-900">
-            {code.code}
-          </p>
-          <p className="text-sm text-secondary-600">
-            Enter it in the downloader, with team number {number}, within{" "}
-            {Math.floor(left / 60_000)}:
-            {String(Math.floor((left % 60_000) / 1000)).padStart(2, "0")}. It works once.
-          </p>
-        </div>
+      {shown.length === 0 ? (
+        <p className="text-sm text-secondary-600">Every log on the box is in Pit.</p>
       ) : (
-        <div className="flex flex-wrap items-center gap-3">
-          <Button onClick={getCode} disabled={busy}>
-            {expired ? "Get a new code" : "Get a pairing code"}
-          </Button>
-          {expired && <p className="text-sm text-secondary-600">That code has expired.</p>}
-        </div>
+        <ul className="divide-y divide-secondary-200">
+          {shown.map((log) => (
+            <li key={log.id} className="flex flex-wrap items-center justify-between gap-2 py-2">
+              <div className="min-w-0">
+                <p className="text-sm font-semibold text-secondary-900">
+                  {log.name} <span className="font-normal text-secondary-500">· {log.event}</span>
+                </p>
+                <p className="text-xs text-secondary-500">
+                  {mb(log.sizeBytes)}
+                  {log.trimmed && log.uploadSize !== null && `, trimmed to ${mb(log.uploadSize)}`}
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <LogState log={log} />
+                {canManage && !log.uploading && (
+                  <Button size="sm" variant="secondary" onClick={() => setTrimming(log)}>
+                    Trim
+                  </Button>
+                )}
+                {canManage &&
+                  !log.uploading &&
+                  (log.alreadySaved || (log.uploaded && !log.inPit)) && (
+                    <Button
+                      size="sm"
+                      variant="secondary"
+                      disabled={busy === log.id}
+                      onClick={async () => {
+                        setBusy(log.id);
+                        try {
+                          await uploadAgain(boxId, log.id);
+                          await load();
+                        } catch (err) {
+                          setError(err instanceof Error ? err.message : "Couldn't reach the box.");
+                        } finally {
+                          setBusy(null);
+                        }
+                      }}
+                    >
+                      Upload again
+                    </Button>
+                  )}
+              </div>
+            </li>
+          ))}
+        </ul>
+      )}
+      <Button size="sm" variant="secondary" onClick={() => setAll(!all)}>
+        {all ? "Show only logs to look at" : `Show all ${logs.length} logs on the box`}
+      </Button>
+      {trimming && (
+        <TrimDialog
+          boxId={boxId}
+          log={trimming}
+          onClose={() => setTrimming(null)}
+          onSaved={() => {
+            setTrimming(null);
+            void load();
+          }}
+        />
       )}
     </div>
   );
 }
 
-function DownloaderRow({
-  downloader,
-  canManage,
-  onRemoved,
-}: { downloader: LogDownloader; canManage: boolean; onRemoved: () => void }) {
-  const [error, setError] = useState<string | null>(null);
-  return (
-    <li className="space-y-2 py-3">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="min-w-0">
-          <p className="font-semibold text-secondary-900">{downloader.name}</p>
-          <p className="text-xs text-secondary-500">
-            Paired by {downloader.pairedByName} on {whenFormat.format(downloader.pairedAt)} · last
-            heard from {ago(downloader.lastSeenAt)}
-          </p>
-        </div>
-        {canManage && (
-          <ConfirmButton
-            label="Remove"
-            size="sm"
-            question={`Remove ${downloader.name}? It stops reaching Pit until it's paired again.`}
-            onConfirm={async () => {
-              try {
-                await removeDownloader(downloader.id);
-                onRemoved();
-              } catch {
-                setError("Couldn't remove it. Check your connection and try again.");
-              }
-            }}
-          />
-        )}
-      </div>
-      {error && <ErrorBanner message={error} />}
-    </li>
-  );
-}
-
-function AddDownloader({ canManage }: { canManage: boolean }) {
-  return (
-    <div className="space-y-6">
-      <SetupSteps />
-      <div className="space-y-3 border-t border-secondary-200 pt-5">
-        <p className="text-sm font-semibold text-secondary-900">Pair it with Pit</p>
-        <PairingCode canManage={canManage} />
-      </div>
-    </div>
-  );
-}
-
-export function LogsPage() {
+function Downloaders() {
   const [data, setData] = useState<{ downloaders: LogDownloader[]; canManage: boolean } | null>(
     null,
   );
   const [failed, setFailed] = useState(false);
-  const [adding, setAdding] = useState(false);
-  const [paired, setPaired] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     try {
-      const next = await fetchDownloaders();
-      setData((before) => {
-        // A downloader that wasn't there before has just paired.
-        const added = before
-          ? next.downloaders.find((d) => !before.downloaders.some((b) => b.id === d.id))
-          : undefined;
-        if (added) {
-          setPaired(added.name);
-          setAdding(false);
-        }
-        return next;
-      });
+      setData(await fetchDownloaders());
       setFailed(false);
     } catch {
       setFailed(true);
@@ -188,29 +175,44 @@ export function LogsPage() {
 
   useEffect(() => {
     void load();
-  }, [load]);
-
-  // While someone may be pairing, look for the new downloader.
-  const pairing = Boolean(data?.canManage) && (adding || data?.downloaders.length === 0);
-  useEffect(() => {
-    if (!pairing) return;
-    const timer = setInterval(() => {
-      if (document.visibilityState === "visible") void load();
-    }, PAIRING_POLL_MS);
-    return () => clearInterval(timer);
-  }, [pairing, load]);
-
-  // What the downloader is doing, kept current.
-  const hasDownloader = Boolean(data?.downloaders.length);
-  useEffect(() => {
-    if (!hasDownloader) return;
     const timer = setInterval(() => {
       if (document.visibilityState === "visible") void load();
     }, STATUS_POLL_MS);
     return () => clearInterval(timer);
-  }, [hasDownloader, load]);
-  const shown = data ? currentDownloader(data.downloaders) : null;
+  }, [load]);
 
+  if (failed && !data) {
+    return (
+      <ErrorBanner message="Couldn't load the log downloaders. Check your connection and try again." />
+    );
+  }
+  if (!data) return <Loading />;
+  if (data.downloaders.length === 0) {
+    return (
+      <Card title="Log downloader">
+        <p className="text-sm text-secondary-600">
+          Match logs come from an edge box in the pit, which copies them off the robot when it joins
+          the robot's network. A team admin chooses the box on Pit's Admin page.
+        </p>
+      </Card>
+    );
+  }
+  return (
+    <>
+      {data.downloaders.map((d) => (
+        <Card key={d.boxId} title={d.name}>
+          <div className="space-y-4">
+            <DownloaderStatusRows downloader={d} />
+            <BoxLogs downloader={d} canManage={data.canManage} />
+          </div>
+        </Card>
+      ))}
+    </>
+  );
+}
+
+export function LogsPage() {
+  const edgeOn = useAppOn("edge");
   return (
     <Page
       title="Logs"
@@ -223,63 +225,20 @@ export function LogsPage() {
       }
     >
       <p className="rounded-lg border border-amber-300 bg-amber-50 px-4 py-2.5 text-sm text-amber-800">
-        Logs is in beta and isn't fully set up yet: things may change, and logs here may not be
-        kept.
+        Logs is in beta.
       </p>
-      {failed && (
-        <ErrorBanner message="Couldn't load the log downloaders. Check your connection and try again." />
-      )}
-      {paired && <SuccessBanner message={`${paired} is paired with Pit.`} />}
-      {!data ? (
-        !failed && <Loading />
-      ) : data.downloaders.length === 0 ? (
-        <Card title="Add a log downloader">
-          <p className="mb-5 text-sm text-secondary-600">
-            A log downloader is a computer in the pit that copies match logs off the robot when it
-            joins the robot's network. Set one up, then pair it with Pit.
+      {edgeOn === false ? (
+        <Card title="Match logs need an edge box">
+          <p className="text-sm text-secondary-600">
+            An edge box in the pit copies match logs off the robot and uploads them here. Your team
+            needs edge boxes turned on first: a team admin turns them on on Integrations.
           </p>
-          <AddDownloader canManage={data.canManage} />
         </Card>
       ) : (
-        <>
-          {shown && (
-            <Card title="Log downloader">
-              <DownloaderStatusRows downloader={shown} />
-            </Card>
-          )}
-          <MatchLogs />
-          <Card title="Log downloaders">
-            <ul className="divide-y divide-secondary-200">
-              {data.downloaders.map((d) => (
-                <DownloaderRow
-                  key={d.id}
-                  downloader={d}
-                  canManage={data.canManage}
-                  onRemoved={() => void load()}
-                />
-              ))}
-            </ul>
-            {data.canManage && !adding && (
-              <div className="mt-3">
-                <Button variant="secondary" size="sm" onClick={() => setAdding(true)}>
-                  Add another
-                </Button>
-              </div>
-            )}
-          </Card>
-          <ScopeAssets />
-          {adding && (
-            <Card title="Add a log downloader">
-              <AddDownloader canManage={data.canManage} />
-              <div className="mt-5">
-                <Button variant="secondary" onClick={() => setAdding(false)}>
-                  Done
-                </Button>
-              </div>
-            </Card>
-          )}
-        </>
+        <Downloaders />
       )}
+      <MatchLogs />
+      <ScopeAssets />
     </Page>
   );
 }

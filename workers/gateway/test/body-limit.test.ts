@@ -35,12 +35,30 @@ describe("API JSON size limit", () => {
   });
 
   it("leaves binary and multipart uploads for their route-specific limits", async () => {
-    const request = new Request("https://example.com/pit/api/downloader/logs/1/parts/1", {
+    const request = new Request("https://example.com/pit/api/scope/assets", {
       method: "POST",
       body: new Uint8Array(3),
     });
     expect(await limitRequestBody(request)).toBe(request);
     expect((await request.arrayBuffer()).byteLength).toBe(3);
+  });
+
+  it("leaves a match log's parts from an edge box (through Edge) for Pit's limit", async () => {
+    for (const path of [
+      "/edge/api/agent/services/pit:logs/out/uploads/12/parts/1",
+      "/edge/api/agent/services/pit%3Alogs/out/uploads/12/parts/4",
+    ]) {
+      const request = new Request(`https://example.com${path}`, {
+        method: "PUT",
+        body: new Uint8Array(MAX_API_BODY_BYTES + 1),
+      });
+      expect(await limitRequestBody(request)).toBe(request);
+    }
+    const other = new Request("https://example.com/edge/api/agent/services/pit:logs/out/status", {
+      method: "POST",
+      body: new Uint8Array(MAX_API_BODY_BYTES + 1),
+    });
+    expect(((await limitRequestBody(other)) as Response).status).toBe(413);
   });
 
   it("leaves Scouting's image uploads, under its /scouting routes, for their own limits", async () => {

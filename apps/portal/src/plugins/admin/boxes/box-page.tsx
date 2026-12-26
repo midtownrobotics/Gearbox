@@ -167,6 +167,7 @@ export function BoxPage() {
 
 const NEED_LABELS: Record<string, string> = {
   "two network ports": "two wired network ports",
+  "two network links": "two network connections (wired or wifi)",
   cups: "printing (CUPS)",
   gpio: "GPIO",
   audio: "a sound output",
