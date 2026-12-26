@@ -141,7 +141,7 @@ async function library(env: AppEnv["Bindings"], teamId: string) {
         summary: app.summary,
         integrations: app.integrations,
         version: app.version,
-        /** Not ready for other teams yet: the warning to show with it. */
+        /** Not finished yet: the notice to show with it ("Network is in beta."). */
         preview: app.preview ?? null,
         enabled: row?.enabled ?? false,
         changedAt: row?.changedAt ?? null,

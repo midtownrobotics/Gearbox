@@ -11,8 +11,7 @@ export const manifest = defineManifest({
   roles: ["admin"],
   integrations: ["edge box"],
   availability: "every team",
-  preview:
-    "Edge isn't ready for other teams yet. You're welcome to try it, but it may not work with your setup, and we can't promise help or fixes.",
+  preview: "Edge is in beta.",
   version: packageJson.version,
   // No pages of its own: its Boxes page is in Portal's admin, and it's switched on there, on
   // Integrations.

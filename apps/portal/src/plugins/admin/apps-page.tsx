@@ -103,7 +103,7 @@ export function AppsPage() {
               <Card className="flex flex-wrap items-start justify-between gap-x-4 gap-y-3">
                 {app.preview && (
                   // Across the card's top edge (the card's padding is p-5).
-                  <p className="-mx-5 -mt-5 basis-[calc(100%+2.5rem)] rounded-t-xl border-b border-red-300 bg-red-50 px-5 py-2 text-xs text-red-800">
+                  <p className="-mx-5 -mt-5 basis-[calc(100%+2.5rem)] rounded-t-xl border-b border-amber-300 bg-amber-50 px-5 py-2 text-xs text-amber-800">
                     {app.preview}
                   </p>
                 )}
