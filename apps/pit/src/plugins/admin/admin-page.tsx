@@ -2,6 +2,7 @@
 import {
   Button,
   Card,
+  EdgeServices,
   ErrorBanner,
   Field,
   Loading,
@@ -10,6 +11,7 @@ import {
   SuccessBanner,
   TextField,
   Toggle,
+  useAppOn,
 } from "@g3/ui";
 import { useEffect, useState } from "react";
 import { api } from "../../shared/api";
@@ -36,6 +38,8 @@ export function AdminPage() {
   const [switching, setSwitching] = useState(false);
 
   const isAdmin = user?.isAdmin === true;
+  // The team's edge boxes that run the Match log downloader, while it has Edge on.
+  const edgeOn = useAppOn("edge");
 
   useEffect(() => {
     if (!isAdmin) {
@@ -169,6 +173,8 @@ export function AdminPage() {
           {saving ? "Saving…" : "Save"}
         </Button>
       </div>
+
+      {edgeOn && <EdgeServices app="pit" />}
     </Page>
   );
 }

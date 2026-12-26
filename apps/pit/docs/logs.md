@@ -13,9 +13,9 @@ Match logs need edge boxes: while your team has them off, [Logs](team:pit/logs) 
 
 1. The box needs two network connections: one to the robot and one to the internet. At an event, cable the robot's radio to the box's Ethernet and put the box on the venue's wifi or a phone's hotspot. In the shop, the box can join the robot's wifi and reach the internet over Ethernet.
 2. Set the box's robot connection so it never becomes the box's internet route (the home's Edge boxes guide shows how). Otherwise uploads stop when the robot's cable goes in.
-3. A team admin chooses the box under **Match log downloader** on [Logs](team:pit/logs). A spare box can run it too. Logs stay on a box for 14 days after they upload; change that under the box's settings there.
+3. A team admin chooses the box under **Match log downloader** on Pit's [Admin](team:pit/admin) page. A spare box can run it too. Logs stay on a box for 14 days after they upload; change that beside the box there.
 
-Each box shows on Logs with what it's doing: online, robot connected, copying, uploading, and anything to fix on the box. To stop a box, choose it again under **Match log downloader**, or remove it on the box's page.
+Each box shows on Logs with what it's doing: online, robot connected, copying, uploading, and anything to fix on the box. To stop a box, choose it again under **Match log downloader** on Admin, or remove it on the box's page.
 
 ## The logs
 

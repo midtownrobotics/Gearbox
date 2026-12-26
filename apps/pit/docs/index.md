@@ -17,6 +17,6 @@ Pit is for competitions. Before each match the crew runs its checklists; problem
 | Archives | Every "Archive and reset": the state of every list at that moment |
 | Logs | The robot's match logs, copied off by an edge box |
 | Monitor | A full-screen display for the pit |
-| Admin | The event, and the Monitor's feed |
+| Admin | The event, the Monitor's feed, and the edge boxes that download match logs |
 
 Anyone signed in uses Pit. Admins change its settings.

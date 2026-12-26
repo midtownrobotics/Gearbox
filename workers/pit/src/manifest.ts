@@ -62,7 +62,7 @@ export const manifest = defineManifest({
       bundle: "pit-logs",
       boxes: "many",
       needs: ["two network links"],
-      page: "/logs",
+      page: "/admin",
       options: [
         {
           key: "keepDays",

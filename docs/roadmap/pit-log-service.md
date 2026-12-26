@@ -13,10 +13,10 @@ An edge box does it better: a small box (a Pi) in the pit cart, cabled to the ro
 ## What changes for a team
 
 - **While Edge is off**, Pit's Logs page says match logs need Edge (an edge box running the downloader): a notice, with no button to switch Edge on. Logs already uploaded still list and download as before.
-- **While Edge is on** (`useAppOn("edge")`), the page sets the downloader up with the shared `EdgeServices` picker for `pit:logs`, like Shop's Printers page. Choosing a box is the whole setup: no code, no key, no `config.env`.
+- **While Edge is on** (`useAppOn("edge")`), admins set the downloader up with the shared `EdgeServices` picker for `pit:logs` on Pit's Admin page (moved off the Logs page while testing #385, so Logs stays about the logs). Choosing a box is the whole setup: no code, no key, no `config.env`.
 - Each box running it has its own card on the Logs page (online, robot connected, copying, uploading, waiting, and anything to fix on the box), named after the box; the Monitor's Logs section shows the one heard from last.
 - What the laptop's status page did for a log that's too big (the **Trim** dialog) and for one deleted from Gearbox (**Upload again**) is on Pit's Logs page, since nobody opens a page on the box.
-- Removing the service from the box (the picker on the same page, or the box's page), or removing the box, stops it. There's no **Remove** on a box's card.
+- Removing the service from the box (the picker on Pit's Admin page, or the box's page), or removing the box, stops it. There's no **Remove** on a box's card.
 
 ## How it fits together
 

@@ -3,7 +3,6 @@ import {
   Badge,
   Button,
   Card,
-  EdgeServices,
   ErrorBanner,
   Loading,
   Page,
@@ -27,8 +26,8 @@ import { ScopeAssets } from "./scope-assets";
 import { TrimDialog } from "./trim-dialog";
 
 // Logs: the robot's match logs, which the team's edge boxes running the Match log downloader
-// copy off the robot and upload (docs/roadmap/pit-log-service.md). Admins choose the boxes here
-// (Edge's picker); each box's card says what it's doing and lists the logs on it, to trim one
+// copy off the robot and upload (docs/roadmap/pit-log-service.md). Admins choose the boxes on
+// Pit's Admin page (Edge's picker); each box's card says what it's doing and lists the logs on it, to trim one
 // that's too big or upload one again. A team with Edge off is told it needs it.
 
 /** How often it asks again what the boxes are doing (they tell Pit every 10 s). */
@@ -193,7 +192,7 @@ function Downloaders() {
       <Card title="Log downloader">
         <p className="text-sm text-secondary-600">
           Match logs come from an edge box in the pit, which copies them off the robot when it joins
-          the robot's network. A team admin chooses the box on this page.
+          the robot's network. A team admin chooses the box on Pit's Admin page.
         </p>
       </Card>
     );
@@ -237,10 +236,7 @@ export function LogsPage() {
           </p>
         </Card>
       ) : (
-        <>
-          {edgeOn && <EdgeServices app="pit" />}
-          <Downloaders />
-        </>
+        <Downloaders />
       )}
       <MatchLogs />
       <ScopeAssets />
