@@ -12,7 +12,6 @@ Each folder's `CLAUDE.md` only imports its `AGENTS.md` (`@AGENTS.md`), for tools
 | Gateway (team addresses, dev gateway, icons) | `workers/gateway/AGENTS.md` |
 | Attendance, Scouting, Orders, Shop, Skill Tree, Inventory, Schedule, Pit, Network, Edge | `workers/<app>/AGENTS.md` |
 | Edge agent | `workers/edge/AGENTS.md` (also for `devices/edge-agent`) |
-| Pit log downloader, match logs | `devices/pit-log-downloader/AGENTS.md` |
 | Team appearance, colors, shared bar, theme, tutorial mode | `packages/ui/AGENTS.md` |
 | Public demo | `packages/demo/AGENTS.md` |
 
@@ -78,7 +77,7 @@ pnpm workspaces:
 - `apps/` — React frontends (g3id, portal, shop, pit, skill-tree, attendance, scouting, edge, network, orders, inventory, schedule, platform)
 - `workers/` — Cloudflare Workers: one per app, serving its page and its API at `/api`, plus `gateway`, which routes every hostname to them
 - `packages/` — shared libraries: `auth` (sign-in, tenancy helpers, manifests), `ui`, `site-config`, `slack`, `discord`, `demo`, `testing`
-- `devices/` — software on hardware: `edge-agent` (Bun, arm64 binary), `pit-log-downloader` (Node 24)
+- `devices/` — software on hardware: `edge-agent` (Bun, arm64 binary)
 - `infra/edge/` — hand-applied system config for the shop edge box
 
 Stack: Hono, Drizzle (`drizzle-orm`, Hono and `@cloudflare/workers-types` are in the pnpm catalog, `"catalog:"`), Cloudflare Workers, D1, KV, R2; React, React Router, Tailwind CSS v4, Vite. Sign-in: the team's chat (Slack or Discord), Google, GitHub, Steam, email (local), PIN (kiosk). Apps are plugin-based (each feature a plugin with routes and nav items).
@@ -136,7 +135,7 @@ Built-in colors are in `packages/ui/src/index.css` (`@theme`) and `colors.css`; 
   One line for the app's users: what changed for them.
   ```
   List each changed app once, by its worker package (`@g3/worker-<app>`, including `@g3/worker-portal`; the edge agent is `@g3/edge-agent`), with the bump from `.changeset/README.md`: **patch** for fixes and small tweaks, **minor** for new features that break nothing, **major** when users or deployers must act (a migration to run first, a removed page, a changed API). For changes that release nothing (docs, CI, tooling only), use an empty header (`---` then `---`). Say which bump you chose and why when you report the commit, so a person can check it; `pnpm release:preview` shows the resulting versions.
-- **Releasing**: `.github/workflows/release-pr.yml` keeps one `staging` → `public` PR open, titled with the next release (`pnpm release:preview`, which runs the release in a throwaway worktree), after every push to `staging` and daily just after midnight UTC, since the platform version comes from the day the release PR is merged; once it's merged, `release.yml` renames it to the version actually released. Merging it (merge commit only) runs `.github/workflows/release.yml` on `public`: applies the changesets (`pnpm release:version`: versions, CHANGELOG.md files, platform CalVer, RELEASES.md), builds the pit log downloader's status page into `devices/pit-log-downloader/page/`, commits "Release <platform>", tags `v<platform>` and each app's version (`pnpm release:tag`), and merges `public` back into `staging`. It pushes with the `RELEASE_DEPLOY_KEY` deploy key, which is on both rulesets' bypass lists. Its push of the release commit starts the workflow again, which finds nothing left to release and deploys production (`deploy.yml`); only such a run deploys, so production is always a released commit.
+- **Releasing**: `.github/workflows/release-pr.yml` keeps one `staging` → `public` PR open, titled with the next release (`pnpm release:preview`, which runs the release in a throwaway worktree), after every push to `staging` and daily just after midnight UTC, since the platform version comes from the day the release PR is merged; once it's merged, `release.yml` renames it to the version actually released. Merging it (merge commit only) runs `.github/workflows/release.yml` on `public`: applies the changesets (`pnpm release:version`: versions, CHANGELOG.md files, platform CalVer, RELEASES.md), commits "Release <platform>", tags `v<platform>` and each app's version (`pnpm release:tag`), and merges `public` back into `staging`. It pushes with the `RELEASE_DEPLOY_KEY` deploy key, which is on both rulesets' bypass lists. Its push of the release commit starts the workflow again, which finds nothing left to release and deploys production (`deploy.yml`); only such a run deploys, so production is always a released commit.
 
 ## Testing & Validation
 
