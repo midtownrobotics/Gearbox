@@ -18,6 +18,8 @@ import { api } from "../../shared/api";
 import { getErrorMessage } from "../../shared/api-error";
 import { useAuth } from "../../shared/use-auth";
 
+type Section = "event" | "monitor";
+
 export function AdminPage() {
   const { user, loading: authLoading } = useAuth();
 
@@ -26,9 +28,10 @@ export function AdminPage() {
   const [iframeUrl, setIframeUrl] = useState("");
   const [teamNumber, setTeamNumber] = useState("");
   const [loading, setLoading] = useState(true);
-  const [saving, setSaving] = useState(false);
-  const [banner, setBanner] = useState<string | null>(null);
-  const [saved, setSaved] = useState(false);
+  // Each card saves its own settings, like the box picker under them.
+  const [saving, setSaving] = useState<Section | null>(null);
+  const [banner, setBanner] = useState<{ section: Section; message: string } | null>(null);
+  const [saved, setSaved] = useState<Section | null>(null);
   // The past event the Monitor can show instead, offered only in dev and staging.
   const [snapshot, setSnapshot] = useState<{
     available: boolean;
@@ -71,31 +74,41 @@ export function AdminPage() {
     const res = await api.admin["event-snapshot"].$put({ json: { on } });
     setSwitching(false);
     if (!res.ok) {
-      setBanner(await getErrorMessage(res as unknown as Response));
+      setBanner({ section: "monitor", message: await getErrorMessage(res as unknown as Response) });
       return;
     }
     setBanner(null);
     setSnapshot((prev) => (prev ? { ...prev, on } : prev));
   }
 
-  async function handleSave() {
-    setSaving(true);
-    setSaved(false);
+  async function handleSave(section: Section) {
+    setSaving(section);
+    setSaved(null);
     const res = await api.admin.settings.$patch({
-      json: {
-        eventKey: eventKey.trim(),
-        nexusEventKey: nexusEventKey.trim(),
-        iframeUrl: iframeUrl.trim(),
-      },
+      json:
+        section === "event"
+          ? { eventKey: eventKey.trim(), nexusEventKey: nexusEventKey.trim() }
+          : { iframeUrl: iframeUrl.trim() },
     });
-    setSaving(false);
+    setSaving(null);
     if (!res.ok) {
-      setBanner(await getErrorMessage(res as unknown as Response));
+      setBanner({ section, message: await getErrorMessage(res as unknown as Response) });
       return;
     }
     setBanner(null);
-    setSaved(true);
+    setSaved(section);
   }
+
+  /** A card's Save, with what came of it. */
+  const saveRow = (section: Section) => (
+    <div className="space-y-3">
+      {banner?.section === section && <ErrorBanner message={banner.message} />}
+      {saved === section && <SuccessBanner message="Saved." />}
+      <Button size="sm" onClick={() => void handleSave(section)} disabled={saving !== null}>
+        {saving === section ? "Saving…" : "Save"}
+      </Button>
+    </div>
+  );
 
   if (authLoading || loading) {
     return (
@@ -126,7 +139,7 @@ export function AdminPage() {
       value={value}
       onChange={(e) => {
         onChange(e.target.value);
-        setSaved(false);
+        setSaved(null);
       }}
       className="font-mono"
     />
@@ -144,6 +157,7 @@ export function AdminPage() {
         <Field label="Nexus Event Key" hint="Leave blank to turn off Nexus data.">
           {setting(nexusEventKey, setNexusEventKey, "e.g. 2026gacmp", "event")}
         </Field>
+        {saveRow("event")}
       </Card>
 
       <Card title="Monitor" className="space-y-4">
@@ -163,16 +177,8 @@ export function AdminPage() {
             onChange={handleSnapshot}
           />
         )}
+        {saveRow("monitor")}
       </Card>
-
-      {banner && <ErrorBanner message={banner} />}
-      {saved && <SuccessBanner message="Saved." />}
-
-      <div>
-        <Button onClick={handleSave} disabled={saving}>
-          {saving ? "Saving…" : "Save"}
-        </Button>
-      </div>
 
       {edgeOn && <EdgeServices app="pit" />}
     </Page>
