@@ -28,7 +28,8 @@ type G3IdMe = {
   email: string;
   isAdmin?: boolean;
   isMentor?: boolean;
-  sessionType?: "oauth" | "pin";
+  sessionType?: "oauth" | "pin" | "display";
+  displayApp?: string;
   kioskDeviceId?: number;
   kioskDeviceName?: string;
   identities?: { provider: string; providerId: string }[];
@@ -45,8 +46,14 @@ export type G3AuthVariables = {
   userIsAdmin: boolean;
   /** G3ID mentor flag (admins aren't mentors unless also flagged). Never true on a PIN session. */
   userIsMentor: boolean;
-  /** "pin" when signed in with a PIN on a shop kiosk. */
-  sessionType: "oauth" | "pin";
+  /**
+   * "pin" when signed in with a PIN on a shop kiosk; "display" on a box's display showing one of
+   * an app's screens (never admin or mentor, and only reads: these middlewares refuse anything but
+   * GET).
+   */
+  sessionType: "oauth" | "pin" | "display";
+  /** On a "display" session: the app whose screen it shows. */
+  displayApp: string | null;
   kioskDeviceId: number | null;
   kioskDeviceName: string | null;
 };
@@ -75,6 +82,7 @@ async function loadUser(c: Context<G3AuthEnv>) {
   c.set("userIsAdmin", user.isAdmin === true);
   c.set("userIsMentor", user.isMentor === true);
   c.set("sessionType", user.sessionType ?? "oauth");
+  c.set("displayApp", user.displayApp ?? null);
   c.set("kioskDeviceId", user.kioskDeviceId ?? null);
   c.set("kioskDeviceName", user.kioskDeviceName ?? null);
   return user;
@@ -82,10 +90,20 @@ async function loadUser(c: Context<G3AuthEnv>) {
 
 const unauthorized = (c: Context) => c.json({ error: "Unauthorized." }, 401);
 
+const READS = new Set(["GET", "HEAD", "OPTIONS"]);
+
+/** The answer for a box's display trying to change something, or null: a display only reads. */
+const displayRefusal = (c: Context<G3AuthEnv>) =>
+  c.get("sessionType") === "display" && !READS.has(c.req.method)
+    ? c.json({ error: "Not allowed from a display." }, 403)
+    : null;
+
 /** Any signed-in user (401 otherwise). */
 export const requireAuth: MiddlewareHandler<G3AuthEnv> = createMiddleware<G3AuthEnv>(
   async (c, next) => {
     if (!(await loadUser(c))) return unauthorized(c);
+    const refused = displayRefusal(c);
+    if (refused) return refused;
     await next();
   },
 );
@@ -113,12 +131,12 @@ export const requireMentor: MiddlewareHandler<G3AuthEnv> = createMiddleware<G3Au
 );
 
 /**
- * Not from a kiosk PIN session (403 otherwise). Goes after requireAuth; for actions an app lets
+ * Not from a kiosk PIN session or a box's display (403 otherwise). Goes after requireAuth; for actions an app lets
  * its own (not G3ID) mentors take, which G3ID's role flags don't already keep from kiosks.
  */
 export const requireOAuthSession: MiddlewareHandler<G3AuthEnv> = createMiddleware<G3AuthEnv>(
   async (c, next) => {
-    if (c.get("sessionType") === "pin") {
+    if (c.get("sessionType") !== "oauth") {
       return c.json({ error: "Not allowed from a kiosk." }, 403);
     }
     await next();

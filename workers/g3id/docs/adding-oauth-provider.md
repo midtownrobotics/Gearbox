@@ -84,7 +84,7 @@ Create `workers/g3id/src/routes/auth/{provider}.ts` and export a Hono router. Th
 
 - **Sign-in flow** (`"signin"`):
   - Look up `core_user_identities` by provider + provider_id.
-  - **Returning user**: verify the user is active, create a session, set the `g3_session` cookie (HttpOnly, Secure, SameSite=Lax, 7-day maxAge), redirect to `/dashboard`.
+  - **Returning user**: verify the user is active, create a session, and end with `finishSignIn(c, team, sessionId, redirect)` (`src/lib/handoff.ts`), which sets the session cookie on the team's address.
   - **No identity found, email exists**: redirect to the error page with a message telling the user to sign in with their existing method and add the new provider from account settings. Do not auto-link — this prevents account hijacking via email collision.
   - **Completely new user**: insert a pending `core_users` row and a `core_user_identities` row in a single `db.batch()` call, redirect to `/pending`.
 
@@ -113,7 +113,7 @@ In the admin users page (`apps/g3id/src/plugins/admin/admin-users-page.tsx`), ad
 
 ## 7. Session Cookie
 
-The callback sets one cookie: `g3_session`. Use the same options as the Google implementation — HttpOnly, Secure, SameSite=Lax, path `/`, 7-day maxAge. Do not introduce a second cookie.
+The callback never sets the session cookie itself: `finishSignIn` does, through `setSessionCookie` in `src/lib/cookie.ts` (host-only `__Host-g3_session` over https, a plain host-only `g3_session` in local dev), handing it to the team's address when the callback came in on `id.<platform>`. Do not introduce a second cookie.
 
 ---
 

@@ -39,7 +39,8 @@ import type { SafeTextKind } from "@g3/ui";
 import { type CSSProperties, useEffect, useRef, useState } from "react";
 import { FaGlobe, FaTimes } from "react-icons/fa";
 import { g3id } from "../../lib/api";
-import { AppOrder } from "./app-order";
+import { type ExternalAppList, platform } from "../../lib/platform";
+import { AppOrder, type ExternalTile } from "./app-order";
 
 type Mode = "light" | "dark";
 const modes: Mode[] = ["light", "dark"];
@@ -71,6 +72,14 @@ export function AppearancePage() {
   // loaded, plus any added here, less any removed. Clearing a link's address doesn't take it off
   // the list until it's saved.
   const [linkRows, setLinkRows] = useState<TeamUiLinkKey[]>([]);
+  // The team's external apps, for the grid order (null until known, or if they can't be).
+  const [externalApps, setExternalApps] = useState<ExternalTile[] | null>(null);
+
+  useEffect(() => {
+    platform<ExternalAppList>("/team/external-apps")
+      .then((list) => setExternalApps(list.apps.map(({ slug, name }) => ({ slug, name }))))
+      .catch(() => setExternalApps(null));
+  }, []);
 
   useEffect(() => {
     g3id.admin.team.ui
@@ -132,7 +141,11 @@ export function AppearancePage() {
       // Custom links added since the order was last changed go at the end of the grid.
       const json = {
         ...settings,
-        appOrder: completeAppOrder(settings.appOrder, settings.customLinks),
+        appOrder: completeAppOrder(
+          settings.appOrder,
+          settings.customLinks,
+          externalApps?.map((app) => app.slug),
+        ),
       };
       const response = await g3id.admin.team.ui.$put({ json });
       if (!response.ok) {
@@ -311,6 +324,7 @@ export function AppearancePage() {
           <AppOrder
             settings={settings}
             shownLinks={linkRows}
+            externalApps={externalApps}
             onChange={(order) => update("appOrder", order)}
           />
         </Card>

@@ -1,13 +1,14 @@
 // SPDX-License-Identifier: AGPL-3.0-only
+import { consoleUrlVia } from "@g3/site-config";
 import type { Context } from "hono";
-import { setCookie } from "hono/cookie";
 import type { AppEnv } from "../types";
-import { cookieDomain, sessionCookieOptions } from "./cookie";
+import { setSessionCookie } from "./cookie";
 import { teamFrontend } from "./team";
 
-// A sign-in finished somewhere else (the platform's sign-up), handed to the team's own address so
-// the session cookie is set on its domain: a one-time token for a session, good for 5 minutes,
-// spent at /auth/handoff.
+// A sign-in finished somewhere else (a provider's callback on id.<platform>, the platform's
+// sign-up), handed to the address it's for so the session cookie (host-only) is set there: a
+// one-time token for a session, good for 5 minutes, spent at /auth/handoff on the team's own
+// address, or at the console's /api/auth/handoff (the platform passes it to /auth/handoff/console).
 
 export async function createHandoff(
   env: AppEnv["Bindings"],
@@ -36,10 +37,10 @@ export async function takeHandoff(
 }
 
 /**
- * Ends a provider's sign-in callback: sets the session cookie and goes on to `to`. When `to` is
- * on another cookie domain than the callback (local dev, where the site team's providers call
- * back on localhost and its apps are on the dev gateway's gearbox.localhost), the cookie is set
- * on the team's own ID address instead, through /auth/handoff.
+ * Ends a provider's sign-in callback: sets the session cookie and goes on to `to`. The cookie is
+ * host-only, so unless `to` is on the callback's own address it's set at `to`'s instead, through
+ * a handoff: the team's ID address (/auth/handoff), or the console's for an operator signing in to
+ * it. A path (`/x`) is on the team's ID address.
  */
 export async function finishSignIn(
   c: Context<AppEnv>,
@@ -47,13 +48,21 @@ export async function finishSignIn(
   sessionId: string,
   to: string,
 ): Promise<Response> {
-  // A host with no cookie domain of its own (a single-label name, as in tests) keeps the cookie.
-  const here = cookieDomain(c.req.url);
-  if (!here || here === cookieDomain(to)) {
-    setCookie(c, "g3_session", sessionId, sessionCookieOptions(c.req.url));
+  const frontend = teamFrontend(c.env, teamId);
+  const target = new URL(to, `${frontend}/`);
+  const here = new URL(c.req.url);
+  // A single-label host other than localhost (tests' http://g3id) keeps the cookie where it is.
+  const testHost = !here.hostname.includes(".") && here.hostname !== "localhost";
+  if (target.host === here.host || testHost) {
+    setSessionCookie(c, sessionId);
     return c.redirect(to);
   }
   const token = await createHandoff(c.env, teamId, sessionId);
   const params = new URLSearchParams({ token, redirect: to });
-  return c.redirect(`${teamFrontend(c.env, teamId)}/api/auth/handoff?${params}`);
+  const console = new URL(consoleUrlVia(c.env.LOCAL_GATEWAY_URL));
+  return c.redirect(
+    target.host === console.host
+      ? `${console.origin}/api/auth/handoff?${params}`
+      : `${frontend}/api/auth/handoff?${params}`,
+  );
 }

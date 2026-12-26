@@ -9,10 +9,9 @@ import {
 } from "@g3/demo";
 import { site, teamUiDefaults } from "@g3/site-config";
 import { Hono } from "hono";
-import { setCookie } from "hono/cookie";
 import { createDb } from "../db";
 import { coreUsers, teamSignInMethods, teamUiSettings, teams } from "../db/schema";
-import { sessionCookieOptions } from "../lib/cookie";
+import { setSessionCookie } from "../lib/cookie";
 import { createSession } from "../lib/session";
 import { requestTeamId, teamUrl } from "../lib/team";
 import type { AppEnv } from "../types";
@@ -124,9 +123,6 @@ export const demoAuthRouter = new Hono<AppEnv>()
     if (!role) return c.json({ error: "Pick student, mentor or admin." }, 400);
 
     const sessionId = await createSession(visitorFor(role).id, c.env, DEMO_SESSION_SECONDS);
-    setCookie(c, "g3_session", sessionId, {
-      ...sessionCookieOptions(c.req.url),
-      maxAge: DEMO_SESSION_SECONDS,
-    });
+    setSessionCookie(c, sessionId, DEMO_SESSION_SECONDS);
     return c.json({ ok: true, role, home: `${teamUrl(c.env, team, "portal")}/` });
   });

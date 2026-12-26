@@ -8,6 +8,7 @@ import { overviewPlugin } from "./plugins/overview";
 import { partDetailPlugin } from "./plugins/part-detail";
 import { partViewerPlugin } from "./plugins/part-viewer";
 import { partsPlugin } from "./plugins/parts";
+import { printingPlugin } from "./plugins/printing";
 
 export const plugins = [
   overviewPlugin,
@@ -16,6 +17,7 @@ export const plugins = [
   boardPlugin,
   filesPlugin,
   onshapePlugin,
+  printingPlugin,
   adminPlugin,
   leaderboardPlugin,
   partViewerPlugin,

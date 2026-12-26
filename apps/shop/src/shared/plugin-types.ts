@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
+import type { AppName } from "@g3/site-config";
 import type { ReactElement } from "react";
 
 export interface PluginRoute {
@@ -11,6 +12,8 @@ export interface PluginNavItem {
   to: string;
   order: number;
   requiresAuth?: boolean;
+  /** Only while the team has this app on (Print needs Edge). */
+  needsApp?: AppName;
 }
 
 export interface Plugin {

@@ -22,9 +22,11 @@ import {
 } from "../lib/chat";
 import { saveDiscordInstallation } from "../lib/discord-install";
 import { signInWithDiscord } from "../lib/discord-sign-in";
+import { displayLive, displaySignedOut, endDisplaySessions } from "../lib/display-sessions";
 import { MOVE_EMAIL_SENDS, emailUsage } from "../lib/email";
 import { createHandoff } from "../lib/handoff";
 import { dmAdmins, dmMembers } from "../lib/member-dm";
+import { deleteSession } from "../lib/session";
 import { createSigninCode } from "../lib/slack-code";
 import { saveInstallation } from "../lib/slack-install";
 import { storagePolicy } from "../lib/storage-policy";
@@ -60,6 +62,14 @@ const DELETE_TEAM = [
   `UPDATE slack_installations SET installed_by = NULL WHERE installed_by IN ${MEMBERS}`,
   "DELETE FROM discord_installations WHERE team_id = ?1",
   `UPDATE discord_installations SET installed_by = NULL WHERE installed_by IN ${MEMBERS}`,
+  // External apps' sign-in (lib/external-apps.ts): the team's apps and anything its members gave
+  // any app.
+  `DELETE FROM app_tokens WHERE team_id = ?1 OR ${MEMBER_ROWS}`,
+  `DELETE FROM app_sessions WHERE team_id = ?1 OR ${MEMBER_ROWS}`,
+  `DELETE FROM app_sign_in_codes WHERE ${MEMBER_ROWS} OR client_id IN (SELECT id FROM app_clients WHERE team_id = ?1)`,
+  `DELETE FROM app_grants WHERE ${MEMBER_ROWS} OR client_id IN (SELECT id FROM app_clients WHERE team_id = ?1)`,
+  "DELETE FROM app_clients WHERE team_id = ?1",
+  "DELETE FROM display_sessions WHERE team_id = ?1",
   `UPDATE core_users SET merged_into_user_id = NULL WHERE merged_into_user_id IN ${MEMBERS}`,
   "DELETE FROM core_users WHERE team_id = ?1",
   "DELETE FROM teams WHERE id = ?1",
@@ -87,6 +97,13 @@ const MOVE_TEAM = [
   ...MOVE_EMAIL_SENDS,
   "UPDATE slack_installations SET team_id = ?2 WHERE team_id = ?1",
   "UPDATE discord_installations SET team_id = ?2 WHERE team_id = ?1",
+  // An external app keeps its client and members their yeses to it: its address follows the team's
+  // (lib/external-apps.ts). Sessions were for the old address's cookie, so members sign in again.
+  "UPDATE app_clients SET team_id = ?2 WHERE team_id = ?1",
+  "UPDATE app_tokens SET team_id = ?2 WHERE team_id = ?1",
+  "DELETE FROM app_sessions WHERE team_id = ?1",
+  // Its displays' sessions, ended above.
+  "DELETE FROM display_sessions WHERE team_id = ?1",
   "DELETE FROM teams WHERE id = ?1",
 ];
 
@@ -95,6 +112,13 @@ export async function moveTeam(env: AppEnv["Bindings"], from: string, to: string
   // D1 takes only the values each statement uses.
   const binds = (sql: string) =>
     sql.includes("?2") ? [from, to] : sql.includes("?1") ? [from] : [];
+  // Its displays' sessions were for the old address: they end (Edge gives the boxes new codes).
+  const displays = await env.DB.prepare(
+    "SELECT session_id FROM display_sessions WHERE team_id = ?1",
+  )
+    .bind(from)
+    .all<{ session_id: string }>();
+  await Promise.all(displays.results.map((d) => deleteSession(d.session_id, env)));
   await env.DB.batch(MOVE_TEAM.map((sql) => env.DB.prepare(sql).bind(...binds(sql))));
 }
 
@@ -293,6 +317,22 @@ export const internalRouter = new Hono<AppEnv>()
       .where(inArray(coreUsers.id, ids))
       .all();
     return c.json(users);
+  })
+  // Edge, when a display's screen changes or its box is removed: its sessions end
+  // (lib/display-sessions.ts).
+  .delete("/teams/:id/display-sessions/:boxId/:output", async (c) => {
+    await endDisplaySessions(c.env, c.req.param("id"), c.req.param("boxId"), c.req.param("output"));
+    return c.json({ ok: true });
+  })
+  // Edge: whether a display was signed out, and why (the box's page), and whether it's still
+  // signed in (a display that is keeps its code; one that isn't gets a new one).
+  .get("/teams/:id/display-sessions/:boxId/:output", async (c) => {
+    const display = [c.req.param("id"), c.req.param("boxId"), c.req.param("output")] as const;
+    const [signedOut, live] = await Promise.all([
+      displaySignedOut(c.env, ...display),
+      displayLive(c.env, ...display),
+    ]);
+    return c.json({ signedOut, live });
   })
   // An operator deletes a team, with every account in it, their sign-ins and sessions, its kiosks
   // and its Slack connection. The site's team (site.ts) can't be: its apps' data isn't per team.

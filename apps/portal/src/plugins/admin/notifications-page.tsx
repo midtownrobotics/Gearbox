@@ -136,7 +136,7 @@ export function NotificationsPage() {
         <p className="rounded-lg border border-line bg-surface p-4 text-secondary-700">
           <strong className="text-secondary-900">Welcome to Gearbox!</strong> Start by choosing
           where notifications go below, then{" "}
-          <Link to="/admin" className="font-semibold text-primary-600 hover:underline">
+          <Link to="/admin/apps" className="font-semibold text-primary-600 hover:underline">
             choose your team's apps
           </Link>
           .

@@ -56,6 +56,10 @@ function describe(action: Action): string {
       return `Unblocked reporter ${str(d.reporterId)}`;
     case "change_program":
       return `Changed the team's program, moving it from ${str(d.from)} to ${str(d.to)}`;
+    case "switch_off_external_app":
+      return `Switched off the external app ${str(d.name)} (${str(d.slug)})`;
+    case "switch_on_external_app":
+      return `Switched the external app ${str(d.name)} (${str(d.slug)}) back on`;
     default:
       return action.action;
   }

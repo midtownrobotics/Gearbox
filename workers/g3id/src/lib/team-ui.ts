@@ -8,9 +8,11 @@ import {
   completeAppOrder,
   defaultTeamUiSettings,
   isCustomLinkId,
+  isExternalTileKey,
   isHexColor,
   isPortalTileKey,
   maxCustomLinks,
+  maxExternalTiles,
   teamUiDefaults,
   withHueOf,
 } from "@g3/site-config";
@@ -116,6 +118,8 @@ export function isTeamUiSettings(value: unknown): value is TeamUiSettings {
     // Every tile of Portal's grid (its custom links' too), once each, in the team's order.
     Array.isArray(value.appOrder) &&
     value.appOrder.every(isPortalTileKey) &&
+    // Its external apps' tiles: G3ID doesn't know the team's apps, so only how many.
+    value.appOrder.filter(isExternalTileKey).length <= maxExternalTiles &&
     completeAppOrder(value.appOrder, value.customLinks).length === value.appOrder.length &&
     new Set(value.appOrder).size === value.appOrder.length
   );

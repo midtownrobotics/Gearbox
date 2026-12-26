@@ -27,4 +27,5 @@ order: 1
 - [ ] [Skill Tree](/skill-tree/setup): your team's trees
 - [ ] [Attendance](/attendance/setup): the school year and a sign-in screen
 - [ ] [Schedule](/schedule/setup): roles and editors
-- [ ] [Edge](/edge/setup): only if your team runs an edge box in its shop
+- [ ] [Edge boxes](/portal/boxes): only if your team runs an edge box in its shop
+- [ ] [Network](/network/setup): only if a box is your shop's router

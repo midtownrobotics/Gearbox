@@ -109,6 +109,9 @@ export const OPERATOR_ACTIONS = [
   "view_team_details",
   // Migration 0019: a team's program changed (FRC or FTC), moving it to its new id.
   "change_program",
+  // Migration 0022: a team's external app switched off by an operator, and back on.
+  "switch_off_external_app",
+  "switch_on_external_app",
 ] as const;
 
 /** The operator access log: every action, and each look at a team's members (migration 0003). */
@@ -276,4 +279,34 @@ export const reporters = sqliteTable(
     createdAt: integer("created_at").notNull(),
   },
   (t) => [uniqueIndex("reporters_user").on(t.teamId, t.userId)],
+);
+
+/**
+ * A team's external apps (migration 0020, src/external-apps.ts): apps on the team's own server, at
+ * <slug>-external-<team>.<platform> (docs/roadmap/connections.md).
+ */
+export const externalApps = sqliteTable(
+  "external_apps",
+  {
+    teamId: text("team_id").notNull(),
+    slug: text("slug").notNull(),
+    name: text("name").notNull(),
+    summary: text("summary").notNull().default(""),
+    serverUrl: text("server_url").notNull(),
+    openTo: text("open_to", { enum: ["everyone", "mentors", "admins"] }).notNull(),
+    /** JSON: the scopes it may use (`EXTERNAL_APP_SCOPES`). */
+    scopes: text("scopes").notNull().default("[]"),
+    chatChannel: text("chat_channel"),
+    /** Encrypted with SECRETS_KEY (`encryptSecret` in @g3/auth). */
+    gatewaySecret: text("gateway_secret").notNull(),
+    /** Its sign-in client in G3ID (migration 0021): null only while it's being made. */
+    clientId: text("client_id"),
+    /** Switched off by an operator (migration 0022): when, and the operator's reason. */
+    switchedOffAt: integer("switched_off_at"),
+    switchedOffReason: text("switched_off_reason"),
+    createdBy: text("created_by"),
+    createdAt: integer("created_at").notNull(),
+    updatedAt: integer("updated_at").notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.teamId, t.slug] })],
 );

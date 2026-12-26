@@ -150,6 +150,7 @@ const MOVE_PLATFORM_ROWS = [
   "UPDATE operator_actions SET team_id = ?2 WHERE team_id = ?1",
   "UPDATE problem_reports SET team_id = ?2 WHERE team_id = ?1",
   "UPDATE reporters SET team_id = ?2 WHERE team_id = ?1",
+  "UPDATE external_apps SET team_id = ?2 WHERE team_id = ?1",
   "DELETE FROM teams WHERE id = ?1",
   "UPDATE team_moves SET finished_at = unixepoch(), last_error = NULL WHERE from_id = ?1",
 ];

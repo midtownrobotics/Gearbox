@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import { appTitle } from "@g3/site-config";
-import type { PrintJob, Printer } from "@g3/worker-edge/print-types";
+import type { PrintJob, Printer } from "@g3/worker-shop/print-types";
 import { type PrintBackend, PrintError } from "./cups";
 
 /** In-memory printers and jobs for running the agent on a dev machine. Jobs finish after a few seconds. */

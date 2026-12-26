@@ -1,10 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import { and, eq } from "drizzle-orm";
 import { Hono } from "hono";
-import { setCookie } from "hono/cookie";
 import { createDb } from "../../db";
 import { coreUserPins, coreUsers } from "../../db/schema";
-import { sessionCookieOptions } from "../../lib/cookie";
+import { setSessionCookie } from "../../lib/cookie";
 import { createSession } from "../../lib/session";
 import { methodOff } from "../../lib/sign-in-methods";
 import { requireKioskToken } from "../../middleware/auth";
@@ -56,7 +55,7 @@ export const pinAuthRouter = new Hono<AppEnv>().post("/pin", requireKioskToken, 
     { expirationTtl: 7 * 24 * 60 * 60 },
   );
 
-  setCookie(c, "g3_session", sessionId, sessionCookieOptions(c.req.url));
+  setSessionCookie(c, sessionId);
 
   return c.json({ success: true });
 });

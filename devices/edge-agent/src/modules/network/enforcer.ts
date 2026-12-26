@@ -115,6 +115,11 @@ export class Enforcer {
     return { lanInterface, wanInterface, lanIp };
   }
 
+  /** Whether the team records sites (its last-known state; recorded until a state says not). */
+  get recordSites() {
+    return this.state?.recordSites !== false;
+  }
+
   /** Re-applies the last-known state (at startup and every collection). */
   async ensure() {
     if (this.state) await this.apply(this.state);
@@ -144,7 +149,7 @@ export class Enforcer {
   }
 
   private async fetchAndApply() {
-    const res = await this.ctx.worker.agent.network.state.$get();
+    const res = await this.ctx.network.state.$get();
     if (!res.ok) throw new Error(`state fetch: worker returned HTTP ${res.status}`);
     const state: NetworkState = await res.json();
     await this.apply(state);
@@ -154,7 +159,7 @@ export class Enforcer {
     setMeta(this.ctx.db, "applied_state_version", String(state.version));
     this.lastSyncAt = Math.floor(Date.now() / 1000);
     // Tell the worker right away, so the UI stops showing the change as pending.
-    await this.ctx.worker.agent.ack.$post().catch(() => {});
+    await this.ctx.network.ack.$post().catch(() => {});
   }
 
   private async apply(state: NetworkState) {

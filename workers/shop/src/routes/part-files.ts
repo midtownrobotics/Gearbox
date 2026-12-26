@@ -27,7 +27,7 @@ export function deleteIds(body: unknown): number[] | null {
 const MAX_FILE_BYTES = 100 * 1024 * 1024;
 
 const denyKiosk = createMiddleware<AppEnv>(async (c, next) => {
-  if (c.get("sessionType") === "pin") {
+  if (c.get("sessionType") !== "oauth") {
     return c.json({ error: "Kiosks can't change files." }, 403);
   }
   await next();

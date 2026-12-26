@@ -36,6 +36,10 @@ function describe(entry: OperatorAccess): string {
       return "Changed the team's number";
     case "change_program":
       return "Changed the team's program (FRC or FTC), moving it to its new addresses";
+    case "switch_off_external_app":
+      return `Switched off the external app ${entry.app ?? ""}`.trim();
+    case "switch_on_external_app":
+      return `Switched the external app ${entry.app ?? ""} back on`.replace("  ", " ");
   }
 }
 

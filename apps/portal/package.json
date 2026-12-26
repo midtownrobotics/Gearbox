@@ -23,10 +23,11 @@
     "react-router-dom": "^6.28.0"
   },
   "devDependencies": {
-    "@g3/auth": "workspace:*",
     "@cloudflare/workers-types": "catalog:",
+    "@g3/auth": "workspace:*",
     "@g3/site-config": "workspace:*",
     "@g3/ui": "workspace:*",
+    "@g3/worker-edge": "workspace:*",
     "@g3/worker-g3id": "workspace:*",
     "@g3/worker-shop": "workspace:*",
     "@tailwindcss/vite": "^4.0.0",

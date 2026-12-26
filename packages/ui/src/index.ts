@@ -1,9 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-only
+import "./carry";
 import { useIsOnline } from "./hooks/use-is-online";
 export { useIsOnline };
 
 export { TeamIcon } from "./components/team-icon";
 export { ChannelPicker, type ChannelOption } from "./components/channel-picker";
+export { EdgeServices } from "./components/edge-services";
 export {
   activePath,
   AppNavBar,
@@ -33,7 +35,7 @@ export { Field, inputClass } from "./components/field";
 export { TextField, type TextFieldVariant } from "./components/text-field";
 export { nextSafe, type SafeTextKind } from "@g3/demo";
 export { focusRing } from "./components/focus";
-export { ErrorBanner, Loading, SuccessBanner } from "./components/messages";
+export { ErrorBanner, Loading, Spinner, SuccessBanner } from "./components/messages";
 export { Page, PageLoading, type PageWidth } from "./components/page";
 export { QuestionProvider, useQuestions } from "./components/questions";
 export { ProgressBar } from "./components/progress-bar";
@@ -51,6 +53,7 @@ export {
   useTutorial,
 } from "./tutorial";
 export {
+  loadTeamUiFrom,
   refreshTeamUiSettings,
   teamHasAvatar,
   usePageTeamAvatar,
@@ -61,13 +64,16 @@ export {
 } from "./team-ui";
 export { forgetTeam, rememberedTeam, rememberTeam } from "./my-team";
 export {
+  type ExternalTeamApp,
   type SignedInUser,
   type TeamChat,
   appOn,
   chatName,
   useAppOn,
+  useExternalApps,
   useSignedInUser,
   useTeamApps,
   useTeamChat,
 } from "./session";
 export { redirectToSignIn, signInUrl } from "./sign-in";
+export { appBase, appHref, pageApp, pagePathname } from "./app-path";

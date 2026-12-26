@@ -160,7 +160,7 @@ export const stagingBatchesRouter = new Hono<AppEnv>()
       return c.json({ error: "A batch is made at a File Producer process." }, 409);
     }
     if (fileId !== null) {
-      if (c.get("sessionType") === "pin") return c.json({ error: KIOSK_FILES }, 403);
+      if (c.get("sessionType") !== "oauth") return c.json({ error: KIOSK_FILES }, 403);
       const file = await teamFile(db, teamId, fileId);
       if (!file) return c.json({ error: "File not found." }, 404);
       if (file.obsolete) {
@@ -227,7 +227,7 @@ export const stagingBatchesRouter = new Hono<AppEnv>()
   })
   // Sets (or clears) the batch's file, until the batch is complete.
   .put("/:id/file", requireAuth, fileValidator, async (c) => {
-    if (c.get("sessionType") === "pin") return c.json({ error: KIOSK_FILES }, 403);
+    if (c.get("sessionType") !== "oauth") return c.json({ error: KIOSK_FILES }, 403);
     const db = createShopDb(c.env.SHOP_DB);
     const teamId = c.get("teamId");
     const batch = await batchRow(db, teamId, Number(c.req.param("id")));

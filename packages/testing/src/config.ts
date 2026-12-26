@@ -64,7 +64,7 @@ export const g3idStub: ServiceStub = async (request) => {
   }
   if (url.pathname === "/auth/me") {
     if (!user) return json({ error: "Unauthorized." }, 401);
-    const pin = user.sessionType === "pin";
+    const pin = user.sessionType !== "oauth";
     return json({
       ...user,
       status: "active",
@@ -133,6 +133,24 @@ export const g3idStub: ServiceStub = async (request) => {
     const body = (await request.json()) as Record<string, unknown>;
     store.set(teamId, [...(store.get(teamId) ?? []), body]);
     return json({ ok: true, sent: Array.isArray(body.userIds) ? body.userIds.length : undefined });
+  }
+  // A box's display (Edge, E.12): ending its sessions, why one was signed out, and whether it's
+  // still signed in. "DP-9" was signed out because its admin, Alex Admin, no longer is one;
+  // "HDMI-A-2" is still signed in; ID can't end "DP-DOWN"'s sessions.
+  const display = url.pathname.match(
+    /^\/internal\/teams\/[^/]+\/display-sessions\/[^/]+\/([^/]+)$/,
+  );
+  if (display) {
+    if (request.method !== "GET") {
+      return display[1] === "DP-DOWN" ? json({ error: "Down." }, 503) : json({ ok: true });
+    }
+    return json({
+      signedOut:
+        display[1] === "DP-9"
+          ? { reason: "admin", adminName: "Alex Admin", at: 1_700_000_000 }
+          : null,
+      live: display[1] === "HDMI-A-2",
+    });
   }
   return json({ error: `G3ID stub has no ${url.pathname}` }, 404);
 };

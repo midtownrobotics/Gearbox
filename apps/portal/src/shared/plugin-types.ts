@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
+import type { AppName } from "@g3/site-config";
 import type { ReactElement } from "react";
 
 export interface PluginRoute {
@@ -15,6 +16,8 @@ export interface PluginNavItem {
   requiresAdmin?: boolean;
   /** Items with the same group are shown together under its name. */
   group?: string;
+  /** Only while the team has this app on (Boxes: Edge, switched on on Integrations). */
+  needsApp?: AppName;
 }
 
 export interface Plugin {

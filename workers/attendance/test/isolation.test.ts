@@ -43,6 +43,7 @@ async function seed(team: TeamUsers): Promise<Seeded> {
     params: { memberId: member?.id ?? "" },
     // Member ids carry the team's G3ID user ids, which only that team's rows have.
     markers: [team.student.id, team.otherStudent.id],
+    data: { userId: team.otherStudent.id },
   };
 }
 
@@ -67,7 +68,8 @@ it("keeps every team's attendance to itself", async () => {
     app,
     seed,
     snapshot,
-    bodies: () => ({
+    bodies: (b) => ({
+      "POST /admin/signin": { userId: b.data?.userId },
       "POST /admin/members/:memberId/add-hours": { hours: -100 },
       "PUT /admin/settings": {
         schoolYearStartMonth: 1,

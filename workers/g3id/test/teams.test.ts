@@ -136,12 +136,33 @@ describe("looking up a member by PIN", () => {
     await testEnv.DB.prepare("DELETE FROM core_user_pins WHERE team_id != ? AND pin = ?")
       .bind(otherTeam, theirs.pin)
       .run();
-    const ours = await sessionCookie(await createUser());
-    const colleague = await sessionCookie(await createUser({ teamId: otherTeam }));
+    const ours = await sessionCookie(await createUser({ isMentor: true }));
+    const colleague = await sessionCookie(await createUser({ teamId: otherTeam, isMentor: true }));
 
     expect((await g3id(`/users/by-pin/${theirs.pin}`, { cookie: ours })).status).toBe(404);
     const found = await g3id(`/users/by-pin/${theirs.pin}`, { cookie: colleague });
-    expect(await found.json()).toMatchObject({ id: theirs.id });
+    // Only who it is: never their email, roles or PIN.
+    expect(Object.keys(await found.json()).sort()).toEqual(["displayName", "id"]);
+  });
+
+  it("is only for mentors and admins, never a student or a kiosk", async () => {
+    const { id, pin } = await createUserWithPin();
+    const student = await sessionCookie(await createUser());
+    expect((await g3id(`/users/by-pin/${pin}`, { cookie: student })).status).toBe(403);
+    const admin = await sessionCookie(await createUser({ isAdmin: true }));
+    expect(await (await g3id(`/users/by-pin/${pin}`, { cookie: admin })).json()).toMatchObject({
+      id,
+    });
+    // A mentor signed in with their PIN at a kiosk.
+    const kioskToken = await activateKiosk(admin);
+    const mentor = await createUserWithPin({ isMentor: true });
+    const kiosk = await g3id("/auth/pin", {
+      method: "POST",
+      kioskToken,
+      body: { pin: mentor.pin },
+    });
+    const atKiosk = cookieFrom(kiosk) ?? "";
+    expect((await g3id(`/users/by-pin/${pin}`, { cookie: atKiosk })).status).toBe(403);
   });
 });
 
@@ -182,7 +203,7 @@ describe("signing in to a team", () => {
     const res = await asTeam(otherTeam, "/auth/slack/initiate?redirect=https://evil.example/");
     expect(res.headers.get("Location")).toMatch(
       new RegExp(
-        `^https://${number}-id\\.${site.platformDomain.replace(".", "\\.")}/login/slack\\?`,
+        `^https://${number}\\.${site.platformDomain.replace(".", "\\.")}/id/login/slack\\?`,
       ),
     );
     const token = new URL(res.headers.get("Location") as string).searchParams.get("token");
@@ -196,7 +217,7 @@ describe("signing in to a team", () => {
 
   it("keeps the team and return address in a provider sign-in's state", async () => {
     const otherTeam = await createTeam();
-    const back = `https://${otherTeam.slice(3)}-orders.${site.platformDomain}/`;
+    const back = `https://${otherTeam.slice(3)}.${site.platformDomain}/orders/`;
     const res = await asTeam(otherTeam, `/auth/google?redirect=${encodeURIComponent(back)}`);
     const google = new URL(res.headers.get("Location") as string);
     // Back on the platform's id host, so the session cookie lands on the team's domain.
@@ -226,8 +247,8 @@ describe("signing in to a team", () => {
   it("only lets a sign-in return to its own team's pages", async () => {
     const otherTeam = await createTeam();
     const number = otherTeam.slice(3);
-    const ours = `https://${site.team.number}-orders.${site.platformDomain}/lists`;
-    const theirs = `https://${number}-orders.${site.platformDomain}/lists`;
+    const ours = `https://${site.team.number}.${site.platformDomain}/orders/lists`;
+    const theirs = `https://${number}.${site.platformDomain}/orders/lists`;
     expect(await redirectOf(otherTeam, theirs)).toBe(theirs);
     expect(await redirectOf(otherTeam, ours)).toBeNull();
     expect(await redirectOf(teamKey, ours)).toBe(ours);
