@@ -190,6 +190,27 @@ describe("a box's calls out to the app that owns a service", () => {
     expect(other.status).toBe(409);
   });
 
+  it("pass on to Pit for its match log downloader", async () => {
+    const team = teamUsers(newTeamId());
+    const box = await pairBox(team.admin, "Cart box", ["pit:logs"]);
+    const res = await boxCall(
+      team.teamId,
+      box.key,
+      "/agent/services/pit:logs/out/uploads/3/parts/1",
+      {
+        method: "PUT",
+        body: "bytes",
+      },
+    );
+    expect(res.status).toBe(200);
+    expect((await res.json()) as Passed).toMatchObject({
+      path: "/api/internal/edge/logs/uploads/3/parts/1",
+      team: team.teamId,
+      box: box.boxId,
+      body: "bytes",
+    });
+  });
+
   it("keep the paths agents from before services use for Network", async () => {
     const { team, key } = await teamWithBox();
     const state = (await (

@@ -2,43 +2,26 @@
 import { env } from "cloudflare:test";
 import { storageRetentionCutoff } from "@g3/auth";
 import { newTeamId, teamUsers } from "@g3/testing/users";
-import { call, jsonAs } from "@g3/testing/worker";
 import { describe, expect, it } from "vitest";
 import { MAX_LOGS, MAX_PENDING_LOGS, UPLOAD_TTL } from "../src/match-logs";
+import { asBox, setBoxes, startUpload } from "./boxes";
 
 const { PIT_DB: database, LOGS: bucket } = env as unknown as { PIT_DB: D1Database; LOGS: R2Bucket };
 
 async function downloader() {
   const team = teamUsers(newTeamId());
-  const { code } = await jsonAs<{ code: string }>(
-    team.mentor,
-    "/downloaders/codes",
-    { method: "POST" },
-    201,
-  );
-  const paired = await call("/downloaders/pair", {
-    method: "POST",
-    headers: { "X-Team-Id": team.teamId, "Content-Type": "application/json" },
-    body: JSON.stringify({ code, name: "Upload safety test" }),
-  });
-  expect(paired.status).toBe(201);
-  const { key } = (await paired.json()) as { key: string };
-  const headers = { "X-Team-Id": team.teamId, Authorization: `Bearer ${key}` };
+  const box = `box${crypto.randomUUID().slice(0, 8)}`;
+  await setBoxes(team.teamId, [{ id: box, name: "Upload safety test" }]);
   return {
     team: team.teamId,
-    headers,
+    /** A call from the box, as Edge passes it on. */
+    box: (path: string, init: RequestInit = {}) => asBox(team.teamId, box, path, init),
     start: (number: number) =>
-      call("/downloader/logs", {
-        method: "POST",
-        headers: { ...headers, "Content-Type": "application/json" },
-        body: JSON.stringify({
-          event: "safety",
-          name: `Qual-${number}`,
-          matchType: "q",
-          matchNumber: number,
-          size: 5,
-          rawSize: 5,
-        }),
+      startUpload(team.teamId, box, {
+        event: "safety",
+        name: `Qual-${number}`,
+        matchNumber: number,
+        size: 5,
       }),
   };
 }
@@ -54,16 +37,14 @@ describe("multipart storage limits", () => {
       .run();
     const part = async (id: number) =>
       (
-        await call(`/downloader/logs/${id}/parts/1`, {
+        await client.box(`/uploads/${id}/parts/1`, {
           method: "PUT",
-          headers: client.headers,
           body: "12345",
         })
       ).json();
     const complete = (id: number, uploaded: unknown) =>
-      call(`/downloader/logs/${id}/complete`, {
+      client.box(`/uploads/${id}/complete`, {
         method: "POST",
-        headers: client.headers,
         body: JSON.stringify({ parts: [uploaded] }),
       });
     for (let number = 1; number <= MAX_LOGS; number++) {
@@ -90,24 +71,21 @@ describe("multipart storage limits", () => {
     const client = await downloader();
     const { id } = (await (await client.start(1)).json()) as { id: number };
     const part = await (
-      await call(`/downloader/logs/${id}/parts/1`, {
+      await client.box(`/uploads/${id}/parts/1`, {
         method: "PUT",
-        headers: client.headers,
         body: "12345",
       })
     ).json();
     expect(
       (
-        await call(`/downloader/logs/${id}/complete`, {
+        await client.box(`/uploads/${id}/complete`, {
           method: "POST",
-          headers: client.headers,
           body: JSON.stringify({ parts: [part] }),
         })
       ).status,
     ).toBe(200);
-    const replacement = await call("/downloader/logs", {
+    const replacement = await client.box("/uploads", {
       method: "POST",
-      headers: client.headers,
       body: JSON.stringify({
         event: "safety",
         name: "Qual-1",
@@ -132,15 +110,13 @@ describe("multipart storage limits", () => {
     for (let number = 1; number <= MAX_LOGS; number++) {
       const { id } = (await (await client.start(number)).json()) as { id: number };
       const part = await (
-        await call(`/downloader/logs/${id}/parts/1`, {
+        await client.box(`/uploads/${id}/parts/1`, {
           method: "PUT",
-          headers: client.headers,
           body: "12345",
         })
       ).json();
-      await call(`/downloader/logs/${id}/complete`, {
+      await client.box(`/uploads/${id}/complete`, {
         method: "POST",
-        headers: client.headers,
         body: JSON.stringify({ parts: [part] }),
       });
     }
@@ -169,16 +145,14 @@ describe("multipart storage limits", () => {
       const started = await client.start(number);
       expect(started.status).toBe(201);
       const { id } = (await started.json()) as { id: number };
-      const sent = await call(`/downloader/logs/${id}/parts/1`, {
+      const sent = await client.box(`/uploads/${id}/parts/1`, {
         method: "PUT",
-        headers: client.headers,
         body: "12345",
       });
       expect(sent.status).toBe(200);
       const part = await sent.json();
-      const completed = await call(`/downloader/logs/${id}/complete`, {
+      const completed = await client.box(`/uploads/${id}/complete`, {
         method: "POST",
-        headers: client.headers,
         body: JSON.stringify({ parts: [part] }),
       });
       expect(completed.status).toBe(200);
@@ -200,17 +174,15 @@ describe("multipart storage limits", () => {
     expect(accepted.status).toBe(201);
     const { id } = (await accepted.json()) as { id: number };
     const part = await (
-      await call(`/downloader/logs/${id}/parts/1`, {
+      await client.box(`/uploads/${id}/parts/1`, {
         method: "PUT",
-        headers: client.headers,
         body: "12345",
       })
     ).json();
     expect(
       (
-        await call(`/downloader/logs/${id}/complete`, {
+        await client.box(`/uploads/${id}/complete`, {
           method: "POST",
-          headers: client.headers,
           body: JSON.stringify({ parts: [part] }),
         })
       ).status,
@@ -247,35 +219,31 @@ describe("multipart storage limits", () => {
     ] as const) {
       expect(
         (
-          await call(`/downloader/logs/${id}/parts/${part}`, {
+          await client.box(`/uploads/${id}/parts/${part}`, {
             method: "PUT",
-            headers: client.headers,
             body,
           })
         ).status,
       ).toBe(400);
     }
-    const uploaded = await call(`/downloader/logs/${id}/parts/1`, {
+    const uploaded = await client.box(`/uploads/${id}/parts/1`, {
       method: "PUT",
-      headers: client.headers,
       body: "12345",
     });
     expect(uploaded.status).toBe(200);
     const part = await uploaded.json();
     expect(
       (
-        await call(`/downloader/logs/${id}/complete`, {
+        await client.box(`/uploads/${id}/complete`, {
           method: "POST",
-          headers: client.headers,
           body: JSON.stringify({ parts: [part, part] }),
         })
       ).status,
     ).toBe(400);
     expect(
       (
-        await call(`/downloader/logs/${id}/complete`, {
+        await client.box(`/uploads/${id}/complete`, {
           method: "POST",
-          headers: client.headers,
           body: JSON.stringify({ parts: [part] }),
         })
       ).status,
@@ -310,9 +278,8 @@ describe("multipart storage limits", () => {
       .uploadPart(1, new Uint8Array(4));
     expect(
       (
-        await call(`/downloader/logs/${id}/complete`, {
+        await client.box(`/uploads/${id}/complete`, {
           method: "POST",
-          headers: client.headers,
           body: JSON.stringify({ parts: [part] }),
         })
       ).status,

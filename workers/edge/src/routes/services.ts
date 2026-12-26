@@ -28,6 +28,7 @@ export function missingNeeds(needs: ServiceNeed[], hardware: HardwareReport | nu
     if (need === "cups") return !hardware.cups;
     if (need === "gpio") return !hardware.gpioChips;
     if (need === "audio") return !hardware.audio?.length;
+    if (need === "two network links") return (hardware.network?.length ?? 0) < 2;
     return (hardware.network?.filter((p) => !p.wireless).length ?? 0) < 2;
   });
 }

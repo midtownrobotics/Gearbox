@@ -1,87 +1,22 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-import {
-  TEAM_HEADER,
-  inTeam,
-  logTeamChange,
-  requestTeamId,
-  requireAuth,
-  requireMentor,
-  withTeam,
-} from "@g3/auth";
-import { desc, eq, gt, lt } from "drizzle-orm";
+import { edgeService, inTeam, requestTeamId, requireAuth, requireMentor, withTeam } from "@g3/auth";
+import { eq } from "drizzle-orm";
 import { Hono } from "hono";
 import { createMiddleware } from "hono/factory";
 import { createDb } from "./db";
-import { logDownloaderCodes, logDownloaders } from "./db/schema";
-import { teamNumberOf } from "./settings";
+import { logDownloaders, matchLogs } from "./db/schema";
 import type { AppEnv } from "./types";
 
-// Log downloaders: computers running the pit log downloader (devices/pit-log-downloader), paired
-// with the team's Pit like a kiosk is activated. A mentor or admin gets a 6-digit code on Pit's
-// Logs page and types it into the downloader, which sends it here on the team's own address and
-// gets a key of its own back, once. The downloader then sends `Authorization: Bearer <key>` to
-// the routes behind `requireDownloader`; only the key's SHA-256 is kept.
+// Log downloaders: the team's edge boxes running Pit's match log downloader (`pit:logs`,
+// docs/roadmap/pit-log-service.md). Admins choose the boxes on the Logs page (Edge's picker);
+// there's nothing to pair. A box calls Pit through Edge's calls out, which checks its key and that
+// it runs the service, and arrives at /internal/edge/logs/* with the team and the box
+// (`requireEdgeBox`). Pit's Logs page reads a box's logs, and trims or uploads one again, through
+// Edge's calls to the service (`edgeService`).
 
-/** How long a pairing code works, and how many wrong codes the team can try while it does. */
-export const CODE_TTL_MS = 10 * 60 * 1000;
-export const MAX_ATTEMPTS = 5;
-const NAME_MAX = 60;
+export const SERVICE = "pit:logs";
 
-const toHex = (bytes: Uint8Array) =>
-  Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
-
-export async function hashKey(key: string) {
-  return toHex(
-    new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(key))),
-  );
-}
-
-/** A new downloader key: "pld_" and 43 random base64url characters. */
-function newKey() {
-  const bytes = crypto.getRandomValues(new Uint8Array(32));
-  const b64 = btoa(Array.from(bytes, (b) => String.fromCharCode(b)).join(""))
-    .replace(/\+/g, "-")
-    .replace(/\//g, "_")
-    .replace(/=+$/, "");
-  return `pld_${b64}`;
-}
-
-/** Six random digits. */
-function newCode() {
-  return String(crypto.getRandomValues(new Uint32Array(1))[0] % 1_000_000).padStart(6, "0");
-}
-
-function parseId(raw: string | undefined): number | null {
-  const n = Number(raw);
-  return Number.isInteger(n) && n > 0 ? n : null;
-}
-
-/**
- * A paired downloader, by its key, on its own team's address: sets the team and
- * `downloaderId`, and notes when it was last heard from.
- */
-export const requireDownloader = createMiddleware<AppEnv>(async (c, next) => {
-  const header = c.req.header("Authorization") ?? "";
-  const key = header.startsWith("Bearer ") ? header.slice(7).trim() : "";
-  if (!key) return c.json({ error: "Unauthorized." }, 401);
-  const teamId = requestTeamId(c);
-  const db = createDb(c.env.PIT_DB);
-  const found = await db
-    .select({ id: logDownloaders.id })
-    .from(logDownloaders)
-    .where(inTeam(logDownloaders, teamId, eq(logDownloaders.keyHash, await hashKey(key))))
-    .get();
-  if (!found) return c.json({ error: "Unauthorized." }, 401);
-  c.set("teamId", teamId);
-  c.set("downloaderId", found.id);
-  await db
-    .update(logDownloaders)
-    .set({ lastSeenAt: Date.now() })
-    .where(inTeam(logDownloaders, teamId, eq(logDownloaders.id, found.id)));
-  await next();
-});
-
-/** What a downloader last said it was doing (POST /downloader/status). */
+/** What a downloader last said it was doing (POST /internal/edge/logs/status). */
 export type DownloaderStatus = {
   /** On the robot's network. */
   robot: boolean;
@@ -94,18 +29,19 @@ export type DownloaderStatus = {
   /** Logs waiting to upload. */
   pendingUpload: number;
   version: string;
+  /** Something to fix on the box (its disk, its network), in words. */
+  problem: string | null;
 };
 
 /** A downloader that said what it was doing this recently is online (it says every 10 s). */
 export const ONLINE_MS = 45_000;
 
-/** The team's paired downloaders, as Pit's Logs page lists them (never a key's hash). */
+/** A box running the downloader, as Pit's Logs page and the Monitor list it. */
 export type LogDownloader = {
-  id: number;
+  boxId: string;
   name: string;
-  keyHint: string;
-  pairedByName: string;
-  pairedAt: number;
+  /** The box is connected to Edge. */
+  connected: boolean;
   lastSeenAt: number | null;
   /** What it last said it was doing, and whether that was recent enough to say it's online. */
   status: DownloaderStatus | null;
@@ -113,24 +49,17 @@ export type LogDownloader = {
   online: boolean;
 };
 
-const listColumns = {
-  id: logDownloaders.id,
-  name: logDownloaders.name,
-  keyHint: logDownloaders.keyHint,
-  pairedByName: logDownloaders.pairedByName,
-  pairedAt: logDownloaders.pairedAt,
-  lastSeenAt: logDownloaders.lastSeenAt,
-  status: logDownloaders.status,
-  statusAt: logDownloaders.statusAt,
-};
+const BOX_ID = /^[A-Za-z0-9_-]{1,64}$/;
+const LOG_ID = /^[A-Za-z0-9_-]{1,40}-[qep]-\d{1,4}$/;
 
-/** A status as the downloader sent it, or null when it isn't one. */
-function parseStatus(body: unknown): DownloaderStatus | null {
+/** A status as the box sent it, or null when it isn't one. */
+export function parseStatus(body: unknown): DownloaderStatus | null {
   const b = body as Record<string, unknown> | null;
   if (!b || typeof b !== "object") return null;
   const count = (v: unknown) => (Number.isInteger(v) && (v as number) >= 0 ? (v as number) : null);
   const copying = count(b.copying);
   const pendingUpload = count(b.pendingUpload);
+  const problem = b.problem ?? null;
   if (
     typeof b.robot !== "boolean" ||
     !(b.rioReachable === null || typeof b.rioReachable === "boolean") ||
@@ -138,7 +67,8 @@ function parseStatus(body: unknown): DownloaderStatus | null {
     pendingUpload === null ||
     !(b.uploading === null || (typeof b.uploading === "string" && b.uploading.length <= 40)) ||
     typeof b.version !== "string" ||
-    b.version.length > 40
+    b.version.length > 40 ||
+    !(problem === null || (typeof problem === "string" && problem.length <= 300))
   ) {
     return null;
   }
@@ -149,198 +79,155 @@ function parseStatus(body: unknown): DownloaderStatus | null {
     uploading: b.uploading,
     pendingUpload,
     version: b.version,
+    problem: problem as string | null,
   };
 }
 
-/** Pit's side: list, get a pairing code, remove (`/downloaders`). */
-export const downloaderRoutes = new Hono<AppEnv>()
-  .get("/", requireAuth, async (c) => {
-    const db = createDb(c.env.PIT_DB);
-    const rows = await db
-      .select(listColumns)
-      .from(logDownloaders)
-      .where(inTeam(logDownloaders, c.get("teamId")))
-      .orderBy(desc(logDownloaders.pairedAt));
-    const now = Date.now();
-    const downloaders: LogDownloader[] = rows.map((row) => ({
-      ...row,
-      status: row.status ? (JSON.parse(row.status) as DownloaderStatus) : null,
-      online: row.statusAt !== null && now - row.statusAt < ONLINE_MS,
-    }));
-    return c.json({
-      downloaders,
-      canManage: c.get("userIsMentor") || c.get("userIsAdmin"),
-    });
-  })
-
-  // A new pairing code for the team, replacing any it had.
-  .post("/codes", requireMentor, async (c) => {
-    const db = createDb(c.env.PIT_DB);
-    const teamId = c.get("teamId");
-    const now = Date.now();
-    const code = newCode();
-    const expiresAt = now + CODE_TTL_MS;
-    await db.batch([
-      db.delete(logDownloaderCodes).where(inTeam(logDownloaderCodes, teamId)),
-      db.insert(logDownloaderCodes).values(
-        withTeam(teamId, {
-          code,
-          createdBy: c.get("userId"),
-          createdByName: c.get("userDisplayName"),
-          createdAt: now,
-          expiresAt,
-        }),
-      ),
-    ]);
-    return c.json({ code, expiresAt }, 201);
-  })
-
-  // The downloader trades a code for its key. No session: the code is the proof, and the team is
-  // the address it came in on.
-  .post("/pair", async (c) => {
-    const body = (await c.req.json().catch(() => null)) as {
-      code?: unknown;
-      name?: unknown;
-    } | null;
-    const code = typeof body?.code === "string" ? body.code.replace(/\s/g, "") : "";
-    const name =
-      typeof body?.name === "string" ? body.name.trim().slice(0, NAME_MAX) : "Pit computer";
-    if (!/^\d{6}$/.test(code)) return c.json({ error: "The code is 6 digits." }, 400);
-
-    const teamId = requestTeamId(c);
-    const db = createDb(c.env.PIT_DB);
-    const now = Date.now();
-    // Taken in one statement, so a code pairs one downloader however many try it at once.
-    const [used] = await db
-      .delete(logDownloaderCodes)
-      .where(
-        inTeam(
-          logDownloaderCodes,
-          teamId,
-          eq(logDownloaderCodes.code, code),
-          gt(logDownloaderCodes.expiresAt, now),
-          lt(logDownloaderCodes.attempts, MAX_ATTEMPTS),
-        ),
-      )
-      .returning();
-    if (!used) {
-      await db
-        .update(logDownloaderCodes)
-        .set({ attempts: (await currentAttempts(db, teamId, now)) + 1 })
-        .where(inTeam(logDownloaderCodes, teamId, gt(logDownloaderCodes.expiresAt, now)));
-      return c.json(
-        { error: "That code isn't right, or it has expired. Get a new one on Pit's Logs page." },
-        400,
-      );
-    }
-
-    const key = newKey();
-    const [downloader] = await db
-      .insert(logDownloaders)
-      .values(
-        withTeam(teamId, {
-          name: name || "Pit computer",
-          keyHash: await hashKey(key),
-          keyHint: key.slice(-4),
-          pairedBy: used.createdBy,
-          pairedByName: used.createdByName,
-          pairedAt: now,
-          lastSeenAt: now,
-        }),
-      )
-      .returning({ id: logDownloaders.id, name: logDownloaders.name });
-    await logTeamChange(c.env, teamId, {
-      userId: used.createdBy,
-      app: "pit",
-      what: "Log downloader paired",
-      changed: ["Log downloaders"],
-    });
-    return c.json(
-      { id: downloader.id, name: downloader.name, key, teamNumber: teamNumberOf(teamId) },
-      201,
-    );
-  })
-
-  .delete("/:id", requireMentor, async (c) => {
-    const id = parseId(c.req.param("id"));
-    if (!id) return c.json({ error: "Invalid id." }, 400);
-    const db = createDb(c.env.PIT_DB);
-    const teamId = c.get("teamId");
-    const [removed] = await db
-      .delete(logDownloaders)
-      .where(inTeam(logDownloaders, teamId, eq(logDownloaders.id, id)))
-      .returning({ id: logDownloaders.id });
-    if (!removed) return c.json({ error: "Log downloader not found." }, 404);
-    await logTeamChange(c.env, teamId, {
-      userId: c.get("userId"),
-      app: "pit",
-      what: "Log downloader removed",
-      changed: ["Log downloaders"],
-    });
-    return c.json({ ok: true });
-  });
-
-async function currentAttempts(db: ReturnType<typeof createDb>, teamId: string, now: number) {
-  const row = await db
-    .select({ attempts: logDownloaderCodes.attempts })
-    .from(logDownloaderCodes)
-    .where(inTeam(logDownloaderCodes, teamId, gt(logDownloaderCodes.expiresAt, now)))
+/**
+ * A box's call through Edge's calls out (only workers reach /internal): sets the team and
+ * `downloaderId`, making the box's row the first time, and notes when it was last heard from.
+ */
+export const requireEdgeBox = createMiddleware<AppEnv>(async (c, next) => {
+  const boxId = c.req.header("X-Edge-Box-Id") ?? "";
+  if (!BOX_ID.test(boxId)) return c.json({ error: "Unauthorized." }, 401);
+  const teamId = requestTeamId(c);
+  const db = createDb(c.env.PIT_DB);
+  const now = Date.now();
+  let row = await db
+    .select({ id: logDownloaders.id })
+    .from(logDownloaders)
+    .where(inTeam(logDownloaders, teamId, eq(logDownloaders.boxId, boxId)))
     .get();
-  return row?.attempts ?? 0;
+  if (!row) {
+    const box = (await edgeService(c.env, teamId, SERVICE).boxes()).find((b) => b.id === boxId);
+    [row] = await db
+      .insert(logDownloaders)
+      .values(withTeam(teamId, { boxId, name: box?.name ?? "Edge box", lastSeenAt: now }))
+      .onConflictDoUpdate({
+        target: [logDownloaders.teamId, logDownloaders.boxId],
+        set: { lastSeenAt: now },
+      })
+      .returning({ id: logDownloaders.id });
+  } else {
+    await db
+      .update(logDownloaders)
+      .set({ lastSeenAt: now })
+      .where(inTeam(logDownloaders, teamId, eq(logDownloaders.id, row.id)));
+  }
+  c.set("teamId", teamId);
+  c.set("downloaderId", row.id);
+  await next();
+});
+
+/** What a box says it's doing, every 10 s: Pit's Logs page and Monitor show it. */
+export const boxStatusRoutes = new Hono<AppEnv>().post("/status", requireEdgeBox, async (c) => {
+  const status = parseStatus(await c.req.json().catch(() => null));
+  if (!status) return c.json({ error: "Not a status." }, 400);
+  await createDb(c.env.PIT_DB)
+    .update(logDownloaders)
+    .set({ status: JSON.stringify(status), statusAt: Date.now() })
+    .where(inTeam(logDownloaders, c.get("teamId"), eq(logDownloaders.id, c.get("downloaderId"))));
+  return c.json({ ok: true });
+});
+
+/** Edge's or the box's refusal, with its message, as the page shows it. */
+async function boxError(res: Response) {
+  const body = (await res.json().catch(() => null)) as { error?: string; code?: string } | null;
+  return Response.json(
+    { error: body?.error ?? "The box didn't answer.", ...(body?.code ? { code: body.code } : {}) },
+    { status: res.status >= 500 ? 503 : res.status },
+  );
 }
 
-/** The downloader's side, with its key (`/downloader`). */
-export const downloaderSelfRoutes = new Hono<AppEnv>()
-  // Whether its key still works, and what it's paired as.
-  .get("/me", requireDownloader, async (c) => {
-    const db = createDb(c.env.PIT_DB);
+/** Passes a call to a box's downloader, with its answer. */
+async function toBox(
+  env: AppEnv["Bindings"],
+  teamId: string,
+  boxId: string,
+  path: string,
+  init: RequestInit & { timeoutMs?: number } = {},
+) {
+  const res = await edgeService(env, teamId, SERVICE).fetch(path, { ...init, box: boxId });
+  if (!res.ok) return boxError(res);
+  return Response.json(await res.json());
+}
+
+/** Pit's side (`/downloaders`): the boxes running it, and their logs. */
+export const downloaderRoutes = new Hono<AppEnv>()
+  // The boxes Edge says run the downloader, with what each last said. None while Edge is off.
+  .get("/", requireAuth, async (c) => {
     const teamId = c.get("teamId");
-    const me = await db
-      .select({
-        id: logDownloaders.id,
-        name: logDownloaders.name,
-        pairedAt: logDownloaders.pairedAt,
-      })
-      .from(logDownloaders)
-      .where(inTeam(logDownloaders, teamId, eq(logDownloaders.id, c.get("downloaderId"))))
-      .get();
-    if (!me) return c.json({ error: "Unauthorized." }, 401);
-    return c.json({ ...me, teamNumber: teamNumberOf(teamId) });
-  })
-
-  // The team's appearance (colors, names, logo), for the downloader's status page: from G3ID's
-  // public /team/ui for the downloader's team, so the downloader only ever talks to its Pit.
-  .get("/team-ui", requireDownloader, async (c) => {
-    const res = await c.env.G3ID.fetch(
-      new Request("http://g3id/api/team/ui", { headers: { [TEAM_HEADER]: c.get("teamId") } }),
-    ).catch(() => null);
-    if (!res?.ok) return c.json({ error: "The team's appearance isn't available right now." }, 502);
-    return c.json(await res.json());
-  })
-
-  // What it's doing, every few seconds while it's online: Pit's Logs page and Monitor show it.
-  .post("/status", requireDownloader, async (c) => {
-    const status = parseStatus(await c.req.json().catch(() => null));
-    if (!status) return c.json({ error: "Not a status." }, 400);
-    await createDb(c.env.PIT_DB)
-      .update(logDownloaders)
-      .set({ status: JSON.stringify(status), statusAt: Date.now() })
-      .where(inTeam(logDownloaders, c.get("teamId"), eq(logDownloaders.id, c.get("downloaderId"))));
-    return c.json({ ok: true });
-  })
-
-  // Unpairing from the downloader's own page.
-  .delete("/me", requireDownloader, async (c) => {
+    const boxes = await edgeService(c.env, teamId, SERVICE).boxes();
     const db = createDb(c.env.PIT_DB);
-    const teamId = c.get("teamId");
-    await db
-      .delete(logDownloaders)
-      .where(inTeam(logDownloaders, teamId, eq(logDownloaders.id, c.get("downloaderId"))));
-    await logTeamChange(c.env, teamId, {
-      userId: null,
-      app: "pit",
-      what: "Log downloader unpaired itself",
-      changed: ["Log downloaders"],
+    const rows = await db.select().from(logDownloaders).where(inTeam(logDownloaders, teamId));
+    const now = Date.now();
+    const downloaders: LogDownloader[] = boxes.map((box) => {
+      const row = rows.find((r) => r.boxId === box.id);
+      return {
+        boxId: box.id,
+        name: box.name,
+        connected: box.connected,
+        lastSeenAt: row?.lastSeenAt ?? null,
+        status: row?.status ? (JSON.parse(row.status) as DownloaderStatus) : null,
+        statusAt: row?.statusAt ?? null,
+        online: row?.statusAt != null && now - row.statusAt < ONLINE_MS,
+      };
     });
-    return c.json({ ok: true });
+    return c.json({ downloaders, canManage: c.get("userIsMentor") || c.get("userIsAdmin") });
+  })
+
+  // The logs on a box: waiting, too big, uploaded. `inPit` says whether Pit has each now.
+  .get("/:boxId/logs", requireAuth, async (c) => {
+    const boxId = c.req.param("boxId");
+    if (!BOX_ID.test(boxId)) return c.json({ error: "No such box." }, 404);
+    const teamId = c.get("teamId");
+    const res = await edgeService(c.env, teamId, SERVICE).fetch("/logs", { box: boxId });
+    if (!res.ok) return boxError(res);
+    const body = (await res.json()) as {
+      logs: { event: string; name: string }[];
+      maxUploadSize: number;
+    };
+    const stored = await createDb(c.env.PIT_DB)
+      .select({ event: matchLogs.event, name: matchLogs.name })
+      .from(matchLogs)
+      .where(inTeam(matchLogs, teamId, eq(matchLogs.status, "stored")));
+    const inPit = new Set(stored.map((s) => `${s.event}/${s.name}`));
+    return c.json({
+      maxUploadSize: body.maxUploadSize,
+      logs: body.logs.map((log) => ({ ...log, inPit: inPit.has(`${log.event}/${log.name}`) })),
+    });
+  })
+
+  // What's in a log over time, for the Trim dialog.
+  .get("/:boxId/logs/:logId/trim", requireAuth, async (c) => {
+    const { boxId, logId } = c.req.param();
+    if (!BOX_ID.test(boxId) || !LOG_ID.test(logId)) return c.json({ error: "No such log." }, 404);
+    return toBox(c.env, c.get("teamId"), boxId, `/logs/${logId}/trim`, { timeoutMs: 30_000 });
+  })
+
+  // Keeps part of a log ({ from, to } in seconds; { from: null } all of it); it's uploaded again.
+  .post("/:boxId/logs/:logId/trim", requireMentor, async (c) => {
+    const { boxId, logId } = c.req.param();
+    if (!BOX_ID.test(boxId) || !LOG_ID.test(logId)) return c.json({ error: "No such log." }, 404);
+    const body = (await c.req.json().catch(() => null)) as { from?: unknown; to?: unknown } | null;
+    const from = body?.from;
+    const to = body?.to;
+    const valid =
+      from === null ||
+      (typeof from === "number" && typeof to === "number" && from >= 0 && to > from);
+    if (!valid) return c.json({ error: "Choose where the log starts and ends." }, 400);
+    return toBox(c.env, c.get("teamId"), boxId, `/logs/${logId}/trim`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(from === null ? { from: null } : { from, to }),
+      // Gzipping a big log again on a small box takes a while.
+      timeoutMs: 60_000,
+    });
+  })
+
+  // Uploads a log again: one deleted from Pit, or one Pit had another copy of.
+  .post("/:boxId/logs/:logId/upload", requireMentor, async (c) => {
+    const { boxId, logId } = c.req.param();
+    if (!BOX_ID.test(boxId) || !LOG_ID.test(logId)) return c.json({ error: "No such log." }, 404);
+    return toBox(c.env, c.get("teamId"), boxId, `/logs/${logId}/upload`, { method: "POST" });
   });

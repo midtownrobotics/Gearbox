@@ -1,238 +1,158 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import { env } from "cloudflare:test";
-import { kioskAdmin, mentor, newTeamId, student, teamUsers } from "@g3/testing/users";
-import { call, callAs, jsonAs } from "@g3/testing/worker";
+import { kioskAdmin, newTeamId, teamUsers } from "@g3/testing/users";
+import { callAs, jsonAs } from "@g3/testing/worker";
 import { describe, expect, it } from "vitest";
-import { MAX_ATTEMPTS } from "../src/downloaders";
+import { asBox, boxCalls, setBoxes, uploadLog } from "./boxes";
 
-// Pairing a pit log downloader: a mentor or admin gets a code on the Logs page, the downloader
-// trades it on the team's address for a key of its own, and that key opens /downloader/*.
+// Log downloaders are the team's edge boxes running Pit's match log downloader (`pit:logs`):
+// Edge says which boxes run it, a box calls Pit through Edge's calls out, and Pit's Logs page
+// reads a box's logs, and trims or uploads one again, through Edge.
 
 const database = (env as unknown as { PIT_DB: D1Database }).PIT_DB;
 
-/** What the downloader sends: no session, the team from the address (the gateway's header). */
-function pair(teamId: string, body: unknown) {
-  return call("/downloaders/pair", {
-    method: "POST",
-    headers: { "Content-Type": "application/json", "X-Team-Id": teamId },
-    body: JSON.stringify(body),
-  });
-}
+type Listed = {
+  downloaders: { boxId: string; name: string; status: unknown; online: boolean }[];
+  canManage: boolean;
+};
+type Logs = { logs: { name: string; downloaderName: string }[] };
 
-function asDownloader(teamId: string, key: string, init: RequestInit = {}) {
-  return {
-    ...init,
-    headers: { Authorization: `Bearer ${key}`, "X-Team-Id": teamId },
-  };
-}
+const status = {
+  robot: true,
+  rioReachable: true,
+  copying: 2,
+  uploading: "Qual-12",
+  pendingUpload: 3,
+  version: "1.2.0",
+  problem: null,
+};
 
-async function newCode(user = mentor) {
-  return jsonAs<{ code: string; expiresAt: number }>(
-    user,
-    "/downloaders/codes",
-    { method: "POST" },
-    201,
-  );
-}
+const newBox = () => `box${crypto.randomUUID().slice(0, 8)}`;
 
-describe("pairing codes", () => {
-  it("are only for mentors and admins, never students or kiosks", async () => {
-    expect((await callAs(student, "/downloaders/codes", { method: "POST" })).status).toBe(403);
-    expect((await callAs(kioskAdmin, "/downloaders/codes", { method: "POST" })).status).toBe(403);
-    const { code, expiresAt } = await newCode();
-    expect(code).toMatch(/^\d{6}$/);
-    expect(expiresAt).toBeGreaterThan(Date.now());
-  });
-
-  it("pair once, and a new code replaces the one before", async () => {
-    const team = mentor.teamId;
-    const first = await newCode();
-    const second = await newCode();
-    expect((await pair(team, { code: first.code, name: "Old" })).status).toBe(400);
-    const res = await pair(team, { code: second.code, name: "Pit laptop" });
-    expect(res.status).toBe(201);
-    const paired = (await res.json()) as { id: number; key: string; name: string };
-    expect(paired.key).toMatch(/^pld_/);
-    expect(paired.name).toBe("Pit laptop");
-    expect((await pair(team, { code: second.code, name: "Again" })).status).toBe(400);
-  });
-
-  it("stop working after too many wrong codes", async () => {
-    const team = mentor.teamId;
-    const { code } = await newCode();
-    const wrong = code === "000000" ? "111111" : "000000";
-    for (let i = 0; i < MAX_ATTEMPTS; i++) {
-      expect((await pair(team, { code: wrong, name: "Guess" })).status).toBe(400);
-    }
-    expect((await pair(team, { code, name: "Too late" })).status).toBe(400);
-  });
-
-  it("stop working once expired", async () => {
-    const team = mentor.teamId;
-    const { code } = await newCode();
-    await database
-      .prepare("UPDATE log_downloader_codes SET expires_at = ? WHERE team_id = ?")
-      .bind(Date.now() - 1, team)
-      .run();
-    expect((await pair(team, { code, name: "Late" })).status).toBe(400);
-  });
-
-  it("only work on their own team's address", async () => {
-    const other = teamUsers(newTeamId());
-    const { code } = await newCode();
-    expect((await pair(other.teamId, { code, name: "Wrong team" })).status).toBe(400);
-    expect((await pair(mentor.teamId, { code, name: "Right team" })).status).toBe(201);
-  });
-});
-
-describe("a paired downloader", () => {
-  it("is listed for the team without its key, and its key opens /downloader/me", async () => {
-    const team = mentor.teamId;
-    const { code } = await newCode();
-    const { id, key } = (await (await pair(team, { code, name: "Listed" })).json()) as {
-      id: number;
-      key: string;
-    };
-
-    const me = await call("/downloader/me", asDownloader(team, key));
-    expect(me.status).toBe(200);
-    expect(await me.json()).toMatchObject({ id, name: "Listed" });
-
-    const list = await jsonAs<{ downloaders: Record<string, unknown>[]; canManage: boolean }>(
-      student,
-      "/downloaders",
-    );
-    expect(list.canManage).toBe(false);
-    const row = list.downloaders.find((d) => d.id === id);
-    expect(row).toMatchObject({
-      name: "Listed",
-      keyHint: key.slice(-4),
-      pairedByName: mentor.displayName,
-    });
-    expect(row?.lastSeenAt).toEqual(expect.any(Number));
-    expect(JSON.stringify(list)).not.toContain(key);
-    expect(Object.keys(row ?? {})).not.toContain("keyHash");
-
-    expect((await call("/downloader/me", asDownloader(team, "pld_wrong"))).status).toBe(401);
-    expect((await callAs(student, "/downloader/me")).status).toBe(401);
-  });
-
-  it("only works on its own team's address", async () => {
-    const { code } = await newCode();
-    const { key } = (await (await pair(mentor.teamId, { code, name: "Home" })).json()) as {
-      key: string;
-    };
-    expect((await call("/downloader/me", asDownloader(newTeamId(), key))).status).toBe(401);
-  });
-
-  it("stops working when a mentor removes it, and students can't", async () => {
-    const team = mentor.teamId;
-    const { code } = await newCode();
-    const { id, key } = (await (await pair(team, { code, name: "Removed" })).json()) as {
-      id: number;
-      key: string;
-    };
-    expect((await callAs(student, `/downloaders/${id}`, { method: "DELETE" })).status).toBe(403);
-    expect((await callAs(mentor, `/downloaders/${id}`, { method: "DELETE" })).status).toBe(200);
-    expect((await call("/downloader/me", asDownloader(team, key))).status).toBe(401);
-  });
-
-  it("gets its own team's appearance, and nobody else does", async () => {
-    const other = teamUsers(newTeamId());
-    const { code } = await jsonAs<{ code: string }>(
-      other.mentor,
-      "/downloaders/codes",
-      { method: "POST" },
-      201,
-    );
-    const { key } = (await (await pair(other.teamId, { code, name: "Styled" })).json()) as {
-      key: string;
-    };
-    const res = await call("/downloader/team-ui", asDownloader(other.teamId, key));
-    expect(res.status).toBe(200);
-    expect(await res.json()).toMatchObject({ shortName: other.teamId.replace("frc", "") });
-    expect((await callAs(student, "/downloader/team-ui")).status).toBe(401);
-  });
-
-  it("can unpair itself", async () => {
-    const team = mentor.teamId;
-    const { code } = await newCode();
-    const { key } = (await (await pair(team, { code, name: "Leaving" })).json()) as {
-      key: string;
-    };
-    const res = await call("/downloader/me", asDownloader(team, key, { method: "DELETE" }));
-    expect(res.status).toBe(200);
-    expect((await call("/downloader/me", asDownloader(team, key))).status).toBe(401);
-  });
-});
-
-describe("what a downloader is doing", () => {
-  const status = {
-    robot: true,
-    rioReachable: true,
-    copying: 2,
-    uploading: "Qual-12",
-    pendingUpload: 3,
-    version: "1.2.0",
-  };
-
-  it("is listed for the team, online while it keeps saying", async () => {
+describe("the team's downloaders", () => {
+  it("are the boxes Edge says run it, and none while there are none", async () => {
     const team = teamUsers(newTeamId());
-    const { code } = await newCode(team.mentor);
-    const { key } = (await (await pair(team.teamId, { code, name: "Pit laptop" })).json()) as {
-      key: string;
-    };
-    type Listed = { downloaders: { status: unknown; online: boolean }[] };
-    const before = await jsonAs<Listed>(team.student, "/downloaders");
-    expect(before.downloaders[0]).toMatchObject({ status: null, online: false });
-
-    const sent = await call("/downloader/status", {
-      method: "POST",
-      headers: {
-        Authorization: `Bearer ${key}`,
-        "X-Team-Id": team.teamId,
-        "Content-Type": "application/json",
+    expect(await jsonAs<Listed>(team.student, "/downloaders")).toEqual({
+      downloaders: [],
+      canManage: false,
+    });
+    const box = newBox();
+    await setBoxes(team.teamId, [{ id: box, name: "Cart box" }]);
+    const listed = await jsonAs<Listed>(team.mentor, "/downloaders");
+    expect(listed.canManage).toBe(true);
+    expect(listed.downloaders).toEqual([
+      {
+        boxId: box,
+        name: "Cart box",
+        connected: true,
+        lastSeenAt: null,
+        status: null,
+        statusAt: null,
+        online: false,
       },
-      body: JSON.stringify(status),
+    ]);
+  });
+
+  it("say what they're doing, and are online while they keep saying", async () => {
+    const team = teamUsers(newTeamId());
+    const box = newBox();
+    await setBoxes(team.teamId, [{ id: box, name: "Cart box" }]);
+    const problem = "The box's disk is almost full.";
+    const sent = await asBox(team.teamId, box, "/status", {
+      method: "POST",
+      body: JSON.stringify({ ...status, problem }),
     });
     expect(sent.status).toBe(200);
     const after = await jsonAs<Listed>(team.student, "/downloaders");
-    expect(after.downloaders[0]).toMatchObject({ status, online: true });
-
-    // Not a status, and not without its key.
-    const bad = await call("/downloader/status", {
-      method: "POST",
-      headers: {
-        Authorization: `Bearer ${key}`,
-        "X-Team-Id": team.teamId,
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify({ ...status, copying: -1 }),
-    });
-    expect(bad.status).toBe(400);
-    const keyless = await call("/downloader/status", {
-      method: "POST",
-      headers: { "X-Team-Id": team.teamId, "Content-Type": "application/json" },
-      body: JSON.stringify(status),
-    });
-    expect(keyless.status).toBe(401);
+    expect(after.downloaders[0]).toMatchObject({ status: { ...status, problem }, online: true });
+    const row = await database
+      .prepare("SELECT name, box_id FROM log_downloaders WHERE team_id = ?")
+      .bind(team.teamId)
+      .first();
+    expect(row).toEqual({ name: "Cart box", box_id: box });
   });
 
-  it("gets the team's stored logs, to say which are in Gearbox", async () => {
+  it("refuse what isn't a status, and a call without a box", async () => {
     const team = teamUsers(newTeamId());
-    const { code } = await newCode(team.mentor);
-    const { key } = (await (await pair(team.teamId, { code, name: "Pit laptop" })).json()) as {
-      key: string;
-    };
-    await database
-      .prepare(
-        `INSERT INTO match_logs (team_id, event, name, match_type, match_number, size, r2_key, status, downloader_name, created_at)
-         VALUES (?, 'gagai1', 'Qual-1', 'q', 1, 10, 'k1', 'stored', 'x', 1),
-                (?, 'gagai1', 'Qual-2', 'q', 2, 10, 'k2', 'uploading', 'x', 1)`,
-      )
-      .bind(team.teamId, team.teamId)
-      .run();
-    const res = await call("/downloader/logs", asDownloader(team.teamId, key));
-    expect(await res.json()).toEqual({ logs: [{ event: "gagai1", name: "Qual-1" }] });
+    const box = newBox();
+    const send = (boxId: string, body: unknown) =>
+      asBox(team.teamId, boxId, "/status", { method: "POST", body: JSON.stringify(body) });
+    expect((await send(box, { ...status, copying: -1 })).status).toBe(400);
+    expect((await send(box, { ...status, problem: "x".repeat(301) })).status).toBe(400);
+    expect((await send("", status)).status).toBe(401);
+  });
+
+  it("upload logs named after the box, as it's named now", async () => {
+    const team = teamUsers(newTeamId());
+    const box = newBox();
+    await setBoxes(team.teamId, [{ id: box, name: "Cart box" }]);
+    await uploadLog(team.teamId, box, { name: "Qual-3", matchNumber: 3, text: "a log" });
+    const { logs } = await jsonAs<Logs>(team.student, "/logs");
+    expect(logs).toMatchObject([{ name: "Qual-3", downloaderName: "Cart box" }]);
+    await setBoxes(team.teamId, [{ id: box, name: "Pit cart" }]);
+    await uploadLog(team.teamId, box, { name: "Qual-4", matchNumber: 4, text: "another" });
+    const again = await jsonAs<Logs>(team.student, "/logs");
+    expect(again.logs.find((l) => l.name === "Qual-4")?.downloaderName).toBe("Pit cart");
+  });
+});
+
+describe("a box's logs", () => {
+  it("are listed with whether Pit has each", async () => {
+    const team = teamUsers(newTeamId());
+    const box = newBox();
+    await setBoxes(team.teamId, [{ id: box, name: "Cart box" }]);
+    type BoxLogs = { logs: { id: string; inPit: boolean }[]; maxUploadSize: number };
+    const before = await jsonAs<BoxLogs>(team.student, `/downloaders/${box}/logs`);
+    expect(before.logs).toMatchObject([{ id: "seed-q-1", inPit: false }]);
+    await uploadLog(team.teamId, box, { name: "Qual-1", matchNumber: 1, text: "the log" });
+    const after = await jsonAs<BoxLogs>(team.student, `/downloaders/${box}/logs`);
+    expect(after.logs).toMatchObject([{ id: "seed-q-1", inPit: true }]);
+  });
+
+  it("are trimmed and uploaded again only by mentors and admins, on the box", async () => {
+    const team = teamUsers(newTeamId());
+    const box = newBox();
+    await setBoxes(team.teamId, [{ id: box, name: "Cart box" }]);
+    const trimPath = `/downloaders/${box}/logs/seed-q-1/trim`;
+    const trim = { from: 5, to: 45 };
+    for (const user of [team.student, kioskAdmin]) {
+      expect((await callAs(user, trimPath, { method: "POST", body: trim })).status).toBe(403);
+    }
+    const view = await jsonAs<{ trim: [number, number] | null }>(team.mentor, trimPath, {
+      method: "POST",
+      body: trim,
+    });
+    expect(view.trim).toEqual([5, 45]);
+    const read = await jsonAs<{ enabled: unknown }>(team.student, trimPath);
+    expect(read.enabled).toEqual([[10, 40]]);
+    const bad = await callAs(team.mentor, trimPath, { method: "POST", body: { from: 9, to: 2 } });
+    expect(bad.status).toBe(400);
+    const upload = await callAs(team.admin, `/downloaders/${box}/logs/seed-q-1/upload`, {
+      method: "POST",
+    });
+    expect(upload.status).toBe(200);
+    const notLog = await callAs(team.mentor, `/downloaders/${box}/logs/nope/upload`, {
+      method: "POST",
+    });
+    expect(notLog.status).toBe(404);
+    expect((await boxCalls(box)).map((c) => `${c.method} ${c.path}`)).toEqual([
+      "POST /logs/seed-q-1/trim",
+      "GET /logs/seed-q-1/trim",
+      "POST /logs/seed-q-1/upload",
+    ]);
+  });
+
+  it("never reach another team's box", async () => {
+    const team = teamUsers(newTeamId());
+    const other = teamUsers(newTeamId());
+    const theirs = newBox();
+    await setBoxes(other.teamId, [{ id: theirs, name: "Theirs" }]);
+    const res = await callAs(team.mentor, `/downloaders/${theirs}/logs/seed-q-1/upload`, {
+      method: "POST",
+    });
+    expect(res.status).toBe(503);
+    expect(((await res.json()) as { code?: string }).code).toBe("no_box");
+    expect((await callAs(team.student, `/downloaders/${theirs}/logs`)).status).toBe(503);
+    expect(await boxCalls(theirs)).toEqual([]);
   });
 });

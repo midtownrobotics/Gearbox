@@ -271,7 +271,15 @@ describe("a box's services", () => {
     const box = await pairBox(team.admin);
     await boxCall(team.teamId, box.key, "/agent/hardware", {
       method: "POST",
-      body: JSON.stringify({ cups: false, gpioChips: 1, audio: ["Speaker"], network: [] }),
+      body: JSON.stringify({
+        cups: false,
+        gpioChips: 1,
+        audio: ["Speaker"],
+        network: [
+          { name: "eth0", mac: null, up: true, wireless: false },
+          { name: "wlan0", mac: null, up: true, wireless: true },
+        ],
+      }),
     });
     const { services } = await jsonAs<{
       services: { id: string; missing: Record<string, string[] | null> }[];
@@ -280,6 +288,8 @@ describe("a box's services", () => {
     expect(missing("shop:print")).toEqual(["cups"]);
     expect(missing("network:drive")).toEqual([]);
     expect(missing("network:router")).toEqual(["two network ports"]);
+    // A wired port and wifi are two links, not two wired ports.
+    expect(missing("pit:logs")).toEqual([]);
   });
 
   it("download with the box's key", async () => {

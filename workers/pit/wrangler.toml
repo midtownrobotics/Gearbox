@@ -13,6 +13,11 @@ service = "g3id"
 binding = "SCHEDULE"
 service = "schedule"
 
+# Edge: the team's boxes running the match log downloader, and calls to them (src/downloaders.ts).
+[[services]]
+binding = "EDGE"
+service = "edge"
+
 [[kv_namespaces]]
 binding = "SESSIONS"
 id = "c27ba19a75fb4eb6b93f9d2d47de6c0f"
@@ -46,6 +51,10 @@ service = "g3id-production"
 [[env.production.services]]
 binding = "SCHEDULE"
 service = "schedule-production"
+
+[[env.production.services]]
+binding = "EDGE"
+service = "edge-production"
 
 [[env.production.kv_namespaces]]
 binding = "SESSIONS"
@@ -94,6 +103,10 @@ service = "g3id-staging"
 [[env.staging.services]]
 binding = "SCHEDULE"
 service = "schedule-staging"
+
+[[env.staging.services]]
+binding = "EDGE"
+service = "edge-staging"
 
 [[env.staging.kv_namespaces]]
 binding = "SESSIONS"

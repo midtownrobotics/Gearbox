@@ -73,8 +73,11 @@ export type AppPlugin = {
   requires?: string[];
 };
 
-/** What a box must have for a service; boxes without it are flagged when an admin chooses. */
-export type ServiceNeed = "two network ports" | "cups" | "gpio" | "audio";
+/**
+ * What a box must have for a service; boxes without it are flagged when an admin chooses. "two network
+ * links" counts wifi too (one to the robot, one to the internet: Pit's match log downloader).
+ */
+export type ServiceNeed = "two network ports" | "two network links" | "cups" | "gpio" | "audio";
 
 /** A setting of a service on one box, passed to it as an environment variable. */
 export type AppServiceOption = {

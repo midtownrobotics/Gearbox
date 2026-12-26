@@ -111,7 +111,10 @@ export const serviceCallsRouter = new Hono<AppEnv>()
   });
 
 /** Each app with services on boxes, and its worker's binding here. */
-const APP_BINDINGS: Partial<Record<string, "NETWORK">> = { network: "NETWORK" };
+const APP_BINDINGS: Partial<Record<string, "NETWORK" | "PIT">> = {
+  network: "NETWORK",
+  pit: "PIT",
+};
 
 /** The most an external app's server may answer a box with. */
 const MAX_OUT_ANSWER = 1024 * 1024;
@@ -161,7 +164,7 @@ export async function forwardOut(c: Context<AppEnv>, serviceId: string, rest: st
   for (const [name, value] of c.req.raw.headers) {
     if (/^x-g3-agent-/i.test(name) || /^content-type$/i.test(name)) headers.set(name, value);
   }
-  return c.env[binding as "NETWORK"].fetch(
+  return c.env[binding as "NETWORK" | "PIT"].fetch(
     new Request(`http://${service.app}/api/internal/edge/${service.name}${rest}${search}`, {
       method: c.req.method,
       headers,

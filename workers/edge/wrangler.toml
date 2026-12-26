@@ -13,6 +13,11 @@ service = "g3id"
 binding = "NETWORK"
 service = "network"
 
+# Pit: what its match log downloaders send it (routes/service-calls.ts' calls out).
+[[services]]
+binding = "PIT"
+service = "pit"
+
 # The platform: the team's external apps, whose own services boxes run (src/lib/external-services.ts).
 [[services]]
 binding = "PLATFORM"
@@ -62,6 +67,10 @@ binding = "NETWORK"
 service = "network-production"
 
 [[env.production.services]]
+binding = "PIT"
+service = "pit-production"
+
+[[env.production.services]]
 binding = "PLATFORM"
 service = "platform-production"
 
@@ -97,6 +106,10 @@ service = "g3id-staging"
 [[env.staging.services]]
 binding = "NETWORK"
 service = "network-staging"
+
+[[env.staging.services]]
+binding = "PIT"
+service = "pit-staging"
 
 [[env.staging.services]]
 binding = "PLATFORM"

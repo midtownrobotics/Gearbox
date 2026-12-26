@@ -16,11 +16,13 @@ export type AppEnv = {
     G3ID: Fetcher;
     /** Schedule, for when the team's events open and close (battery-timers.ts). Optional. */
     SCHEDULE?: Fetcher;
+    /** Edge: the team's boxes running the match log downloader, and calls to them (downloaders.ts). */
+    EDGE?: Fetcher;
     /** The page's static files (production): AdvantageScope's built-in models go through bundledAsset. */
     ASSETS?: Fetcher;
   };
   Variables: G3AuthVariables & {
-    /** The paired log downloader a request came from (`requireDownloader`). */
+    /** The log downloader (an edge box) a request came from (`requireEdgeBox`). */
     downloaderId: number;
   };
 };
