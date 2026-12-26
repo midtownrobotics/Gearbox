@@ -12,7 +12,7 @@ access: admin
 - [ ] On [Edit Checklists](team:pit/editor), write your checklists: "Pre-match", "Battery swap", "Post-match"
 - [ ] On [Batteries](team:pit/batteries), add each battery with a name, and print labels for them
 - [ ] Put the [Monitor](team:pit/monitor) up on a screen in the pit
-- [ ] If you want match logs, pair a log downloader (Match logs, later in this section)
+- [ ] If you want match logs, choose an edge box to download them (Match logs, later in this section)
 
 ## The event
 

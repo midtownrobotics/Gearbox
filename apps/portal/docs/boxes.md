@@ -25,8 +25,18 @@ Switch edge boxes on on **Integrations**; then **Boxes** is in Admin. Only admin
 | Shop drive | Network | Space for the files (the shop's router box gives it 10 GB). Anyone on the shop network can reach it, so only use it for files that are fine for anyone there to see |
 | Printing | Shop | A printer it can reach, with CUPS installed (`sudo apt install cups`). It can run on several boxes: a box near each printer |
 | Part lookup | Orders | Only internet access. It can run on several boxes |
+| Match log downloader | Pit | Two network connections, wired or wifi: one to the robot's radio and one to the internet (below). It can run on several boxes: a spare in the cart |
 
 A box's own page (**Open** on Boxes) shows what it has, and a service it seems to lack something for is marked.
+
+### The match log downloader's robot connection
+
+The robot's radio offers a box an internet route it doesn't have, so the box's connection to the robot has to be set to never take it, or uploads stop when the robot's cable goes in. On the box, for the robot's connection (Ethernet, `eth0`, at an event):
+
+- **NetworkManager** (Raspberry Pi OS): `sudo nmcli connection modify "Wired connection 1" ipv4.never-default yes`, then unplug and plug in the cable.
+- **netplan** (Ubuntu): under the robot's interface, add `dhcp4-overrides: { use-routes: false }`, then `sudo netplan apply`.
+
+Pit's Logs page says so when a box's robot connection has taken its internet.
 
 ## Add a box
 

@@ -53,7 +53,7 @@ Local traffic stays local: a service that serves the LAN (the shop drive) listen
 | Shop drive | `network:drive` | Network for now; it gets an app of its own later |
 | Door sounds | none: G3 Extras' own `door-sounds` service | G3 Extras, G3's own external app (decided 11 December 2026: no other team has the door switch, so it left Gearbox) |
 | The router box, the laser | Later services (not built yet) | Network, Shop |
-| The pit log downloader (a laptop today) | `pit:logs` (proposed, L.6: `docs/roadmap/pit-log-service.md`); the laptop goes | Pit |
+| The pit log downloader (was a laptop) | `pit:logs`, the Match log downloader (L.6: `docs/roadmap/pit-log-service.md`) | Pit |
 
 ## Steps
 

@@ -23,7 +23,7 @@ Actual changes are recorded in the team's Log and announced to active admins thr
 
 **May be removed** means a file can be permanently deleted when a new save exceeds that allowance. Files appear oldest first. Files over six months old go first; if needed, cleanup continues with the oldest remaining files, including recent ones, toward 90% usage. Files with unknown dates are considered last. AdvantageScope assets are removed as a group, ordered by their most recent saved file.
 
-There is no scheduled deletion date. Pit match logs follow the choice on Logs: by default new logs wait on the downloader at capacity. Teams that choose **Delete the oldest logs** allow oldest-first cleanup toward 18 logs, including recent logs. Storage shows whether it is enabled. Download files you want to keep before reaching the cap. Written Scouting reports and auton steps remain when their images are removed. The incoming save is kept; an upload too large for its allowance is refused.
+There is no scheduled deletion date. Pit match logs follow the choice on Logs: by default new logs wait on the edge box at capacity. Teams that choose **Delete the oldest logs** allow oldest-first cleanup toward 18 logs, including recent logs. Storage shows whether it is enabled. Download files you want to keep before reaching the cap. Written Scouting reports and auton steps remain when their images are removed. The incoming save is kept; an upload too large for its allowance is refused.
 
 These allowances cover the listed uploaded files. Older Scouting files saved before team storage was introduced are outside them. Switching an app off still has its separate 90-day retention period, described in [Switch apps on and off](apps).
 

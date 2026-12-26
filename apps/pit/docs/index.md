@@ -15,7 +15,7 @@ Pit is for competitions. Before each match the crew runs its checklists; problem
 | Edit Checklists | Make and change checklists and their items |
 | Batteries | Every battery, its voltage and where it is |
 | Archives | Every "Archive and reset": the state of every list at that moment |
-| Logs | The robot's match logs, copied off by the pit log downloader |
+| Logs | The robot's match logs, copied off by an edge box |
 | Monitor | A full-screen display for the pit |
 | Admin | The event, and the Monitor's feed |
 
