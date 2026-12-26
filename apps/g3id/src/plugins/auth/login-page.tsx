@@ -33,6 +33,16 @@ export function LoginPage() {
   useEffect(() => {
     if (methods.demo) navigate(`/demo${rp}`, { replace: true });
   }, [methods.demo, navigate, rp]);
+  // A box's display that was signed out lands here too: nobody can sign in at it, so it says why.
+  useEffect(() => {
+    api.auth.display.state
+      .$get()
+      .then((res) => (res.ok ? res.json() : null))
+      .then((s) => {
+        if (s?.display) navigate("/display", { replace: true });
+      })
+      .catch(() => {});
+  }, [navigate]);
   useEffect(() => {
     api.teams.current
       .$get()

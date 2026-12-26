@@ -2,6 +2,7 @@
 import { Badge, Button, ProgressBar, pageScroller, tones, useTeamNames } from "@g3/ui";
 import type { OurSchedule } from "@g3/worker-pit/monitor-matches";
 import { type RefObject, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useSearchParams } from "react-router-dom";
 import { api } from "../../shared/api";
 import { useBatteryCache } from "../../shared/battery-cache-context";
 import { ElapsedTime, STATE_TONES, timerMs, voltageColor } from "../../shared/battery-display";
@@ -832,6 +833,16 @@ export function PitMonitorPage() {
   // Admins move the event snapshot's clock (dev and staging only).
   const isAdmin = useAuth().user?.isAdmin === true;
 
+  // `?fullscreen`: always full screen, with no bar and no button (a box's display, a kiosk TV).
+  // The browser itself is already full screen there; this only hides the page's own bar.
+  const [searchParams] = useSearchParams();
+  const alwaysFullscreen = searchParams.has("fullscreen");
+  useEffect(() => {
+    if (!alwaysFullscreen) return;
+    setFullscreen(true);
+    return () => setFullscreen(false);
+  }, [alwaysFullscreen, setFullscreen]);
+
   const handleFullscreen = async () => {
     if (!isFullscreen) {
       try {
@@ -950,9 +961,11 @@ export function PitMonitorPage() {
                 Updated {lastUpdated.toLocaleTimeString()}
               </p>
             )}
-            <Button variant="secondary" size="sm" onClick={handleFullscreen}>
-              {isFullscreen ? "Exit full screen" : "Full screen"}
-            </Button>
+            {!alwaysFullscreen && (
+              <Button variant="secondary" size="sm" onClick={handleFullscreen}>
+                {isFullscreen ? "Exit full screen" : "Full screen"}
+              </Button>
+            )}
           </div>
         </div>
 

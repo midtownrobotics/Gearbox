@@ -136,7 +136,7 @@ export const IDENTITY_HEADERS = {
   team: "X-Team-Id",
   /** The signed-in user, when their session belongs to that team. */
   user: "X-User-Id",
-  /** "oauth", or "pin" on a shop kiosk. */
+  /** "oauth", "pin" on a shop kiosk, or "display" on a box's display. */
   sessionType: "X-Session-Type",
   /** Comma-separated: "admin", "mentor" (never on a kiosk PIN session). */
   roles: "X-User-Roles",
@@ -441,10 +441,30 @@ const sessionIdentity = memo<Identity | null>();
 type Identity = {
   id: string;
   teamId: string;
-  sessionType?: "oauth" | "pin";
+  sessionType?: "oauth" | "pin" | "display";
   isAdmin?: boolean;
   isMentor?: boolean;
+  /** A box's display: the apps whose APIs it may call (its screen's app and what that reads). */
+  displayApps?: string[];
 };
+
+/** More session cookies than a browser ever sends (an old and a new one at most): refused. */
+const MAX_SESSION_COOKIES = 3;
+
+/** Every page calls these: who's signed in, the team's look, its apps. */
+/**
+ * Whether a box's display (G3ID's lib/display-sessions.ts) may make this call: its own screen's
+ * app and the apps that screen reads from; ID, which answers it only who it is; and from the
+ * platform only the team's apps, which every page reads. Anyone else may call any.
+ */
+function displayMayCall(user: Identity, target: Target, method: string): boolean {
+  if (user.sessionType !== "display") return true;
+  if (target.app === "id") return true;
+  if (target.app === "platform") {
+    return (method === "GET" || method === "HEAD") && /^\/api\/team\/apps\/?$/.test(target.rest);
+  }
+  return (user.displayApps ?? []).includes(target.app);
+}
 
 async function loadIdentity(env: Env, sessionCookie: string): Promise<Identity | null> {
   const res = await env.G3ID.fetch(
@@ -638,18 +658,30 @@ export default {
         );
       }
 
-      // The host-only cookie; a plain g3_session only in local dev.
-      const session = sessionIdsIn(cookie, local)[0];
-      if (session && team !== null) {
-        const user = await sessionIdentity(session, () =>
-          loadIdentity(env, `${SESSION_COOKIE}=${session}`),
-        );
-        if (user && user.teamId === team) {
+      // The host-only cookie; a plain g3_session only in local dev. The session is the first that's
+      // still signed in, as G3ID reads it: checking only the first cookie would let a stale one in
+      // front hide a display's session from the checks below.
+      const sessions = sessionIdsIn(cookie, local);
+      if (sessions.length > MAX_SESSION_COOKIES) return json(400, "Too many session cookies.");
+      let user: Identity | null = null;
+      if (team !== null) {
+        for (const session of sessions) {
+          user = await sessionIdentity(session, () =>
+            loadIdentity(env, `${SESSION_COOKIE}=${session}`),
+          );
+          if (user) break;
+        }
+      }
+      if (user && team !== null) {
+        if (user.teamId === team) {
+          if (!displayMayCall(user, target, request.method)) {
+            return json(403, "Not allowed from this display.");
+          }
           headers.set(IDENTITY_HEADERS.user, user.id);
           headers.set(IDENTITY_HEADERS.sessionType, user.sessionType ?? "oauth");
           const roles = [user.isAdmin && "admin", user.isMentor && "mentor"].filter(Boolean);
           headers.set(IDENTITY_HEADERS.roles, roles.join(","));
-        } else if (user) {
+        } else {
           // Another team's member: to this team's apps they aren't signed in.
           headers.set("Cookie", withoutSessionCookies(cookie));
         }

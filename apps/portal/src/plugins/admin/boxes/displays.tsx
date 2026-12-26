@@ -223,7 +223,7 @@ function DisplayRow({
             label="Shows"
             hint={
               chosen
-                ? `${chosen.summary}${chosen.service ? ` Shows while ${chosen.service} runs on this box.` : ""}`
+                ? `${chosen.summary}${chosen.service ? ` Shows while ${chosen.service} runs on this box.` : ""}${chosen.signsIn ? " Signs itself in, and can only look. It stops if you're no longer an admin." : ""}`
                 : "The box's own console."
             }
           >
@@ -259,7 +259,7 @@ function DisplayRow({
               />
             </Field>
           )}
-          {screen !== NOTHING && (
+          {screen !== NOTHING && !listing.desktop && (
             <Field label="Rotation" hint="For a display mounted on its side or upside down.">
               <select
                 className={inputClass}
@@ -277,7 +277,7 @@ function DisplayRow({
               </select>
             </Field>
           )}
-          {screen !== NOTHING && touchscreens.length > 0 && (
+          {screen !== NOTHING && !listing.desktop && touchscreens.length > 0 && (
             <Field
               label="Touchscreen"
               hint="The touchscreen people use on this display, if it has one."
@@ -300,11 +300,27 @@ function DisplayRow({
             </Field>
           )}
         </div>
+        {screen !== NOTHING && listing.desktop && (
+          <p className="text-sm text-secondary-500">
+            This box has a desktop: the screen opens as a window there. Rotate the display or set up
+            its touchscreen in the desktop's own display settings.
+          </p>
+        )}
         <Button size="sm" type="submit" disabled={busy}>
           Save
         </Button>
         {error && <ErrorBanner message={error} />}
-        <DisplayStatusLine current={current} live={live} output={output.output} />
+        {current?.signedOut ? (
+          <p className="flex flex-wrap items-center gap-2 text-sm text-red-700">
+            <Badge colors={tones.danger}>Signed out</Badge>
+            <span className="min-w-0">
+              {current.signedOut.adminName ?? "The admin who chose its screen"} is no longer an
+              admin, so it stopped showing its screen. Save it to sign it in again.
+            </span>
+          </p>
+        ) : (
+          <DisplayStatusLine current={current} live={live} output={output.output} />
+        )}
       </form>
     </li>
   );

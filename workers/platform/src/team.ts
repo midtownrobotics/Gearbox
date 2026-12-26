@@ -174,7 +174,7 @@ export const teamRouter = new Hono<AppEnv>()
       .from(teams)
       .where(eq(teams.id, c.get("teamId")))
       .get();
-    const isOwner = c.get("sessionType") !== "pin" && team?.owner === c.get("userId");
+    const isOwner = c.get("sessionType") === "oauth" && team?.owner === c.get("userId");
     return c.json({
       version: site.legal.termsVersion,
       accepted: team?.version ?? null,
@@ -192,7 +192,7 @@ export const teamRouter = new Hono<AppEnv>()
       .from(teams)
       .where(eq(teams.id, teamId))
       .get();
-    if (c.get("sessionType") === "pin" || team?.owner !== c.get("userId")) {
+    if (c.get("sessionType") !== "oauth" || team?.owner !== c.get("userId")) {
       return c.json({ error: "Only the team's owner can accept the terms." }, 403);
     }
     if (body.version !== site.legal.termsVersion) {
@@ -284,7 +284,7 @@ export const teamRouter = new Hono<AppEnv>()
       })),
       // The team's own apps this member can open (docs/roadmap/connections.md): never on a kiosk.
       external:
-        c.get("sessionType") === "pin"
+        c.get("sessionType") !== "oauth"
           ? []
           : await openableExternalApps(c.env, c.get("teamId"), {
               isAdmin: c.get("userIsAdmin"),
@@ -300,7 +300,7 @@ export const teamRouter = new Hono<AppEnv>()
       await visibleNotifications(
         c.env,
         c.get("teamId"),
-        c.get("userIsAdmin") && c.get("sessionType") !== "pin",
+        c.get("userIsAdmin") && c.get("sessionType") === "oauth",
       ),
     ),
   )

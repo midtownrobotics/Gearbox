@@ -127,6 +127,10 @@ describe("the supervisor", () => {
     expect(rows.find((r) => r.name === "delta")?.error).toContain("newer agent");
     expect(s.get("gamma")).toBeNull();
     expect(s.get("delta")).toBeNull();
+    // Switched off, a service that never started no longer shows its old problem.
+    wanted = [];
+    await s.refresh();
+    expect(await s.status()).toEqual([]);
   });
 
   it("runs its last list after a restart without the worker (a reboot offline)", async () => {

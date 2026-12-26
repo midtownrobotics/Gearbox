@@ -146,6 +146,36 @@ const edgeCalls: { team: string; service: string; path: string; user: string | n
 const edge = async (request: Request) => {
   const url = new URL(request.url);
   if (url.pathname === "/__calls") return Response.json(edgeCalls);
+  // A box's display signing in (Edge's routes/displays.ts): the code "good:<user id>" is the
+  // display of box1's HDMI-A-1, showing Attendance's QR codes, chosen by that user; "pit:<user id>" shows
+  // Pit's Monitor, which also reads from Schedule; "off" is a screen whose app is switched off.
+  if (url.pathname.match(/^\/api\/internal\/teams\/[^/]+\/displays\/sign-in$/)) {
+    const { boxId, output, code: token } = (await request.json()) as Record<string, string>;
+    if (boxId !== "box1" || output !== "HDMI-A-1") {
+      return Response.json({ error: "No." }, { status: 403 });
+    }
+    if (token.startsWith("pit:")) {
+      return Response.json({
+        userId: token.slice(4),
+        app: "pit",
+        path: "/monitor?fullscreen",
+        reads: ["schedule"],
+        name: "Pit TV's display",
+      });
+    }
+    if (token === "off") {
+      return Response.json({ error: "No.", reason: "app_off", app: "Pit" }, { status: 403 });
+    }
+    if (!token.startsWith("good:")) {
+      return Response.json({ error: "No.", reason: "address" }, { status: 403 });
+    }
+    return Response.json({
+      userId: token.slice(5),
+      app: "attendance",
+      path: "/kiosk",
+      name: "Shop TV's display",
+    });
+  }
   // An external app's own services (routes/external.ts in Edge): echoes what it was asked.
   const external = url.pathname.match(
     /^\/api\/internal\/teams\/([^/]+)\/external\/([^/]+)(\/.*)?$/,

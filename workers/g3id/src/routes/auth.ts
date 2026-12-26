@@ -4,6 +4,7 @@ import { Hono } from "hono";
 import { createDb } from "../db";
 import { coreUserIdentities, coreUserPins, coreUsers, kioskDevices } from "../db/schema";
 import { clearSessionCookies, sessionIdOf } from "../lib/cookie";
+import { displayApps, displayMetaOf, displayPrincipal } from "../lib/display-sessions";
 import { regeneratePinForUser } from "../lib/pin";
 import { deleteSession, isPinSession } from "../lib/session";
 import { slackForTeam } from "../lib/slack-install";
@@ -16,6 +17,34 @@ export const authRouter = new Hono<AppEnv>()
     const userId = c.get("userId") as string;
     const sessionId = await sessionIdOf(c);
     const db = createDb(c.env.DB);
+
+    // A box's display is itself, never a member (lib/display-sessions.ts): its name, its team, no
+    // email, sign-ins or roles. Its last seen is nobody's.
+    const display = await displayMetaOf(c.env, sessionId);
+    if (display) {
+      return c.json({
+        id: displayPrincipal(display.boxId, display.output),
+        teamId: display.teamId,
+        email: "",
+        displayName: display.name,
+        username: null,
+        status: "active",
+        createdAt: 0,
+        identities: [] as {
+          id: string;
+          provider: string;
+          createdAt: number;
+          providerEmail: string | null;
+          providerId: string;
+        }[],
+        isAdmin: false,
+        isMentor: false,
+        sessionType: "display" as const,
+        // The app whose screen it shows, and every app it may call (the gateway refuses it the rest).
+        displayApp: display.app,
+        displayApps: displayApps(display),
+      });
+    }
 
     const user = await db
       .select({
@@ -88,8 +117,8 @@ export const authRouter = new Hono<AppEnv>()
       }
     }
 
-    const isAdmin = sessionType === "pin" ? false : user.isAdmin === 1;
-    const isMentor = sessionType === "pin" ? false : user.isMentor === 1;
+    const isAdmin = sessionType === "oauth" && user.isAdmin === 1;
+    const isMentor = sessionType === "oauth" && user.isMentor === 1;
 
     let kioskDeviceName: string | undefined;
     if (kioskDeviceId) {

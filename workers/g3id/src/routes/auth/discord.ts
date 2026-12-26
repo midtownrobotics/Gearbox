@@ -1,13 +1,12 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-import { resolveUserId } from "@g3/auth";
 import { authorizeUrl, exchangeCode } from "@g3/discord";
 import { and, eq } from "drizzle-orm";
 import { Hono } from "hono";
 import { createDb } from "../../db";
 import { coreUserIdentities, coreUsers } from "../../db/schema";
-import { plainSessionCookie } from "../../lib/cookie";
 import { saveDiscordInstallation } from "../../lib/discord-install";
 import { signInWithDiscord } from "../../lib/discord-sign-in";
+import { LIMITED_SESSION, sessionHolder } from "../../lib/full-session";
 import { finishSignIn } from "../../lib/handoff";
 import { newId } from "../../lib/id";
 import { type OAuthState, decodeState, encodeState } from "../../lib/oauth-state";
@@ -64,12 +63,11 @@ export const discordAuthRouter = new Hono<AppEnv>()
   })
   // Link initiation: a signed-in member adds Discord to their account.
   .get("/discord/link", async (c) => {
-    const userId = await resolveUserId(
-      c.req.header("Cookie") ?? "",
-      c.env,
-      plainSessionCookie(c.env),
-    );
-    if (!userId) return c.redirect(`${c.env.FRONTEND_URL}/login`);
+    const holder = await sessionHolder(c);
+    if (!holder) return c.redirect(`${c.env.FRONTEND_URL}/login`);
+    // Never from a kiosk or a box's display: whoever holds it could add their own sign-in.
+    if (holder.limited) return c.text(LIMITED_SESSION, 403);
+    const { userId } = holder;
     const team = await teamOfUser(createDb(c.env.DB), userId);
     const error = (msg: string) =>
       c.redirect(`${teamFrontend(c.env, team)}/login/error?error=${encodeURIComponent(msg)}`);

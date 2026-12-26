@@ -3,6 +3,7 @@ import { and, eq, isNull } from "drizzle-orm";
 import { Hono } from "hono";
 import { createDb } from "../db";
 import { coreUserIdentities, coreUserPins, coreUsers } from "../db/schema";
+import { requireFullSession } from "../lib/full-session";
 import { teamOfUser } from "../lib/team";
 import { requireAdmin, requireAuth } from "../middleware/auth";
 import type { AppEnv } from "../types";
@@ -16,10 +17,6 @@ export type BasicUserInfo = {
   createdAt: number;
   lastLoginAt: number | null;
   slackUserId?: string;
-};
-
-export type UserWithPin = BasicUserInfo & {
-  pin: string;
 };
 
 export const usersRouter = new Hono<AppEnv>()
@@ -78,46 +75,40 @@ export const usersRouter = new Hono<AppEnv>()
 
     return c.json(basicUsers);
   })
-  .get("/by-pin/:pin", requireAuth, async (c) => {
+  // Whose kiosk PIN this is (Skill Tree's bulk sign-off, where students type their own): only for
+  // a mentor or admin, never from a kiosk or a display, and only the member's id and name. A
+  // member could otherwise read every PIN on the team (there are only a thousand) and sign in as
+  // anyone at a kiosk.
+  .get("/by-pin/:pin", requireFullSession, async (c) => {
     const pin = c.req.param("pin");
     const db = createDb(c.env.DB);
-
-    // PINs are unique only within a team: look in the caller's.
-    const teamId = await teamOfUser(db, c.get("userId") as string);
-    const userPin = await db
-      .select({ userId: coreUserPins.userId })
-      .from(coreUserPins)
-      .where(and(eq(coreUserPins.teamId, teamId), eq(coreUserPins.pin, pin)))
-      .get();
-
-    if (!userPin) {
-      return c.json({ error: "User not found for this PIN." }, 404);
-    }
-
-    const user = await db
+    const caller = await db
       .select({
-        id: coreUsers.id,
-        email: coreUsers.email,
-        displayName: coreUsers.displayName,
+        teamId: coreUsers.teamId,
         status: coreUsers.status,
         isAdmin: coreUsers.isAdmin,
-        createdAt: coreUsers.createdAt,
-        lastLoginAt: coreUsers.lastLoginAt,
+        isMentor: coreUsers.isMentor,
       })
       .from(coreUsers)
-      .where(eq(coreUsers.id, userPin.userId))
+      .where(eq(coreUsers.id, c.get("userId") as string))
       .get();
-
-    if (!user) {
-      return c.json({ error: "User not found." }, 404);
+    if (caller?.status !== "active" || (caller.isAdmin !== 1 && caller.isMentor !== 1)) {
+      return c.json({ error: "Mentor access required." }, 403);
     }
 
-    const result: UserWithPin = {
-      ...user,
-      pin,
-      isAdmin: user.isAdmin === 1,
-      status: user.status as "pending" | "active" | "rejected" | "merged",
-    };
-
-    return c.json(result);
+    // PINs are unique only within a team: look in the caller's.
+    const found = await db
+      .select({ id: coreUsers.id, displayName: coreUsers.displayName })
+      .from(coreUserPins)
+      .innerJoin(coreUsers, eq(coreUsers.id, coreUserPins.userId))
+      .where(
+        and(
+          eq(coreUserPins.teamId, caller.teamId),
+          eq(coreUserPins.pin, pin),
+          eq(coreUsers.status, "active"),
+        ),
+      )
+      .get();
+    if (!found) return c.json({ error: "User not found for this PIN." }, 404);
+    return c.json(found);
   });

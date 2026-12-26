@@ -32,6 +32,15 @@ const sessions: Record<string, object> = {
   theirs: { id: "u-theirs", teamId: "frc4242", sessionType: "oauth", isAdmin: false },
   kiosk: { id: "u-kiosk", teamId: "frc4242", sessionType: "pin", isAdmin: false },
   visitor: { id: "demo-9999-01", teamId: "frc9999", sessionType: "oauth", isAdmin: false },
+  // A box's display showing Pit's Monitor, which also reads from Schedule.
+  display: {
+    id: "u-ours",
+    teamId: "frc1648",
+    sessionType: "display",
+    isAdmin: false,
+    displayApp: "pit",
+    displayApps: ["pit", "schedule"],
+  },
 };
 
 const g3id = (request: Request) => {

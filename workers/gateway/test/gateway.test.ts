@@ -218,6 +218,54 @@ describe("sessions and identity", () => {
     });
   });
 
+  it("lets a box's display call only its screen's apps, ID and the platform's list of apps", async () => {
+    for (const name of ["pit", "schedule", "id"] as const) {
+      expect(await api(`${app(ours, name)}/api/me`, "display")).toMatchObject({
+        user: "u-ours",
+        sessionType: "display",
+      });
+    }
+    expect(await api(`${app(ours, "platform")}/api/team/apps`, "display")).toMatchObject({
+      sessionType: "display",
+    });
+    for (const [path, method] of [
+      ["/api/me", "GET"],
+      ["/api/team/apps", "POST"],
+      ["/api/team/reports/reporter", "GET"],
+    ] as const) {
+      const res = await gateway(`${app(ours, "platform")}${path}`, {
+        method,
+        headers: { Cookie: "__Host-g3_session=display" },
+      });
+      expect([path, method, res.status]).toEqual([path, method, 403]);
+    }
+    for (const name of ["orders", "inventory", "attendance", "shop"] as const) {
+      const res = await gateway(`${app(ours, name)}/api/me`, {
+        headers: { Cookie: "__Host-g3_session=display" },
+      });
+      expect(res.status).toBe(403);
+    }
+    // Pages aren't APIs: they carry nothing the display couldn't see.
+    expect((await routed(`${app(ours, "orders")}/`)).app).toBe("ORDERS");
+  });
+
+  it("checks the session G3ID will read, not just the first cookie", async () => {
+    // A stale cookie in front doesn't hide the display's session behind it.
+    const hidden = await gateway(`${app(ours, "orders")}/api/me`, {
+      headers: { Cookie: "__Host-g3_session=stale; __Host-g3_session=display" },
+    });
+    expect(hidden.status).toBe(403);
+    // Nor another team's member's.
+    expect(
+      await api(`${app(ours, "orders")}/api/me`, undefined, {
+        headers: { Cookie: "__Host-g3_session=stale; __Host-g3_session=theirs" },
+      }),
+    ).toMatchObject({ user: null, cookie: null });
+    const many = Array.from({ length: 4 }, (_, i) => `__Host-g3_session=s${i}`).join("; ");
+    const refused = await gateway(`${app(ours, "orders")}/api/me`, { headers: { Cookie: many } });
+    expect(refused.status).toBe(400);
+  });
+
   it("drops another team's session, so its member is signed out here", async () => {
     expect(await api(`${app(ours, "orders")}/api/me`, "theirs")).toMatchObject({
       user: null,

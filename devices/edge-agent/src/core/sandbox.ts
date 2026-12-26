@@ -241,6 +241,12 @@ NoNewPrivileges=yes
 CapabilityBoundingSet=
 AmbientCapabilities=
 RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+# Nothing of the box's own: not the agent's API on 127.0.0.1 (its /health, the screens' addresses)
+# nor other processes' command lines (a screen's browser has its address, sign-in code and all).
+# It talks to the agent and is called over its Unix sockets.
+IPAddressDeny=localhost
+ProtectProc=invisible
+ProcSubset=pid
 ProtectKernelModules=yes
 ProtectKernelLogs=yes
 ProtectControlGroups=yes

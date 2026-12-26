@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import { inTeam, requireAdmin, teamHasApp, withTeam } from "@g3/auth";
-import { and, eq } from "drizzle-orm";
+import { and, eq, isNull } from "drizzle-orm";
 import { Hono } from "hono";
 import { validator } from "hono/validator";
 import { createEdgeDb } from "../db";
@@ -8,6 +8,16 @@ import { edgeBoxDisplays } from "../db/schema";
 import { AgentError, boxFetch } from "../lib/agent";
 import { writeAudit } from "../lib/audit";
 import { teamBox } from "../lib/box-key";
+import {
+  CODE_TTL,
+  SESSIONS_NOT_ENDED,
+  displaySessionState,
+  displaySignedOut,
+  endDisplaySessions,
+  newSignInToken,
+  sameToken,
+  withoutSignInToken,
+} from "../lib/display-sign-in";
 import {
   type CatalogScreen,
   ROTATIONS,
@@ -89,6 +99,17 @@ export const displaysRouter = new Hono<AppEnv>()
       boxDisplays(db, teamId, box.id),
       teamScreens(c.env, teamId),
     ]);
+    // A display that signs in and was signed out: why (its admin is no longer one), from ID.
+    const signedOut = new Map(
+      await Promise.all(
+        chosen
+          .filter((d) => d.signInToken)
+          .map(
+            async (d) =>
+              [d.output, await displaySignedOut(c.env, teamId, box.id, d.output)] as const,
+          ),
+      ),
+    );
     const reported = hardware?.displays ?? [];
     const outputs = [
       ...reported,
@@ -115,6 +136,8 @@ export const displaysRouter = new Hono<AppEnv>()
           /** A service's screen: the service, which must run on this box to show it. */
           service: s.service?.label ?? null,
           needsUrl: s.id === URL_SCREEN,
+          /** Signed in as the admin who chooses it, only to read (lib/display-sign-in.ts). */
+          signsIn: s.session === "display",
         })),
       displays: chosen.map((d) => ({
         output: d.output,
@@ -124,6 +147,8 @@ export const displaysRouter = new Hono<AppEnv>()
         touchscreen: d.touchscreen,
         assignedByName: d.assignedByName,
         assignedAt: d.assignedAt,
+        /** Signed out, and why: its admin is no longer an active admin. Saving it signs it in again. */
+        signedOut: signedOut.get(d.output) ?? null,
       })),
     });
   })
@@ -142,12 +167,20 @@ export const displaysRouter = new Hono<AppEnv>()
     if (shown?.screen !== screen.id && !canShow(screen, parseHardware(box.hardware))) {
       return c.json({ error: `${screen.service?.label} can't run on this box.` }, 400);
     }
+    // Its old sessions end first, so it never stays signed in to a screen it no longer shows.
+    if (shown?.signInToken && !(await endDisplaySessions(c.env, teamId, box.id, [output]))) {
+      return c.json({ error: SESSIONS_NOT_ENDED }, 503);
+    }
     const user = { id: c.get("userId"), displayName: c.get("userDisplayName") };
     const values = {
       screen: input.screen,
       url: input.url,
       rotation: input.rotation,
       touchscreen: input.touchscreen,
+      // A new code each save: the display signs in again, vouched for by this admin.
+      signInToken: screen.session === "display" ? newSignInToken() : null,
+      signInCodeExpiresAt: screen.session === "display" ? now() + CODE_TTL : null,
+      signInCodeUsedAt: null,
       assignedBy: user.id,
       assignedByName: user.displayName,
       assignedAt: now(),
@@ -191,7 +224,7 @@ export const displaysRouter = new Hono<AppEnv>()
         outputs: d.outputs.map((o) => ({
           output: String(o.output),
           screen: String(o.screen),
-          url: typeof o.url === "string" ? o.url : null,
+          url: typeof o.url === "string" ? withoutSignInToken(o.url) : null,
           state: STATES.includes(o.state) ? o.state : "problem",
           message: typeof o.message === "string" ? o.message.slice(0, 300) : null,
         })),
@@ -208,6 +241,10 @@ export const displaysRouter = new Hono<AppEnv>()
     const box = await teamBox(db, teamId, c.req.param("id"));
     if (!box) return c.json({ error: "Box not found." }, 404);
     const output = c.req.param("output");
+    const shown = (await boxDisplays(db, teamId, box.id)).find((d) => d.output === output);
+    if (shown?.signInToken && !(await endDisplaySessions(c.env, teamId, box.id, [output]))) {
+      return c.json({ error: SESSIONS_NOT_ENDED }, 503);
+    }
     const user = { id: c.get("userId"), displayName: c.get("userDisplayName") };
     await db.batch([
       db
@@ -224,6 +261,60 @@ export const displaysRouter = new Hono<AppEnv>()
     c.executionCtx.waitUntil(pokeBoxes(c.env, [box.id]));
     return c.json({ ok: true });
   });
+
+type DisplayRow = Awaited<ReturnType<typeof boxDisplays>>[number];
+
+/** Whether a display's code can still sign it in: unused and not out of date. */
+const codeUsable = (row: DisplayRow) =>
+  row.signInToken !== null &&
+  row.signInCodeUsedAt === null &&
+  row.signInCodeExpiresAt !== null &&
+  row.signInCodeExpiresAt > now();
+
+/**
+ * A new code for each display that signs in and has none it can use, unless it's still signed in
+ * (it keeps its address, so its browser isn't started again), ID signed it out (its admin is no
+ * longer one: a new code would only be refused again, until the screen is saved), or ID can't say.
+ */
+async function freshCodes(
+  c: { env: AppEnv["Bindings"] },
+  teamId: string,
+  rows: DisplayRow[],
+  screens: ReadonlyMap<string, CatalogScreen>,
+): Promise<DisplayRow[]> {
+  const db = createEdgeDb(c.env.EDGE_DB);
+  return Promise.all(
+    rows.map(async (row) => {
+      if (screens.get(row.screen)?.session !== "display" || codeUsable(row)) return row;
+      const state = await displaySessionState(c.env, teamId, row.boxId, row.output);
+      if (!state || state.live || state.signedOut) return row;
+      const fresh = {
+        signInToken: newSignInToken(),
+        signInCodeExpiresAt: now() + CODE_TTL,
+        signInCodeUsedAt: null,
+      };
+      // Only over the code it had: two asks at once make one code.
+      const [updated] = await db
+        .update(edgeBoxDisplays)
+        .set(fresh)
+        .where(
+          inTeam(
+            edgeBoxDisplays,
+            teamId,
+            and(
+              eq(edgeBoxDisplays.boxId, row.boxId),
+              eq(edgeBoxDisplays.output, row.output),
+              row.signInToken === null
+                ? isNull(edgeBoxDisplays.signInToken)
+                : eq(edgeBoxDisplays.signInToken, row.signInToken),
+            ),
+          ),
+        )
+        .returning();
+      return updated ?? row;
+    }),
+  );
+}
 
 /**
  * What the box's displays show, for its agent (its key): each display's page, ready to draw. An
@@ -252,10 +343,78 @@ export const agentDisplaysRouter = new Hono<AppEnv>().get("/", requireAgentKey, 
       )
     ).filter((app): app is string => app !== null),
   );
-  const displays = rows
-    .filter((r) => !off.has(screens.get(r.screen)?.app ?? ""))
+  const shown = rows.filter((r) => !off.has(screens.get(r.screen)?.app ?? ""));
+  const displays = (await freshCodes(c, teamId, shown, screens))
     .map((r) => agentDisplay(c.env, teamId, r, screens))
     .filter((d) => d !== null);
   // Its name, for its status screen.
   return c.json({ displays, box: { name: box?.name ?? null } });
 });
+
+/**
+ * ID asking whether a display may sign in (workers/g3id/src/routes/auth/display.ts): its code,
+ * unused and not too old, for a screen that signs in, of an app the team has on. Uses the code up
+ * and answers the admin who vouches for it, what it opens, which other apps its page reads from
+ * and its name.
+ */
+export const displaySignInRouter = new Hono<AppEnv>().post(
+  "/teams/:teamId/displays/sign-in",
+  async (c) => {
+    const teamId = c.req.param("teamId");
+    const body = (await c.req.json().catch(() => null)) as {
+      boxId?: unknown;
+      output?: unknown;
+      code?: unknown;
+    } | null;
+    // Why, for the page the display shows instead: its address is out of date (a code that's
+    // spent or too old, a screen that no longer signs in), or the screen's app is switched off.
+    const refused = (reason: "address" | "app_off" = "address", app?: string) =>
+      c.json({ error: "This display can't sign in.", reason, ...(app ? { app } : {}) }, 403);
+    if (
+      typeof body?.boxId !== "string" ||
+      typeof body.output !== "string" ||
+      typeof body.code !== "string"
+    ) {
+      return refused();
+    }
+    const db = createEdgeDb(c.env.EDGE_DB);
+    const row = (await boxDisplays(db, teamId, body.boxId)).find((d) => d.output === body.output);
+    if (!row?.signInToken || !sameToken(row.signInToken, body.code)) return refused();
+    if (!codeUsable(row)) {
+      // Its own code, but spent or too old: its box gets a new one now rather than in 10 minutes.
+      c.executionCtx.waitUntil(pokeBoxes(c.env, [row.boxId]));
+      return refused();
+    }
+    const screen = (await teamScreens(c.env, teamId)).get(row.screen);
+    if (screen?.session !== "display" || screen.source.kind !== "page") return refused();
+    if ((await teamHasApp(c.env, teamId, screen.app)) === false) {
+      return refused("app_off", screen.appName);
+    }
+    // Used up by this try, whatever ID makes of it: only one try gets it.
+    const [used] = await db
+      .update(edgeBoxDisplays)
+      .set({ signInCodeUsedAt: now() })
+      .where(
+        inTeam(
+          edgeBoxDisplays,
+          teamId,
+          and(
+            eq(edgeBoxDisplays.boxId, row.boxId),
+            eq(edgeBoxDisplays.output, row.output),
+            eq(edgeBoxDisplays.signInToken, row.signInToken),
+            isNull(edgeBoxDisplays.signInCodeUsedAt),
+          ),
+        ),
+      )
+      .returning({ output: edgeBoxDisplays.output });
+    if (!used) return refused();
+    const box = await teamBox(db, teamId, row.boxId);
+    return c.json({
+      userId: row.assignedBy,
+      app: screen.app,
+      path: screen.source.path,
+      reads: screen.reads ?? [],
+      name: `${box?.name ?? "Edge box"} display (${row.output})`,
+    });
+  },
+);

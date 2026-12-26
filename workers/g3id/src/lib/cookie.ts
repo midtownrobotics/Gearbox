@@ -18,7 +18,7 @@ import type { AppEnv } from "../types";
 
 const WEEK_S = 60 * 60 * 24 * 7;
 
-const isHttps = (url: string) => new URL(url).protocol === "https:";
+export const isHttps = (url: string) => new URL(url).protocol === "https:";
 
 /** Whether a plain g3_session counts: only in local dev (over https it's never read). */
 export function plainSessionCookie(env: AppEnv["Bindings"]): boolean {

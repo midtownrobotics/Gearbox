@@ -60,6 +60,27 @@ export interface StatusInput {
   desktop: DesktopReport | null;
 }
 
+/**
+ * A display's address as the agent reports or logs it (/health, the box's page, the journal): the
+ * sign-in code of a screen that signs in (ID's /auth/display; `token` from an older Edge) left
+ * out, since whoever has it first can sign in as the display.
+ */
+export function reportedUrl(url: string): string;
+export function reportedUrl(url: string | null): string | null;
+export function reportedUrl(url: string | null): string | null {
+  if (url === null) return null;
+  try {
+    const parsed = new URL(url);
+    if (!parsed.pathname.endsWith("/api/auth/display")) return url;
+    if (!parsed.searchParams.has("code") && !parsed.searchParams.has("token")) return url;
+    parsed.searchParams.delete("code");
+    parsed.searchParams.delete("token");
+    return parsed.toString();
+  } catch {
+    return url;
+  }
+}
+
 /** How long the root helper may take to start before the page says it didn't. */
 const HELPER_SECONDS = 60;
 /** How long a desktop's report counts: its helper reports every 10 seconds. */
@@ -73,7 +94,7 @@ const general = (errors: string[]) => errors.filter((e) => !/^[A-Za-z0-9-]+: /.t
 
 export function displayStatuses(input: StatusInput): DisplayStatus[] {
   return input.displays.map((d) => {
-    const base = { output: d.output, screen: d.screen, url: d.url, label: d.label };
+    const base = { output: d.output, screen: d.screen, url: reportedUrl(d.url), label: d.label };
     const is = (state: DisplayState, message: string | null): DisplayStatus => ({
       ...base,
       state,

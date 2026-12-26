@@ -136,12 +136,33 @@ describe("looking up a member by PIN", () => {
     await testEnv.DB.prepare("DELETE FROM core_user_pins WHERE team_id != ? AND pin = ?")
       .bind(otherTeam, theirs.pin)
       .run();
-    const ours = await sessionCookie(await createUser());
-    const colleague = await sessionCookie(await createUser({ teamId: otherTeam }));
+    const ours = await sessionCookie(await createUser({ isMentor: true }));
+    const colleague = await sessionCookie(await createUser({ teamId: otherTeam, isMentor: true }));
 
     expect((await g3id(`/users/by-pin/${theirs.pin}`, { cookie: ours })).status).toBe(404);
     const found = await g3id(`/users/by-pin/${theirs.pin}`, { cookie: colleague });
-    expect(await found.json()).toMatchObject({ id: theirs.id });
+    // Only who it is: never their email, roles or PIN.
+    expect(Object.keys(await found.json()).sort()).toEqual(["displayName", "id"]);
+  });
+
+  it("is only for mentors and admins, never a student or a kiosk", async () => {
+    const { id, pin } = await createUserWithPin();
+    const student = await sessionCookie(await createUser());
+    expect((await g3id(`/users/by-pin/${pin}`, { cookie: student })).status).toBe(403);
+    const admin = await sessionCookie(await createUser({ isAdmin: true }));
+    expect(await (await g3id(`/users/by-pin/${pin}`, { cookie: admin })).json()).toMatchObject({
+      id,
+    });
+    // A mentor signed in with their PIN at a kiosk.
+    const kioskToken = await activateKiosk(admin);
+    const mentor = await createUserWithPin({ isMentor: true });
+    const kiosk = await g3id("/auth/pin", {
+      method: "POST",
+      kioskToken,
+      body: { pin: mentor.pin },
+    });
+    const atKiosk = cookieFrom(kiosk) ?? "";
+    expect((await g3id(`/users/by-pin/${pin}`, { cookie: atKiosk })).status).toBe(403);
   });
 });
 

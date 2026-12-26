@@ -246,6 +246,9 @@ describe("installing the sandbox", () => {
     const template = readFileSync(join(p.unitDir, "g3-edge-ext@.service"), "utf8");
     expect(template).toContain("DynamicUser=yes");
     expect(template).toContain("CapabilityBoundingSet=\n");
+    // Nothing on the box's 127.0.0.1, and no other process's command line.
+    expect(template).toContain("IPAddressDeny=localhost");
+    expect(template).toContain("ProtectProc=invisible");
     expect(template).toContain(`EnvironmentFile=${p.envDir}/%i.env`);
     expect(readFileSync(join(p.unitDir, "g3-edge-ext-apply.path"), "utf8")).toContain(
       `PathChanged=${p.agentDir}/wanted.json`,
