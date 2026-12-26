@@ -51,7 +51,7 @@ An external app is untrusted code. Everything below follows from that: it never 
 A team admin adds one on Portal's Apps page ("Add an external app"):
 
 - **Name, slug** (its address part: the `<app>` in `<app>-external-1648.<platform>`; lowercase letters, digits and hyphens, starting with a letter, not ending in `-external`, unique within the team), **summary**, optional icon.
-- **Server address**: an https URL the gateway forwards to (`https://robot-stats.example.org`).
+- **Server address**: an https URL the gateway forwards to (`https://robot-stats.example.org`). Never on the platform's, staging's or G3's domains, but for the exact names in `site.externalAppServers` (G3 Extras' own Worker, `extras.g3robotics.com`).
 - **Who can open it**: everyone, mentors and admins, or admins only.
 - **What it may use** (scopes, below), each shown to the admin in plain words.
 

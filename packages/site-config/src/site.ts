@@ -34,6 +34,14 @@ export const site = {
   staging: { domain: "g3robotics.com", suffix: "-dev" },
 
   /**
+   * Servers of the team's own external apps that are on `domain`, by exact name. Every other name
+   * on the platform's, staging's and the team's domains is refused as an external app's server,
+   * since it could lead back to the gateway: one here must never be a gateway route (G3 Extras is
+   * a Worker of its own, on a custom domain).
+   */
+  externalAppServers: ["extras.g3robotics.com"],
+
+  /**
    * The public demo (roadmap Phase 5): a team anyone can use without an account, at its number's
    * addresses (and demo.<platform domain>), wiped and loaded with sample data every night at
    * midnight in `timeZone`. Sign-up refuses its number. 9999 is FIRST's own placeholder team.
