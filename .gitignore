@@ -43,6 +43,10 @@ apps/pit/public/scope/
 apps/pit/advantagescope/.build/
 apps/pit/advantagescope/.keep-*/
 
+# The old laptop pit log downloader's leftovers (its code is gone): built files, logs and a Google
+# service account key.
+devices/pit-log-downloader/
+
 # Other
 *-prod.sql
 
