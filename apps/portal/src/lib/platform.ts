@@ -17,7 +17,7 @@ export type IntegrationStatus = {
 export type LibraryApp = TeamApp & {
   integrations: string[];
   version: string;
-  /** Not ready for other teams yet: a warning to show with it. */
+  /** Not finished yet: a notice to show with it ("Network is in beta."). */
   preview: string | null;
   enabled: boolean;
   changedAt: number | null;

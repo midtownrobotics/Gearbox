@@ -11,8 +11,7 @@ export const manifest = defineManifest({
   roles: ["admin", "member"],
   integrations: ["edge box"],
   availability: "every team",
-  preview:
-    "Network isn't ready for other teams yet. You're welcome to try it, but it may not work with your setup, and we can't promise help or fixes.",
+  preview: "Network is in beta.",
   version: packageJson.version,
   hooks: { seed: false, delete: true, move: true, export: true, demo: true, storage: false },
   settings: [

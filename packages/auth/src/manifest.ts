@@ -152,7 +152,7 @@ export type AppManifest = {
    */
   availability: "every team" | "site team";
   /**
-   * Not ready for other teams yet: a warning shown with the app in the library (Manage Apps).
+   * Not finished yet: a notice shown where the app is switched on ("Network is in beta.").
    * Teams can still switch it on.
    */
   preview?: string;
