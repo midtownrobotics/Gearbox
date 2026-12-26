@@ -225,8 +225,7 @@ export function LogsPage() {
       }
     >
       <p className="rounded-lg border border-amber-300 bg-amber-50 px-4 py-2.5 text-sm text-amber-800">
-        Logs is in beta and isn't fully set up yet: things may change, and logs here may not be
-        kept.
+        Logs is in beta.
       </p>
       {edgeOn === false ? (
         <Card title="Match logs need an edge box">
