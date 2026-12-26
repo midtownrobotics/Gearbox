@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import { Button, Dialog, ErrorBanner, Loading } from "@g3/ui";
 import { useCallback, useEffect, useMemo, useState } from "react";
-import type { LogStatus, TrimView } from "../../src/status.ts";
+import { type BoxLog, type TrimView, fetchTrim, saveTrim } from "../../shared/getters/downloaders";
 
-// Trimming a log for Gearbox: a chart of its data over time, with the robot's enabled and
+// Trimming a log on an edge box: a chart of its data over time, with the robot's enabled and
 // autonomous time shaded, two sliders for what to keep, and a suggested trim around the match.
-// The file on this computer isn't cut; only what's uploaded is.
+// The file on the box isn't cut; only what's uploaded is.
 
 const mb = (bytes: number) => `${(bytes / 1024 / 1024).toFixed(1)} MB`;
 const clock = (seconds: number) =>
@@ -53,13 +53,23 @@ function Chart({ view, from, to }: { view: TrimView; from: number; to: number })
   );
 }
 
-export function TrimDialog({ log, onClose }: { log: LogStatus; onClose: () => void }) {
+export function TrimDialog({
+  boxId,
+  log,
+  onClose,
+  onSaved,
+}: {
+  boxId: string;
+  log: Pick<BoxLog, "id" | "name">;
+  onClose: () => void;
+  /** Saved and small enough: the box uploads it again. */
+  onSaved: () => void;
+}) {
   const [view, setView] = useState<TrimView | null>(null);
   const [from, setFrom] = useState(0);
   const [to, setTo] = useState(0);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const url = `/api/logs/${encodeURIComponent(log.id)}/trim`;
 
   const show = useCallback((next: TrimView) => {
     setView(next);
@@ -69,11 +79,8 @@ export function TrimDialog({ log, onClose }: { log: LogStatus; onClose: () => vo
   }, []);
 
   useEffect(() => {
-    fetch(url)
-      .then((res) => (res.ok ? res.json() : Promise.reject()))
-      .then(show)
-      .catch(() => setError("Couldn't read the log."));
-  }, [url, show]);
+    fetchTrim(boxId, log.id).then(show, (err: Error) => setError(err.message));
+  }, [boxId, log.id, show]);
 
   // About what the kept part comes to gzipped, from how well the log compresses so far.
   const estimate = useMemo(() => {
@@ -88,20 +95,14 @@ export function TrimDialog({ log, onClose }: { log: LogStatus; onClose: () => vo
   async function save(range: [number, number] | null) {
     setBusy(true);
     try {
-      const res = await fetch(url, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(range ? { from: range[0], to: range[1] } : { from: null }),
-      });
-      const next = (await res.json()) as TrimView & { error?: string };
-      if (!res.ok) throw new Error(next.error);
+      const next = await saveTrim(boxId, log.id, range);
       show(next);
       if (next.uploadSize !== null && next.uploadSize > next.maxUploadSize) {
         setError(
           `That comes to ${mb(next.uploadSize)}: keep less to get under ${mb(next.maxUploadSize)}.`,
         );
       } else {
-        onClose();
+        onSaved();
       }
     } catch (err) {
       setError(err instanceof Error && err.message ? err.message : "Couldn't trim the log.");
@@ -123,7 +124,7 @@ export function TrimDialog({ log, onClose }: { log: LogStatus; onClose: () => vo
         <div className="space-y-4">
           <p className="text-sm text-secondary-600">
             Choose the part of the log to upload. Shaded is when the robot was enabled (darker:
-            autonomous). The whole log stays on this computer.
+            autonomous). The whole log stays on the box.
           </p>
           {error && <ErrorBanner message={error} />}
           <Chart view={view} from={from} to={to} />
@@ -152,7 +153,7 @@ export function TrimDialog({ log, onClose }: { log: LogStatus; onClose: () => vo
             </label>
           </div>
           <p className={`text-sm ${over ? "text-red-700" : "text-secondary-600"}`}>
-            About {mb(estimate)} to upload, of {clock(to - from)}; Gearbox takes up to{" "}
+            About {mb(estimate)} to upload, of {clock(to - from)}; Pit takes up to{" "}
             {mb(view.maxUploadSize)}.
           </p>
           <div className="flex flex-wrap justify-between gap-2">

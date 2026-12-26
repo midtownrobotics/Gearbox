@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import type { LogDownloader } from "./getters/downloaders";
 
-// What the team's log downloader is doing, as it last told Pit: on Pit's Logs page and in the
-// Monitor's Logs section. With several, the one online that spoke last (else the last heard from).
+// What a log downloader (an edge box) is doing, as it last told Pit: on Pit's Logs page, one per
+// box, and in the Monitor's Logs section, the one online that spoke last (else the last heard from).
 
 /** The downloader to show: online first, then the one heard from last. */
 export function currentDownloader(downloaders: LogDownloader[]): LogDownloader | null {
@@ -52,7 +52,11 @@ export function DownloaderStatusRows({ downloader }: { downloader: LogDownloader
         <Row
           light="off"
           label="Downloader"
-          value={`${downloader.name} is offline · last heard from ${ago(downloader.statusAt ?? downloader.lastSeenAt)}`}
+          value={
+            (downloader.statusAt ?? downloader.lastSeenAt)
+              ? `${downloader.name} is offline · last heard from ${ago(downloader.statusAt ?? downloader.lastSeenAt)}`
+              : `${downloader.name} hasn't started yet`
+          }
         />
       </ul>
     );
@@ -60,6 +64,7 @@ export function DownloaderStatusRows({ downloader }: { downloader: LogDownloader
   return (
     <ul>
       <Row light="ok" label="Downloader" value={`${downloader.name} is online`} />
+      {status.problem && <Row light="busy" label="Fix" value={status.problem} />}
       <Row
         light={!status.robot ? "off" : status.rioReachable === false ? "busy" : "ok"}
         label="Robot"
