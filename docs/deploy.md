@@ -292,7 +292,7 @@ G3's box gets the updater once by hand: upgrade it with `install-agent.sh` and t
 
 Network is a new app with its own worker and D1 database. Before merging the release PR that brings it:
 
-1. **Its database:** `wrangler d1 create g3-network-prod`, and its id as `database_id` under `[[env.production.d1_databases]]` in `workers/network/wrangler.toml` (the placeholder of zeros there won't deploy). Staging's (`g3-network-staging`) is made by `pnpm staging:create`.
+1. **Its database** (done 26 December 2026): `wrangler d1 create g3-network-prod`, and its id as `database_id` under `[[env.production.d1_databases]]` in `workers/network/wrangler.toml` (the placeholder of zeros there won't deploy). Staging's (`g3-network-staging`) is made by `pnpm staging:create`.
 2. Nothing else: the release runs Network's migrations with the others, deploys its worker before the gateway and Edge bind to it, and Edge's migration `0010` renames the services (`network:router`, `network:drive`, `network:door-sounds`).
 
 Right after the release: switch Network on for G3 (its home's Manage Apps) and open it. Its history, devices, blocklists and cap come over from Edge's database by themselves (in the background, and nightly until done; `/me` says `importing` until then). G3's box keeps working without an update: its old `/agent/network/*` calls go through Edge to Network. Edge's old `net_*` tables are dropped by a later Edge migration once the copy is confirmed.

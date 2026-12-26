@@ -47,7 +47,7 @@ service = "edge-production"
 [[env.production.d1_databases]]
 binding = "NETWORK_DB"
 database_name = "g3-network-prod"
-database_id = "00000000-0000-0000-0000-000000000000"
+database_id = "6a506507-a721-4acb-a9c7-db113a9cf112"
 migrations_dir = "src/db/migrations"
 
 # The app's page, served by this worker in production; only /api/* runs the worker code.
