@@ -266,7 +266,11 @@ export function AppNavBar({
   const teamIcon = useTeamIcon(team ? icon : undefined);
   // The team's avatar in its place, when the team shows it (Team Appearance) and has one.
   const pageAvatar = usePageTeamAvatar(team && !outside);
-  const avatar = outside ? (outside.avatar ?? undefined) : pageAvatar;
+  // An external app's is only an address (usePageTeamAvatar checks ours): one that doesn't load,
+  // for a team without an avatar this year, gives way to the app's icon.
+  const [missingAvatar, setMissingAvatar] = useState<string | null>(null);
+  const outsideAvatar = outside?.avatar !== missingAvatar ? outside?.avatar : null;
+  const avatar = outside ? (outsideAvatar ?? undefined) : pageAvatar;
   const shownIcon = team ? avatar || teamIcon : icon;
   const shownLogo = team ? !!avatar : iconIsLogo;
   // Which logo has loaded wider than it is tall: only a wide one narrows when the bar is short of
@@ -428,6 +432,9 @@ export function AppNavBar({
                 onLoad={(e) => {
                   const { naturalWidth, naturalHeight } = e.currentTarget;
                   if (naturalWidth > naturalHeight) setWideLogo(shownIcon);
+                }}
+                onError={() => {
+                  if (outsideAvatar && shownIcon === outsideAvatar) setMissingAvatar(outsideAvatar);
                 }}
               />
             )}
