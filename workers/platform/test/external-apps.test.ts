@@ -105,6 +105,15 @@ describe("an external app's server address", () => {
     }
   });
 
+  it("can be on the site's own domain only by a name the site lists", () => {
+    for (const host of site.externalAppServers) {
+      expect(externalServerUrl(`https://${host}/`, false)).toEqual({ url: `https://${host}` });
+      for (const bad of [`http://${host}`, `https://a.${host}`, `https://a-${host}`]) {
+        expect("error" in externalServerUrl(bad, false), bad).toBe(true);
+      }
+    }
+  });
+
   it("can be the creator's own computer, only in local dev", () => {
     expect(externalServerUrl("http://localhost:3000", true)).toEqual({
       url: "http://localhost:3000",
