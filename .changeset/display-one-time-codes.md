@@ -1,7 +1,6 @@
 ---
 "@g3/worker-g3id": patch
 "@g3/worker-edge": patch
-"@g3/worker-gateway": patch
 "@g3/worker-portal": patch
 "@g3/edge-agent": patch
 ---
