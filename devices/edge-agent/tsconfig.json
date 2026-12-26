@@ -7,7 +7,10 @@
     "moduleResolution": "bundler",
     "resolveJsonModule": true,
     "noEmit": true,
-    "types": ["bun", "@cloudflare/workers-types"]
+    "types": ["bun", "@cloudflare/workers-types"],
+    // Service bundles carry no packages (scripts/publish-edge-agent.ts): ssh2's optional add-on
+    // is a stub, or Bun would try to download it on the box.
+    "paths": { "cpu-features": ["./src/modules/pit-logs/no-cpu-features.ts"] }
   },
   "include": ["src"]
 }

@@ -13,6 +13,7 @@
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
+import { builtinModules } from "node:module";
 import { join } from "node:path";
 import { SERVICE_API } from "../devices/edge-agent/src/core/service-api.ts";
 import { root, scratch, wranglerLive, wranglerOutput } from "./lib/wrangler.ts";
@@ -94,6 +95,27 @@ for (const [arch, target] of Object.entries(TARGETS)) {
   put(key, file, "application/octet-stream");
 }
 
+/**
+ * The packages a bundle leaves to be found when it runs (Bun's metafile). A box runs it with no
+ * node_modules, and Bun tries to download a missing package, which a box's read-only disk turns
+ * into the service failing to start. Built-in modules and native add-ons (by path) are fine.
+ */
+function packagesIn(metafile: string) {
+  const builtin = new Set(builtinModules);
+  const meta = JSON.parse(readFileSync(metafile, "utf8")) as {
+    inputs: Record<string, { imports?: { path: string; external?: boolean }[] }>;
+  };
+  const names = new Set<string>();
+  for (const input of Object.values(meta.inputs)) {
+    for (const { path, external } of input.imports ?? []) {
+      if (!external || path.startsWith(".") || path.startsWith("/")) continue;
+      if (path.startsWith("node:") || path.startsWith("bun:") || builtin.has(path)) continue;
+      names.add(path);
+    }
+  }
+  return [...names];
+}
+
 // One bundle per service, for every kind of box: what the supervisor downloads and runs.
 const services: Record<string, { key: string; sha256: string; size: number; api: number }> = {};
 for (const entry of readdirSync(join(agentDir, "src/services"))) {
@@ -107,17 +129,21 @@ for (const entry of readdirSync(join(agentDir, "src/services"))) {
       `src/services/${entry}`,
       "--target=bun",
       "--minify",
-      // Optional add-ons ssh2 tries and goes on without (pit-logs; docs/roadmap/pit-log-service.md).
-      "--external",
-      "cpu-features",
+      // ssh2's native add-ons, which it tries and goes on without (pit-logs). They're required by
+      // relative path, so nothing is downloaded; its `cpu-features` is a stub (tsconfig.json).
       "--external",
       "*.node",
       ...define,
       "--outfile",
       file,
+      `--metafile=${file}.meta.json`,
     ],
     { cwd: agentDir, stdio: "inherit" },
   );
+  const imported = packagesIn(`${file}.meta.json`);
+  if (imported.length) {
+    throw new Error(`The ${name} bundle imports ${imported.join(", ")}: bundle it or stub it.`);
+  }
   const key = `agent/${version}/services/${name}.js`;
   services[name] = { key, sha256: sha256(file), size: statSync(file).size, api: SERVICE_API };
   put(key, file, "text/javascript");
