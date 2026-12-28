@@ -23,7 +23,7 @@ Each service is chosen on its app's own page, or on the box's page. "One box" se
 | --- | --- | --- | --- |
 | Network | Network | One | Two wired network ports: one to the internet (a router or a cellular hotspot), one to the shop's network. The box must already be your shop's router, set up by hand first by following [infra/edge](https://github.com/midtownrobotics/Gearbox/tree/public/infra/edge) |
 | Shop drive | Network | One | Space for the files (the router setup gives it 10 GB). Anyone on the shop network can reach it, so only use it for files that are fine for anyone there to see |
-| Printing | Shop | Several | A printer it can reach, with CUPS installed (`sudo apt install cups`). One box can print to several printers |
+| Printing | Shop | Several | A printer it can reach. The box installs what printing needs by itself the first time, which takes a few minutes. One box can print to several printers |
 | Part lookup | Orders | Several | Only internet access |
 | Match log downloader | Pit | Several | Two network connections, wired or wifi: one to the robot's radio and one to the internet (below). A spare box can sit in the cart |
 
@@ -58,7 +58,7 @@ A new box runs nothing. Choose what it runs in either place:
 
 The box starts or stops it within a minute. A service that runs on one box at a time (Network) asks before moving it from the box it's on.
 
-- A box that seems to lack what a service needs (a second network port or connection, or CUPS for printing) is marked. You can still choose it.
+- A box that seems to lack what a service needs (a second network port or connection) is marked. You can still choose it.
 - Some services have options for each box, such as which network ports Network uses or the address the shop drive answers on. Leave one blank to use the box's own setting.
 - Network runs on the box that's your shop's router.
 

@@ -6,6 +6,7 @@ import { join } from "node:path";
 import type { Subprocess } from "bun";
 import type { AgentConfig } from "./config";
 import { getMeta, setMeta } from "./db";
+import type { PackageRequests } from "./packages";
 import { EXTERNAL_NAME, type ExternalRunner, type SandboxInstance, newToken } from "./sandbox";
 import { EXIT_WRONG_API } from "./service";
 import { SERVICE_API } from "./service-api";
@@ -204,6 +205,8 @@ export class Supervisor {
     private baseBackoffMs = 1000,
     /** Where external apps' services run; none: this box doesn't run them. */
     private sandbox: ExternalRunner | null = null,
+    /** Installs what built-in services need (CUPS for printing); none on a mock agent. */
+    private packages: Pick<PackageRequests, "want" | "problem"> | null = null,
   ) {}
 
   private get bundleDir() {
@@ -311,6 +314,8 @@ export class Supervisor {
     for (const name of this.problems.keys()) if (!listed.has(name)) this.problems.delete(name);
     await this.applyExternal(all.filter((s) => s.external));
     const names = new Set(wanted.map((s) => s.name));
+    // What they need from the box's system is installed by the root helper (core/packages.ts).
+    this.packages?.want([...names]);
     for (const [name, svc] of this.services) {
       if (names.has(name)) continue;
       await svc.stop();
@@ -611,7 +616,7 @@ export class Supervisor {
           pid: s.proc?.pid ?? null,
           startedAt: s.startedAt,
           restarts: s.restarts,
-          error: this.problems.get(s.name) ?? s.error,
+          error: this.problems.get(s.name) ?? this.packages?.problem(s.name) ?? s.error,
           details,
         };
       }),

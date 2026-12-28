@@ -112,7 +112,8 @@ export const manifest = defineManifest({
       summary: "Prints drawings and files on the printers connected to the box.",
       bundle: "print",
       boxes: "many",
-      needs: ["cups"],
+      // CUPS: the box installs it by itself (devices/edge-agent/src/core/packages.ts).
+      needs: [],
       page: "/admin/printers",
       options: [],
     },

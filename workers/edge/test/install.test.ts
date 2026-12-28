@@ -285,7 +285,8 @@ describe("a box's services", () => {
       services: { id: string; missing: Record<string, string[] | null> }[];
     }>(team.admin, "/services");
     const missing = (id: string) => services.find((s) => s.id === id)?.missing[box.boxId];
-    expect(missing("shop:print")).toEqual(["cups"]);
+    // A printing box installs CUPS by itself: nothing missing.
+    expect(missing("shop:print")).toEqual([]);
     expect(missing("network:drive")).toEqual([]);
     expect(missing("network:router")).toEqual(["two network ports"]);
     // A wired port and wifi are two links, not two wired ports.

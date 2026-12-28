@@ -104,7 +104,7 @@ It can take 10 minutes or more. When it's done, type `sudo reboot`, wait a minut
 
 The command works once, for 30 minutes. If it runs out, choose **Make a pairing code** again for a new one.
 
-Then choose what the box runs: see "Choose what each box runs" in [Edge boxes](/portal/boxes#choose-what-each-box-runs). For printing, also type `sudo apt install cups` on the box.
+Then choose what the box runs: see "Choose what each box runs" in [Edge boxes](/portal/boxes#choose-what-each-box-runs).
 
 Type `exit` to close the connection. The box keeps running, and starts the agent by itself whenever it's turned on.
 

@@ -167,7 +167,6 @@ UNIT
   else
     note "The agent didn't start. See: sudo journalctl -u g3-edge-agent -n 50"
   fi
-  command -v lpstat >/dev/null || note "No CUPS: install it if this box will print (apt install cups)."
 }
 
 main "$@"

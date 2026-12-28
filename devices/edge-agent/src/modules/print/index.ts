@@ -21,6 +21,13 @@ export function createPrintModule(ctx: ModuleContext): EdgeModule {
   let lastError: string | null = null;
 
   async function handle(c: Context, fn: () => Promise<unknown>) {
+    // The agent installs CUPS for printing (core/packages.ts): until it's there, say so.
+    if (!ctx.config.mock && Bun.which("lpstat") === null) {
+      return c.json(
+        { error: "This box is installing CUPS, which printing needs. Try again in a few minutes." },
+        503,
+      );
+    }
     try {
       const result = await fn();
       lastError = null;

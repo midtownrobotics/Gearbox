@@ -33,7 +33,7 @@ fi
 if getent group lpadmin >/dev/null; then
   usermod -aG lpadmin g3-edge
 else
-  echo "Warning: no lpadmin group (is CUPS installed?); printing won't work." >&2
+  echo "No lpadmin group yet: a box chosen for printing installs CUPS and joins it by itself." >&2
 fi
 
 # 2. Binary: /opt/g3-edge/versions/<version>/g3-edge-agent, with `current` pointing at it.

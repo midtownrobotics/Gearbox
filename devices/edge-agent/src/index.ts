@@ -8,6 +8,7 @@ import { runDisplays } from "./core/display-run";
 import { hardwareReport } from "./core/hardware";
 import { readAllInterfaces } from "./core/interfaces";
 import { WorkerLink } from "./core/link";
+import { PackageRequests, installPackagesHelper, runPackagesApply } from "./core/packages";
 import { pair } from "./core/pair";
 import { SystemdSandbox, sandboxInstalled } from "./core/sandbox";
 import { installSandbox, runSandboxApply } from "./core/sandbox-apply";
@@ -28,11 +29,14 @@ if (process.argv[2] === "update") process.exit(await runUpdate());
 // `g3-edge-agent ext-apply`, as root from g3-edge-ext-apply.service (core/sandbox-apply.ts).
 if (process.argv[2] === "ext-apply") process.exit(runSandboxApply());
 // `g3-edge-agent ext-install`, as root from the installers and the updater: the sandbox's units,
-// and the units that show screens on the box's displays.
+// the units that show screens on the box's displays, and the helper installing what services need.
 if (process.argv[2] === "ext-install") {
   const sandboxCode = installSandbox();
-  process.exit(installDisplays() || sandboxCode);
+  const packagesCode = installPackagesHelper();
+  process.exit(installDisplays() || sandboxCode || packagesCode);
 }
+// `g3-edge-agent packages-apply`, as root from g3-edge-packages-apply.service (core/packages.ts).
+if (process.argv[2] === "packages-apply") process.exit(runPackagesApply());
 // `g3-edge-agent display-apply`, as root from g3-edge-display-apply.service (core/display-apply.ts).
 if (process.argv[2] === "display-apply") process.exit(runDisplayApply());
 // `g3-edge-agent display-run`, as the display user from g3-edge-display.service (core/display-run.ts).
@@ -54,12 +58,18 @@ const headers = () => agentHeaders(config, startedAt, sync);
 
 // External apps' services run in the sandbox (core/sandbox.ts), never in the agent's process.
 const sandbox = config.mock ? null : new SystemdSandbox(config.workerUrl, headers);
-const supervisor = new Supervisor(config, db, headers, 1000, sandbox);
+// What built-in services need installed (CUPS for printing), by a root helper (core/packages.ts).
+const packages = config.mock ? null : new PackageRequests();
+const supervisor = new Supervisor(config, db, headers, 1000, sandbox, packages);
 // Updated by an updater from before the sandbox, which didn't install it: ask the root updater
 // (once per version), which installs it when there's nothing newer (core/update.ts).
 if (sandbox && !sandboxInstalled() && getMeta(db, "sandbox_asked") !== AGENT_VERSION) {
   setMeta(db, "sandbox_asked", AGENT_VERSION);
   if (requestUpdate()) console.log("[agent] asked the updater to install the sandbox");
+} else if (packages && !packages.installed() && getMeta(db, "packages_asked") !== AGENT_VERSION) {
+  setMeta(db, "packages_asked", AGENT_VERSION);
+  if (requestUpdate())
+    console.log("[agent] asked the updater to set up installing what services need");
 }
 let link: WorkerLink | null = null;
 // What the box's displays show (core/display.ts): a service's screen is reached through the
