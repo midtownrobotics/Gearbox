@@ -12,6 +12,7 @@ import type { EdgeModule, ModuleContext } from "../../core/module";
 import { AGENT_VERSION } from "../../core/version";
 import { type PitClient, PitUnreachable, UploadRefused, createPitClient } from "./pit";
 import { type CopyResult, type RioAddress, copyFromRio } from "./rio";
+import { type RouteFix, keepRobotRouteBehind } from "./route";
 import { type LogRecord, LogStore } from "./store";
 import { timeline, trim } from "./wpilog";
 
@@ -21,6 +22,7 @@ import { timeline, trim } from "./wpilog";
 // tells Pit what it's doing every 10 s. Nobody opens a page on the box: Pit's Logs page reads the
 // logs here and trims or uploads one again through Edge (the routes below). A log stays on the
 // box until Pit has it, then EDGE_KEEP_DAYS (14); copying stops while the disk has under 1 GB.
+// While on the robot's network it keeps the robot's route behind the box's internet (route.ts).
 
 /** The largest log Pit takes, gzipped: a bigger one waits until it's trimmed. */
 export const MAX_UPLOAD_SIZE = 40 * 1024 * 1024;
@@ -129,6 +131,8 @@ export type PitLogsOptions = {
   freeBytes?: () => number;
   /** How often the loop runs (tests; default 3 s). */
   loopMs?: number;
+  /** Moves the robot's route behind the box's internet (tests; default `ip`). */
+  fixRoute?: (network: string, robotInterfaces: string[]) => RouteFix;
 };
 
 export function createPitLogsModule(ctx: ModuleContext, options: PitLogsOptions = {}): EdgeModule {
@@ -157,6 +161,8 @@ export function createPitLogsModule(ctx: ModuleContext, options: PitLogsOptions 
   let lastHousekeeping = 0;
   let diskLow = false;
   let routeTaken = false;
+  /** Why the robot's route couldn't be moved, the last time it was tried. */
+  let routeError: string | null = null;
   let timer: Timer | null = null;
   let stopped = false;
   const activity: string[] = [];
@@ -184,8 +190,8 @@ export function createPitLogsModule(ctx: ModuleContext, options: PitLogsOptions 
     if (diskLow) {
       return "The box's disk is almost full: copying stops until it has 1 GB free.";
     }
-    if (routeTaken) {
-      return "The robot's network took the box's internet. Set the box's robot connection to never take the default route.";
+    if (routeTaken || (routeError && robotHoldsRoute())) {
+      return "The robot's network took the box's internet and the box couldn't take it back. Set the box's robot connection to never take the default route.";
     }
     return null;
   }
@@ -286,6 +292,26 @@ export function createPitLogsModule(ctx: ModuleContext, options: PitLogsOptions 
     }
   }
 
+  /** The robot's route goes behind the box's internet, so uploads keep working. */
+  function keepRouteBehind() {
+    if (override || !network) return;
+    const fix = (options.fixRoute ?? keepRobotRouteBehind)(
+      network,
+      robotInterfaces(network, options.interfaces?.()),
+    );
+    if (fix.result === "failed") {
+      if (fix.error !== routeError) log(`Couldn't move the robot network's route: ${fix.error}`);
+      routeError = fix.error;
+      return;
+    }
+    routeError = null;
+    if (fix.result === "moved") {
+      routeTaken = false;
+      waitUntil = 0;
+      log(`Moved the robot network's route on ${fix.dev} behind the box's internet.`);
+    }
+  }
+
   function status() {
     return {
       robot,
@@ -336,6 +362,7 @@ export function createPitLogsModule(ctx: ModuleContext, options: PitLogsOptions 
           rioCheck = null;
         });
     }
+    if (on) keepRouteBehind();
     uploadLogs().catch((err) => log(`Couldn't upload logs: ${err}`));
     if (now - lastStatus > STATUS_MS) {
       lastStatus = now;

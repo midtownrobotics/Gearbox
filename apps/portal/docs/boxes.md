@@ -31,12 +31,10 @@ A box's own page (**Open** on Boxes) shows what it has, and a service it seems t
 
 ### The match log downloader's robot connection
 
-The robot's radio offers a box an internet route it doesn't have, so the box's connection to the robot has to be set to never take it, or uploads stop when the robot's cable goes in. On the box, for the robot's connection (Ethernet, `eth0`, at an event):
+The robot's radio offers the box an internet route it doesn't have. The box moves that route behind its real internet connection by itself, so uploads keep working when the robot's cable goes in. If it can't, Pit's Logs page says so, and you set the box's robot connection (Ethernet, `eth0`, at an event) to never take it:
 
 - **NetworkManager** (Raspberry Pi OS): `sudo nmcli connection modify "Wired connection 1" ipv4.never-default yes`, then unplug and plug in the cable.
 - **netplan** (Ubuntu): under the robot's interface, add `dhcp4-overrides: { use-routes: false }`, then `sudo netplan apply`.
-
-Pit's Logs page says so when a box's robot connection has taken its internet.
 
 ## Add a box
 
