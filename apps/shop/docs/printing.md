@@ -17,8 +17,8 @@ Nothing is stored in Gearbox: the file goes straight to the box. If the box isn'
 
 Admins set up printing on **Printers**, from Shop's Admin page (Printing):
 
-1. Under **Printing**, choose the edge boxes that print for Shop. Printing can run on more than one box: a box near each printer.
-2. On each box, choose **Find printers** to look for printers on its network, or add one by address.
-3. Make one printer the default. Shop's print buttons use the first connected box's default printer.
+1. Under **Printing**, choose the edge boxes that print for Shop. Printing can run on more than one box.
+2. Under **Add a printer**, choose **Find printers** to look for printers on the box's network, or add one by address. With more than one box, choose the box first under **On box**.
+3. Choose **Make default** on the printer Shop's print buttons should use. There's one default for Shop, on whichever box. While that box isn't connected, Shop's print buttons say so instead of using another printer.
 
 Printers on several boxes are listed together on Print, each with its box's name.

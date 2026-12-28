@@ -71,7 +71,7 @@ export function PrintersPage() {
   return (
     <Page
       title="Printers"
-      description="Choose which edge boxes print for Shop, and set up the printers on each."
+      description="Choose which edge boxes print for Shop, and set up the printers on each. Shop's print buttons use the default printer, whichever box it's on."
       actions={
         <Link to="/admin" className={buttonClass("secondary")}>
           Back to Admin
@@ -173,7 +173,7 @@ function PrinterItem({
               size="sm"
               disabled={busy !== null}
               onClick={() =>
-                act(`default-${p.name}`, () =>
+                act(`default-${printerKey(p)}`, () =>
                   printerApi[":action{default|resume|test}"].$post({
                     param: { name: p.name, action: "default" },
                     query: { box: p.box },
@@ -189,7 +189,7 @@ function PrinterItem({
             size="sm"
             disabled={busy !== null}
             onClick={() =>
-              act(`test-${p.name}`, () =>
+              act(`test-${printerKey(p)}`, () =>
                 printerApi[":action{default|resume|test}"].$post({
                   param: { name: p.name, action: "test" },
                   query: { box: p.box },
@@ -197,7 +197,7 @@ function PrinterItem({
               )
             }
           >
-            {busy === `test-${p.name}` ? "Sending…" : "Print test page"}
+            {busy === `test-${printerKey(p)}` ? "Sending…" : "Print test page"}
           </Button>
           {(p.state === "stopped" || !p.acceptingJobs) && (
             <Button
@@ -205,7 +205,7 @@ function PrinterItem({
               size="sm"
               disabled={busy !== null}
               onClick={() =>
-                act(`resume-${p.name}`, () =>
+                act(`resume-${printerKey(p)}`, () =>
                   printerApi[":action{default|resume|test}"].$post({
                     param: { name: p.name, action: "resume" },
                     query: { box: p.box },
@@ -221,7 +221,7 @@ function PrinterItem({
             label="Remove"
             question={`Remove ${p.description ?? p.name} from ${p.boxName}?`}
             disabled={busy !== null}
-            onConfirm={() => void act(`remove-${p.name}`, () => printerApi.$delete(param))}
+            onConfirm={() => void act(`remove-${printerKey(p)}`, () => printerApi.$delete(param))}
           />
         </div>
       }

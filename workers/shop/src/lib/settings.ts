@@ -29,6 +29,8 @@ export const SETTING = {
   onshapeWebhookSecondary: "onshape_webhook_key_secondary",
   /** Why the team's latest webhook events were dropped, as JSON (`lib/onshape-webhook-health.ts`). */
   onshapeWebhookProblem: "onshape_webhook_problem",
+  /** Shop's default printer, `{ box, name }` as JSON: where its print buttons print (routes/print.ts). */
+  defaultPrinter: "default_printer",
 } as const;
 
 /** A Slack channel id (C0123456789) or a Discord one (17 to 20 digits). */

@@ -2,6 +2,7 @@
 import { type EdgeServiceBox, edgeService, requireAdmin, requireAuth } from "@g3/auth";
 import { type Context, Hono } from "hono";
 import { validator } from "hono/validator";
+import { createShopDb } from "../db";
 import {
   type DiscoveredPrinter,
   MAX_PRINT_BYTES,
@@ -13,6 +14,7 @@ import {
   isValidPrinterName,
   parsePrintOptions,
 } from "../lib/print-types";
+import { SETTING, deleteSetting, getSetting, setSetting } from "../lib/settings";
 import { drawingKey } from "../lib/storage";
 import type { AppEnv } from "../types";
 
@@ -21,7 +23,9 @@ import type { AppEnv } from "../types";
 // here: CUPS on each box holds its printers and queue. Lists are gathered from every box running
 // printing, each printer and job marked with its box; anything about one printer or job goes to
 // its box (`?box=`). Anyone signed in can print; admins manage printers; members cancel only their
-// own jobs (jobs are submitted as the member's user id).
+// own jobs (jobs are submitted as the member's user id). Shop's default printer (one box and one of
+// its printers, chosen with Make default) is where a print without a box goes: Shop's print buttons.
+// Kept in Shop's settings; a team without one prints on the first connected box's own default.
 
 type Ctx = Context<AppEnv>;
 type Failure = { error: string; status: 400 | 404 | 502 | 503 };
@@ -72,8 +76,29 @@ const boxQuery = validator("query", (q) => ({
   box: typeof q.box === "string" ? q.box : undefined,
 }));
 
-/** The box for a print without one named: the first connected box running printing. */
-async function defaultBox(c: Ctx): Promise<EdgeServiceBox | Failure> {
+/** Shop's default printer, when an admin chose one. */
+async function shopDefault(c: Ctx): Promise<{ box: string; name: string } | null> {
+  const raw = await getSetting(
+    createShopDb(c.env.SHOP_DB),
+    c.get("teamId"),
+    SETTING.defaultPrinter,
+  );
+  if (!raw) return null;
+  try {
+    const v = JSON.parse(raw) as { box?: unknown; name?: unknown };
+    if (typeof v.box === "string" && typeof v.name === "string" && isValidPrinterName(v.name)) {
+      return { box: v.box, name: v.name };
+    }
+  } catch {}
+  return null;
+}
+
+/**
+ * Where a print without a box goes: Shop's default printer, when its box still runs printing
+ * (an error while that box isn't connected: never another box's printer); else the first
+ * connected box and its own default printer.
+ */
+async function defaultTarget(c: Ctx): Promise<{ box: EdgeServiceBox; printer?: string } | Failure> {
   const boxes = await printBoxes(c);
   if (boxes.length === 0) {
     return {
@@ -81,7 +106,18 @@ async function defaultBox(c: Ctx): Promise<EdgeServiceBox | Failure> {
       status: 503,
     };
   }
-  return boxes[0];
+  const chosen = await shopDefault(c);
+  const box = chosen && boxes.find((b) => b.id === chosen.box);
+  if (chosen && box) {
+    if (!box.connected) {
+      return {
+        error: `Shop's default printer is on ${box.name}, which isn't connected. Try again once it's back, or choose another printer on Print.`,
+        status: 503,
+      };
+    }
+    return { box, printer: chosen.name };
+  }
+  return { box: boxes[0] };
 }
 
 /** G3ID display names for user ids (job owners). */
@@ -119,10 +155,12 @@ async function submit(
   }
   let boxId = box;
   if (!boxId) {
-    const chosen = await defaultBox(c);
-    if ("error" in chosen)
-      return c.json({ ok: false as const, error: chosen.error }, chosen.status);
-    boxId = chosen.id;
+    const target = await defaultTarget(c);
+    if ("error" in target)
+      return c.json({ ok: false as const, error: target.error }, target.status);
+    boxId = target.box.id;
+    // Shop's default printer, unless the print named one.
+    if (target.printer && !options.printer) options.printer = target.printer;
   }
   const params = new URLSearchParams();
   for (const [k, v] of Object.entries({ ...options, user: c.get("userId") })) {
@@ -206,13 +244,26 @@ export const printRouter = new Hono<AppEnv>()
       await file.arrayBuffer(),
     );
   })
-  // Every printer on every box running printing, each with its box.
+  // Every printer on every box running printing, each with its box. `isDefault` marks one printer:
+  // where Shop's print buttons print (Shop's default, else the first connected box's own default).
   .get("/printers", requireAuth, async (c) => {
-    const all = await fromEveryBox<{ printers: Printer[] }>(c, "/printers");
+    const [all, chosen] = await Promise.all([
+      fromEveryBox<{ printers: Printer[] }>(c, "/printers"),
+      shopDefault(c),
+    ]);
+    const chosenBox = chosen && all.boxes.some((b) => b.id === chosen.box) ? chosen : null;
+    const firstBox = all.boxes[0]?.id;
     return c.json({
       boxes: all.boxes,
       printers: all.answers.flatMap(({ box, data }) =>
-        data.printers.map((p) => ({ ...p, box: box.id, boxName: box.name })),
+        data.printers.map((p) => ({
+          ...p,
+          box: box.id,
+          boxName: box.name,
+          isDefault: chosenBox
+            ? chosenBox.box === box.id && chosenBox.name === p.name
+            : box.id === firstBox && p.isDefault,
+        })),
       ),
       unavailable: all.unavailable,
     });
@@ -236,7 +287,7 @@ export const printRouter = new Hono<AppEnv>()
       unavailable: all.unavailable,
     });
   })
-  // Print a document on `?box=`'s `?printer=` (or the first box's default). The body is the file;
+  // Print a document on `?box=`'s `?printer=` (or Shop's default printer). The body is the file;
   // options are query parameters (title, printer, copies, sides, color, media, pageRanges).
   .post("/jobs", requireAuth, async (c) => {
     const length = Number(c.req.header("Content-Length") ?? 0);
@@ -302,6 +353,8 @@ export const printRouter = new Hono<AppEnv>()
       timeoutMs: 90_000,
     });
     if ("error" in r) return c.json({ error: r.error }, r.status);
+    // `makeDefault` is the box's own default (its first printer), not Shop's: adding a printer to
+    // another box never moves where Shop's print buttons print.
     return c.json({ ok: true });
   })
   .delete("/printers/:name", requireAdmin, boxQuery, async (c) => {
@@ -312,6 +365,11 @@ export const printRouter = new Hono<AppEnv>()
     // Removing a printer first stops its current job, which can be slow.
     const r = await relay(c, `/printers/${name}`, { method: "DELETE", box, timeoutMs: 90_000 });
     if ("error" in r) return c.json({ error: r.error }, r.status);
+    // Shop's default printer gone: its print buttons go back to the first box's own default.
+    const chosen = await shopDefault(c);
+    if (chosen?.box === box && chosen.name === name) {
+      await deleteSetting(createShopDb(c.env.SHOP_DB), c.get("teamId"), SETTING.defaultPrinter);
+    }
     return c.json({ ok: true });
   })
   .post("/printers/:name/:action{default|resume|test}", requireAdmin, boxQuery, async (c) => {
@@ -320,11 +378,23 @@ export const printRouter = new Hono<AppEnv>()
     if (!name) return c.json({ error: "Invalid printer name." }, 400);
     if (!box) return c.json({ error: "Say which box the printer is on." }, 400);
     // Longer than the agent's own 75s limit on CUPS commands, so its clearer error wins.
-    const r = await relay(c, `/printers/${name}/${c.req.param("action")}`, {
+    const action = c.req.param("action");
+    const r = await relay(c, `/printers/${name}/${action}`, {
       method: "POST",
       box,
       timeoutMs: 90_000,
     });
     if ("error" in r) return c.json({ error: r.error }, r.status);
+    // Make default: the box's own default too, and Shop's, whichever box it's on.
+    if (action === "default") await saveShopDefault(c, box, name);
     return c.json({ ok: true });
   });
+
+async function saveShopDefault(c: Ctx, box: string, name: string) {
+  await setSetting(
+    createShopDb(c.env.SHOP_DB),
+    c.get("teamId"),
+    SETTING.defaultPrinter,
+    JSON.stringify({ box, name }),
+  );
+}

@@ -5,6 +5,8 @@
 // Workers runtime, so it can't keep state between calls: what it was sent comes back in its answer.
 
 export const PRINT_TEAM = "frc7777";
+/** The same two boxes, with the second ("Laser room") not connected. */
+export const OFFLINE_BOX_TEAM = "frc7778";
 
 const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
@@ -36,12 +38,19 @@ export async function edgeStub(request: Request) {
   if (!match) return json({ error: "Not found." }, 404);
   const [, team, service, kind, rest = "/"] = match;
   if (decodeURIComponent(service) !== "shop:print") return json({ error: "Not found." }, 404);
-  if (team !== PRINT_TEAM) {
+  if (team !== PRINT_TEAM && team !== OFFLINE_BOX_TEAM) {
     return kind === "boxes"
       ? json({ boxes: [] })
       : json({ error: "No edge box runs Printing.", code: "no_box" }, 503);
   }
-  if (kind === "boxes") return json({ boxes: BOXES });
+  if (kind === "boxes") {
+    return json({
+      boxes:
+        team === OFFLINE_BOX_TEAM
+          ? BOXES.map((b) => (b.id === "box-b" ? { ...b, connected: false } : b))
+          : BOXES,
+    });
+  }
   const box = url.searchParams.get("box") ?? "box-a";
   const name = box === "box-a" ? "Brother" : "HP";
   if (rest === "/printers") return json({ printers: [printer(name)] });
@@ -74,5 +83,11 @@ export async function edgeStub(request: Request) {
     });
   }
   if (rest.startsWith("/jobs/") && request.method === "DELETE") return json({ ok: true });
+  // Managing a printer: adding one, Make default, Remove.
+  if (rest === "/printers" && request.method === "POST") return json({ ok: true });
+  if (/^\/printers\/[^/]+\/(default|resume|test)$/.test(rest) && request.method === "POST") {
+    return json({ ok: true });
+  }
+  if (/^\/printers\/[^/]+$/.test(rest) && request.method === "DELETE") return json({ ok: true });
   return json({ error: "Not found." }, 404);
 }
