@@ -475,7 +475,7 @@ declare const __G3_HELP__: HelpPages | null | undefined;
 const helpPages: HelpPages | null = typeof __G3_HELP__ === "object" ? __G3_HELP__ : null;
 
 /**
- * "Need help?": the docs page about the page at `pathname` (see ./help.ts), else the app's front
+ * "Docs": the docs page about the page at `pathname` (see ./help.ts), else the app's front
  * page in the docs, else `app`'s (for a page built without its docs), else the docs' front page.
  */
 export function helpUrl(pathname: string, app?: AppName): string {

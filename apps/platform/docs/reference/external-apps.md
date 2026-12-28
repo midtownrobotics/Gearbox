@@ -159,7 +159,7 @@ Gearbox serves its own apps' bar, the very same one, for the top of your pages o
 - The `<a>` links inside are your pages. The bar marks the one the address is under. Mark it yourself with `aria-current="page"` if that guesses wrong, and change the links any time.
 - `icon`: your app's icon (an image address, square). The team's logo takes its place when the team shows one.
 - `member`: who's signed in (`X-Gearbox-Member`'s `name`), for "Hello, name!".
-- `help`: where your own help is, as **Need help?** in the menu.
+- `help`: where your own help is, as **Docs** in the menu.
 - The JSON inside is `GET /connect/team` with the member's token (`X-Gearbox-Token`), so the menu lists the apps they can open. In script you can set it instead: `document.querySelector("gearbox-bar").team = answer`. Without it, the bar loads the team's look from `/.well-known/gearbox/team.json` (the same answer, with `apps` null) and has no app list.
 - Light and dark: the bar follows the member's choice in Gearbox (the team's default, or the device's, until they choose) and has a button to switch. Switching there switches every Gearbox app too, and the other way round. In script, `bar.setTheme("dark")` does the same. The theme showing is `<html data-theme="light|dark">`, and the page gets a `g3-theme-changed` event whenever it changes. The choice is kept in the member's browser, so your server can't change it, but it reads it in `X-Gearbox-Theme`.
 

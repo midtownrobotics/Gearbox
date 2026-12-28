@@ -34,7 +34,7 @@ import { TutorialPanel } from "./tutorial-panel";
 // pages, who's signed in and the light/dark switch. The menu (a drawer) lists the team's apps
 // under "All Apps"; below 768px the pages move into it too, above them. Its foot has "Report a
 // problem" (ReportDialog for a team's signed-in member, else GitHubReportDialog; in the bar itself
-// when there's no app list, since a computer's bar then has no menu button), "Need help?" and, on a computer, Tutorial mode
+// when there's no app list, since a computer's bar then has no menu button), "Docs" and, on a computer, Tutorial mode
 // (TutorialPanel: the docs beside the app). It has its own CSS (nav-bar.css), so it looks the
 // same in apps that don't use Tailwind.
 
@@ -65,7 +65,7 @@ export type OutsideBar = {
   member: { name: string } | null;
   /** The apps the member can open (/connect/team's `apps`), in the team's order; null: none known. */
   apps: { key: string; name: string; url: string }[] | null;
-  /** The app's own help, as "Need help?". */
+  /** The app's own help, as "Docs". */
   help?: string;
 };
 
@@ -314,7 +314,7 @@ export function AppNavBar({
             : []),
         ]
       : [];
-  // "Need help?": the doc about this page, else the app's front page in the docs
+  // "Docs": the doc about this page, else the app's front page in the docs
   // (`helpUrl`, from each doc's `pages:`). Worked out as the bar draws, so it follows the page.
   const thisApp = appLinks.find((app) => app.key === here);
   const help = outside
@@ -578,7 +578,7 @@ export function AppNavBar({
             <ThemeToggle labeled />
             {help && (
               <a className="g3-nav-text-link" href={help} target="_blank" rel="noreferrer">
-                Need help?
+                Docs
               </a>
             )}
             {canTutorial && (

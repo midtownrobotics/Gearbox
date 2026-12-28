@@ -10,7 +10,7 @@ import {
   useFeaturesOff,
 } from "../tutorial";
 
-// Tutorial mode's panel: the docs page about the page you're on (`src`, the bar's "Need help?"
+// Tutorial mode's panel: the docs page about the page you're on (`src`, the bar's "Docs"
 // address), in the right third of the window, in the docs' compact view (`?embed`). The two follow
 // each other: a page about another doc loads that one here, and a page the reader opens here
 // tells the app (`onDocPage`, from the docs page's postMessage), which goes to the page it's about.

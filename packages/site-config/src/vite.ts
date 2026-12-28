@@ -23,7 +23,7 @@ const DEV_WORKERS: Partial<Record<AppName | "platform", string>> = {
 };
 
 /**
- * "Need help?" for the app in `appDir`: each route path its docs name (`pages:` in each
+ * "Docs" for the app in `appDir`: each route path its docs name (`pages:` in each
  * `docs/*.md`), with the doc's slug (./help.ts). Null when it has no docs folder. The docs build
  * checks the paths; this only reads them.
  */
@@ -77,7 +77,7 @@ function lastPullRequest(root: string): { number: string; url: string } | null {
  * - sets `productionEnv` for production builds (a real environment variable still wins);
  * - defines the app's version (its package.json) and the platform version (the repo root's) for
  *   `@g3/site-config/versions`;
- * - defines the pages its docs are about (`readHelpPages`), for the bar's "Need help?" (`helpUrl`);
+ * - defines the pages its docs are about (`readHelpPages`), for the bar's "Docs" (`helpUrl`);
  * - in dev, proxies every app's `apiPath` (/<app>/api, and the platform's /platform/api) to its
  *   local worker, as the gateway does in production;
  * - in dev, points site-config's addresses (`appUrl`, `teamAppUrl`, `allAppsUrl`, ...) at the
@@ -124,7 +124,7 @@ export function siteConfig(
             ]
           : html,
     },
-    // "Need help?" is read from the app's docs when Vite starts: a change to them restarts it, so
+    // "Docs" is read from the app's docs when Vite starts: a change to them restarts it, so
     // a new or changed `pages:` line works without restarting `pnpm dev` by hand.
     configureServer(server) {
       const docs = join(server.config.root, "docs");

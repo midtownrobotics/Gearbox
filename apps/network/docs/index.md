@@ -4,7 +4,7 @@ summary: The shop network through your edge box: data use by device and site, bl
 order: 19
 ---
 
-Network is for teams whose shop network runs through an **edge box** (added on your home's **Boxes** page: Edge boxes, in the team home's docs): a small computer between the shop's devices and its internet connection. Every other app works without it.
+Network is for teams whose shop network runs through an **edge box** (added on your home's **Boxes** page: Edge boxes, in the team home's docs): a small computer between the shop's devices and its internet connection.
 
 With a box running Network, your team gets:
 

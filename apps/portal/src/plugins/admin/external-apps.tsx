@@ -145,7 +145,7 @@ export function ExternalApps() {
             with their Gearbox account.
           </p>
           <p className="mt-2 text-sm font-medium text-amber-800">
-            Early beta: every feature here may change, and none of it is documented yet.
+            Beta: none of this is documented yet.
           </p>
         </div>
         <Button

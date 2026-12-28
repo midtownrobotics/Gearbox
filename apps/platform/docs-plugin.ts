@@ -22,7 +22,7 @@ import type { Plugin } from "vite";
 //   preview: Not ready yet… (index.md only: a red warning on every page of the section)
 //   ---
 //
-// Every page in an app's folder but index.md names its app's pages: the bar's "Need help?" on one
+// Every page in an app's folder but index.md names its app's pages: the bar's "Docs" on one
 // of them opens that doc, and on any other page the app's index.md (@g3/site-config/help). Each
 // path must be one of the app's routes (a quoted "/path" in `apps/<app>/src`) and in one doc only,
 // or the build fails. **When a page's address changes, change it in its doc's `pages` too.**
@@ -224,7 +224,7 @@ function routeStrings(folder: string): Set<string> {
   return found;
 }
 
-/** Problems with the app pages each doc names (`pages:`), for "Need help?". */
+/** Problems with the app pages each doc names (`pages:`), for "Docs". */
 function pageProblems(drafts: Draft[]): string[] {
   const problems: string[] = [];
   const routes = new Map<string, Set<string>>();
