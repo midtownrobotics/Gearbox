@@ -54,6 +54,15 @@ describe("gateway", () => {
     expect((await routed(`${app(ours, "orders")}/lists`)).path).toBe("/lists");
   });
 
+  it("keeps a page's redirect in its app, not Portal's (#401)", async () => {
+    const location = async (url: string) =>
+      (await gateway(url, { redirect: "manual" })).headers.get("Location");
+    expect(await location(`${app(ours, "shop")}/index.html`)).toBe("/shop/");
+    expect(await location(`${team(ours)}/index.html`)).toBe("/");
+    // An API's own redirect is left as it is.
+    expect(await location(`${app(ours, "shop")}/api/index.html`)).toBe("/");
+  });
+
   it("sends any other path to the team's home, whole", async () => {
     expect(await routed(`${team(ours)}/admin/apps`)).toMatchObject({
       app: "PORTAL",

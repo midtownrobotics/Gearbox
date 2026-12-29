@@ -181,3 +181,24 @@ export function siteConfig(
     },
   };
 }
+
+/**
+ * For the `workbox` options of an app with an offline service worker (VitePWA): saves the app's page
+ * under its own address (/shop/), and answers every page load with it. Not as index.html, Workbox's
+ * default: Cloudflare redirects that, and the service worker would save whatever page the redirect
+ * ends at (Portal's, #401).
+ */
+export function offlinePage(app: AppName) {
+  const page = `/${appSlug(app)}/`;
+  return {
+    navigateFallback: page,
+    manifestTransforms: [
+      <Entry extends { url: string }>(entries: Entry[]) => ({
+        manifest: entries.map((entry) =>
+          entry.url === "index.html" ? { ...entry, url: page } : entry,
+        ),
+        warnings: [],
+      }),
+    ],
+  };
+}

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-import { siteConfig } from "@g3/site-config/vite";
+import { offlinePage, siteConfig } from "@g3/site-config/vite";
 import tailwindcss from "@tailwindcss/vite";
 import react from "@vitejs/plugin-react";
 import { type Plugin, defineConfig } from "vite";
@@ -69,6 +69,7 @@ export default defineConfig({
         enabled: false,
       },
       workbox: {
+        ...offlinePage("pit"),
         globPatterns: ["**/*.{js,css,html,ico,png,svg,woff2,ttf}"],
         // AdvantageScope (/scope/) is its own page, too large to download for everyone who opens
         // Pit: it's kept for offline as it's used instead, with its models and logs.

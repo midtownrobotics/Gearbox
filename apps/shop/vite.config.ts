@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-import { siteConfig } from "@g3/site-config/vite";
+import { offlinePage, siteConfig } from "@g3/site-config/vite";
 import tailwindcss from "@tailwindcss/vite";
 import react from "@vitejs/plugin-react";
 import { defineConfig } from "vite";
@@ -50,6 +50,7 @@ export default defineConfig({
         enabled: false,
       },
       workbox: {
+        ...offlinePage("shop"),
         globPatterns: ["**/*.{js,css,html,ico,png,svg,woff2}"],
         // A link to the API (a drawing, a file download) is a page load too: it must reach the
         // worker, not get the app's page like every other address does.

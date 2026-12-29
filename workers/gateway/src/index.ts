@@ -523,6 +523,18 @@ function devPage(request: Request, url: URL, app: Worker): Promise<Response> {
   return fetch(new Request(page.toString(), request));
 }
 
+/**
+ * A page's redirect with the app's path back on it. Cloudflare's static files redirect to the path
+ * the worker saw (/index.html to /, /scope to /scope/), which on the team's address is Portal's.
+ */
+function withAppPath(response: Response, prefix: string): Response {
+  const location = response.headers.get("Location");
+  if (!prefix || !location?.startsWith("/") || location.startsWith("//")) return response;
+  const redirect = new Response(response.body, response);
+  redirect.headers.set("Location", `${prefix}${location}`);
+  return redirect;
+}
+
 export default {
   async fetch(incoming: Request, env: Env): Promise<Response> {
     let request = incoming;
@@ -709,8 +721,9 @@ export default {
       );
       if (refused) return refused;
     }
-    return env[BINDINGS[target.app]].fetch(
+    const response = await env[BINDINGS[target.app]].fetch(
       new Request(forward.toString(), new Request(request, { headers })),
     );
+    return isApi ? response : withAppPath(response, target.prefix);
   },
 };

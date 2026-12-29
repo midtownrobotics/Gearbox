@@ -12,6 +12,10 @@ execSync("pnpm --filter @g3/team-bar build", { stdio: "ignore" });
 const echo = (app: string) => (request: Request) => {
   const url = new URL(request.url);
   const h = request.headers;
+  // As Cloudflare's static files answer it.
+  if (url.pathname.endsWith("/index.html")) {
+    return new Response(null, { status: 307, headers: { Location: "/" } });
+  }
   return Response.json({
     app,
     host: url.hostname,
