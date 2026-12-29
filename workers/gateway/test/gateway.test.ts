@@ -37,13 +37,21 @@ describe("gateway", () => {
       path: "/lists/4?x=1",
     });
     expect((await routed(`${app(ours, "orders")}/api/requests`)).path).toBe("/api/requests");
-    expect((await routed(app(ours, "orders"))).path).toBe("/");
+    expect((await routed(`${app(ours, "orders")}/`)).path).toBe("/");
     expect((await routed(`${app(ours, "id")}/`)).app).toBe("G3ID");
     expect((await routed(`${team(ours)}/`)).app).toBe("PORTAL");
     expect((await routed(`${app(ours, "attendance")}/`)).app).toBe("ATTENDANCE");
     expect((await routed(`${app(ours, "inventory")}/`)).app).toBe("INVENTORY");
     expect((await routed(`${app(ours, "schedule")}/`)).app).toBe("SCHEDULE");
     expect((await routed(`${app(ours, "skill-tree")}/x`)).app).toBe("SKILL_TREE");
+  });
+
+  it("sends an app's path without its slash to the one with it, where its page works", async () => {
+    const res = await gateway(`${app(ours, "orders")}?x=1`, { redirect: "manual" });
+    expect(res.status).toBe(302);
+    expect(res.headers.get("Location")).toBe(`${app(ours, "orders")}/?x=1`);
+    // Not the API, and not a path under the app.
+    expect((await routed(`${app(ours, "orders")}/lists`)).path).toBe("/lists");
   });
 
   it("sends any other path to the team's home, whole", async () => {

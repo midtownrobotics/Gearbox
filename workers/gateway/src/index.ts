@@ -688,11 +688,12 @@ export default {
       }
     }
 
-    // Local dev: pages come from the app's Vite dev server (workers only serve them in production),
-    // which serves an app only under its path with a slash (/orders/): /orders goes there.
-    if (local && !isApi && target.prefix && routed.pathname === target.prefix) {
+    // An app's page is built for its path with a slash (/orders/: Vite's base, and the router's
+    // basename, which matches nothing at /orders and leaves the page blank): /orders goes there.
+    if (!isApi && target.prefix && routed.pathname === target.prefix) {
       return Response.redirect(`${routed.origin}${target.prefix}/${routed.search}`, 302);
     }
+    // Local dev: pages come from the app's Vite dev server (workers only serve them in production).
     if (local && !isApi) return devPage(request, routed, target.app);
 
     if (path === "/api/internal" || path.startsWith("/api/internal/")) {
