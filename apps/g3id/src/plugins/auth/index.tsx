@@ -10,6 +10,7 @@ import { LoginPage } from "./login-page";
 import { NamePage } from "./name-page";
 import { OAuthErrorPage } from "./oauth-error-page";
 import { PendingPage } from "./pending-page";
+import { SignInLinkPage } from "./sign-in-link-page";
 import { SignupEmailPage } from "./signup-email-page";
 import { SignupPage } from "./signup-page";
 import { SlackLoginPage } from "./slack-login-page";
@@ -25,6 +26,7 @@ export const authPlugin: Plugin = {
     { path: "/login/forgot", element: <ForgotPage /> },
     { path: "/login/error", element: <OAuthErrorPage /> },
     { path: "/login/slack", element: <SlackLoginPage /> },
+    { path: "/sign-in-link", element: <SignInLinkPage /> },
     { path: "/signup", element: <SignupPage /> },
     { path: "/signup/check", element: <CheckPage /> },
     { path: "/signup/email", element: <SignupEmailPage /> },

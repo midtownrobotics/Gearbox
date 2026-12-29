@@ -69,6 +69,7 @@ const TEAM_VISIBLE_OPERATOR_ACTIONS = {
     "change_program",
     "switch_off_external_app",
     "switch_on_external_app",
+    "sign_in_link",
   ],
   members: ["view_team"],
 } as const;
@@ -511,7 +512,8 @@ export const teamRouter = new Hono<AppEnv>()
       .orderBy(desc(operatorActions.createdAt))
       .limit(200)
       .all();
-    // A handover names the members it was between (the team's own people, not the operator).
+    // A handover names the members it was between, a sign-in link whom it was for (the team's own
+    // people, not the operator).
     const handovers = rows.map(
       (r) => JSON.parse(r.details) as { from?: string; to?: string; name?: string },
     );

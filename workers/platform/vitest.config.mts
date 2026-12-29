@@ -159,6 +159,17 @@ const g3id = async (request: Request) => {
     if (!rest && request.method === "DELETE") {
       return Response.json({ deletedUserIds: MEMBERS.map((m) => m.id) });
     }
+    // A one-time sign-in link an operator asked for: only for an admin (the stub's members) or the
+    // owner the platform names, as G3ID decides.
+    if (rest === "/sign-in-links") {
+      const body = (await request.json()) as { userId: string; ownerUserId: string | null };
+      const member = MEMBERS.find((m) => m.id === body.userId);
+      if (!member) return Response.json({ error: "No such member." }, { status: 404 });
+      if (!member.isAdmin && body.ownerUserId !== body.userId) {
+        return Response.json({ error: "Only for admins." }, { status: 403 });
+      }
+      return Response.json({ url: "https://x/id/sign-in-link#t", expiresAt: 1 });
+    }
     if (rest === "/owner") {
       const { userId } = (await request.json()) as { userId: string };
       return MEMBERS.some((m) => m.id === userId)

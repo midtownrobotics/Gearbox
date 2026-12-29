@@ -42,7 +42,8 @@ const github = async (request: Request) => {
 };
 
 // Slack's API as G3ID's tests see it: installing (oauth.v2.access) answers for the workspace named
-// in the code ("ws:T123"), its channels are three made-up ones, and messages go nowhere.
+// in the code ("ws:T123", installed by Slack user "U" + the workspace's id, or "ws:T123:U456" by
+// U456), its channels are three made-up ones, tokens revoke, and messages go nowhere.
 const slack = (request: Request) => {
   const url = new URL(request.url);
   // Discord's API: @g3/testing's fake (packages/testing/src/discord.ts).
@@ -55,12 +56,13 @@ const slack = (request: Request) => {
     return request.formData().then((form) => {
       const code = String(form.get("code") ?? "");
       if (!code.startsWith("ws:")) return Response.json({ ok: false, error: "invalid_code" });
-      const id = code.slice(3);
+      const [id, installer] = code.slice(3).split(":");
       return Response.json({
         ok: true,
         access_token: `xoxb-${id}`,
         bot_user_id: "UBOT",
         team: { id, name: `Workspace ${id}` },
+        authed_user: { id: installer ?? `U${id}` },
       });
     });
   }
@@ -71,6 +73,7 @@ const slack = (request: Request) => {
       user: { real_name: `Member ${user}`, profile: { email: `${user}@slack.test` } },
     });
   }
+  if (url.pathname === "/api/auth.revoke") return Response.json({ ok: true, revoked: true });
   // A bot installed before it could read channels ("xoxb-old") is refused.
   if (url.pathname === "/api/conversations.list") {
     if (request.headers.get("Authorization") === "Bearer xoxb-old") {

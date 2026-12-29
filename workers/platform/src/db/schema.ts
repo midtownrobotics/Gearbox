@@ -112,6 +112,8 @@ export const OPERATOR_ACTIONS = [
   // Migration 0022: a team's external app switched off by an operator, and back on.
   "switch_off_external_app",
   "switch_on_external_app",
+  // Migration 0023: a one-time sign-in link for a team's admin or owner.
+  "sign_in_link",
 ] as const;
 
 /** The operator access log: every action, and each look at a team's members (migration 0003). */

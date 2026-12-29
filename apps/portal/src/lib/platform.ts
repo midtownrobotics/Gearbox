@@ -74,7 +74,8 @@ export type OperatorAccess = {
     | "renumber_team"
     | "change_program"
     | "switch_off_external_app"
-    | "switch_on_external_app";
+    | "switch_on_external_app"
+    | "sign_in_link";
   reason: string | null;
   /** A handover's members. */
   from: string | null;

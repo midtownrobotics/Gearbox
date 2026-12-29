@@ -369,7 +369,19 @@ function Members({
                       .filter(Boolean)
                       .join(", ")}
                   </td>
-                  <td className="py-2 text-secondary-500">Last in {formatDate(m.lastLoginAt)}</td>
+                  <td className="py-2 pr-4 text-secondary-500">
+                    Last in {formatDate(m.lastLoginAt)}
+                  </td>
+                  <td className="py-2 text-right">
+                    {m.status === "active" && (m.isAdmin || m.id === ownerUserId) && (
+                      <SignInLink
+                        teamId={teamId}
+                        userId={m.id}
+                        name={m.displayName}
+                        onDone={onChange}
+                      />
+                    )}
+                  </td>
                 </tr>
               ))}
             </tbody>
@@ -387,6 +399,68 @@ function Members({
             onChange();
           }}
         />
+      )}
+    </>
+  );
+}
+
+/**
+ * A one-time sign-in link for one of the team's admins or its owner who can't sign in any other
+ * way (their chat is gone or was switched), with the operator's reason. They're told on chat, and
+ * the team's admins see it on Operator Access.
+ */
+function SignInLink({
+  teamId,
+  userId,
+  name,
+  onDone,
+}: {
+  teamId: string;
+  userId: string;
+  name: string;
+  onDone: () => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const [url, setUrl] = useState<string | null>(null);
+  const close = () => {
+    setOpen(false);
+    setUrl(null);
+  };
+  return (
+    <>
+      <Button size="sm" variant="secondary" onClick={() => setOpen(true)}>
+        Sign-in link
+      </Button>
+      {open && (
+        <Dialog onClose={close} title={`Sign-in link for ${name}`}>
+          {url ? (
+            <div className="space-y-3 text-sm">
+              <p className="text-secondary-600">
+                Works once, within an hour. Send it only to {name}, the way they asked for help.
+              </p>
+              <p className="break-all rounded border border-line bg-inset p-2 font-mono text-xs text-secondary-900">
+                {url}
+              </p>
+              <Button size="sm" onClick={() => void navigator.clipboard.writeText(url)}>
+                Copy link
+              </Button>
+            </div>
+          ) : (
+            <ActionForm
+              title="Make a sign-in link"
+              description={`Anyone with the link can sign in as ${name} once, within an hour. They're told on chat, with your reason, and the team's admins see it on their Operator Access page.`}
+              button="Make link"
+              onSubmit={async (reason) => {
+                const made = await send<{ url: string }>("POST", `/teams/${teamId}/sign-in-link`, {
+                  reason,
+                  userId,
+                });
+                setUrl(made.url);
+                onDone();
+              }}
+            />
+          )}
+        </Dialog>
       )}
     </>
   );

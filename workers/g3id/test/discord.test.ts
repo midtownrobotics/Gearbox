@@ -7,7 +7,7 @@ import { createDb } from "../src/db";
 import { coreUserIdentities, coreUsers } from "../src/db/schema";
 import { discordForTeam, saveDiscordInstallation } from "../src/lib/discord-install";
 import { newId } from "../src/lib/id";
-import { saveInstallation } from "../src/lib/slack-install";
+import { saveInstallation, slackForTeam } from "../src/lib/slack-install";
 import { cookieFrom, createTeam, createUser, g3id, sessionCookie, testEnv } from "./helpers";
 
 // Discord beside Slack (docs/roadmap/discord.md): an admin adds the bot to the team's server,
@@ -108,7 +108,37 @@ describe("connecting Discord", () => {
     expect(again.headers.get("Location")).toContain("error=");
   });
 
-  it("is refused while the team has Slack, and for another team's server", async () => {
+  it("switches a team from Slack, linking the admin's Discord first", async () => {
+    const team = await createTeam();
+    const ws = `T${crypto.randomUUID().replace(/-/g, "").slice(0, 10).toUpperCase()}`;
+    await saveInstallation(testEnv, {
+      teamId: team,
+      workspaceId: ws,
+      workspaceName: "Slack",
+      botUserId: null,
+      botToken: "xoxb-x",
+      installedBy: null,
+    });
+    const adminId = await createUser({ teamId: team, isAdmin: true });
+    const admin = await sessionCookie(adminId);
+    const { state } = await startAt("/auth/discord/install", { cookie: admin });
+    const guild = snowflake("5");
+    const discordUser = snowflake("5");
+    const back = await callback(state, `u:${discordUser}:g:${guild}`);
+    expect(back.headers.get("Location")).toBe(
+      `${portal(team)}/admin/integrations?connected=discord`,
+    );
+    expect((await discordForTeam(testEnv, team))?.guildId).toBe(guild);
+    expect(await slackForTeam(testEnv, team)).toBeNull();
+    const linked = await createDb(testEnv.DB)
+      .select({ userId: coreUserIdentities.userId })
+      .from(coreUserIdentities)
+      .where(eq(coreUserIdentities.providerId, discordUser))
+      .get();
+    expect(linked?.userId).toBe(adminId);
+  });
+
+  it("keeps Slack when the admin's Discord can't be linked to them", async () => {
     const team = await createTeam();
     await saveInstallation(testEnv, {
       teamId: team,
@@ -118,13 +148,27 @@ describe("connecting Discord", () => {
       botToken: "xoxb-x",
       installedBy: null,
     });
+    // That Discord account is someone else's.
+    const discordUser = snowflake("5");
+    const someone = await createUser({ teamId: team });
+    const now = Math.floor(Date.now() / 1000);
+    await createDb(testEnv.DB).insert(coreUserIdentities).values({
+      id: crypto.randomUUID(),
+      userId: someone,
+      provider: "discord",
+      providerId: discordUser,
+      createdAt: now,
+      updatedAt: now,
+    });
     const admin = await sessionCookie(await createUser({ teamId: team, isAdmin: true }));
     const { state } = await startAt("/auth/discord/install", { cookie: admin });
-    const back = await callback(state, `u:${snowflake("5")}:g:${snowflake("5")}`);
-    expect(back.headers.get("Location")).toContain(
-      encodeURIComponent("Disconnect Slack before connecting Discord."),
-    );
+    const back = await callback(state, `u:${discordUser}:g:${snowflake("5")}`);
+    expect(back.headers.get("Location")).toContain("error=");
+    expect(await discordForTeam(testEnv, team)).toBeNull();
+    expect(await slackForTeam(testEnv, team)).not.toBeNull();
+  });
 
+  it("is refused for another team's server", async () => {
     const { guildId } = await teamWithDiscord();
     const other = await createTeam();
     expect(
@@ -137,25 +181,30 @@ describe("connecting Discord", () => {
     ).toBe("taken");
   });
 
-  it("keeps Slack from being connected while the team has Discord", async () => {
+  it("is replaced when an admin switches the team to Slack", async () => {
     const { team } = await teamWithDiscord();
-    expect(
-      await saveInstallation(testEnv, {
-        teamId: team,
-        workspaceId: "TNEWSLACK1",
-        workspaceName: null,
-        botUserId: null,
-        botToken: "xoxb-y",
-        installedBy: null,
-      }),
-    ).toBe("discord");
+    const ws = `T${crypto.randomUUID().replace(/-/g, "").slice(0, 10).toUpperCase()}`;
+    const adminId = await createUser({ teamId: team, isAdmin: true });
+    const admin = await sessionCookie(adminId);
+    const start = await g3id("/slack/install", { cookie: admin, redirect: "manual" });
+    const state = new URL(start.headers.get("Location") as string).searchParams.get("state");
+    const back = await g3id(`/slack/oauth/callback?code=ws:${ws}&state=${state}`, {
+      redirect: "manual",
+    });
+    expect(back.headers.get("Location")).toContain("connected=1");
+    expect(await discordForTeam(testEnv, team)).toBeNull();
+    expect((await slackForTeam(testEnv, team))?.workspaceId).toBe(ws);
+    const methods = (await (
+      await g3id("/team/sign-in", { headers: { "X-Team-Id": team } })
+    ).json()) as Record<string, boolean>;
+    expect(methods).toMatchObject({ slack: true, discord: false });
   });
 
-  it("lets an admin disconnect it", async () => {
+  it("has no way to disconnect it: a team switches to Slack instead", async () => {
     const { team } = await teamWithDiscord();
     const admin = await sessionCookie(await createUser({ teamId: team, isAdmin: true }));
-    expect((await g3id("/admin/discord", { method: "DELETE", cookie: admin })).status).toBe(200);
-    expect(await discordForTeam(testEnv, team)).toBeNull();
+    expect((await g3id("/admin/discord", { method: "DELETE", cookie: admin })).status).toBe(404);
+    expect(await discordForTeam(testEnv, team)).not.toBeNull();
   });
 });
 

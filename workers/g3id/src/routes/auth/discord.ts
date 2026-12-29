@@ -13,6 +13,7 @@ import { type OAuthState, decodeState, encodeState } from "../../lib/oauth-state
 import { sanitizeRedirect } from "../../lib/redirect";
 import { methodOff } from "../../lib/sign-in-methods";
 import { nameToken } from "../../lib/signup-name";
+import { slackForTeam } from "../../lib/slack-install";
 import {
   providerRedirectUri,
   requestTeamId,
@@ -134,6 +135,12 @@ export const discordAuthRouter = new Hono<AppEnv>()
     if (st.installBy) {
       const fail = (msg: string) => integrations(`error=${encodeURIComponent(msg)}`);
       if (!done?.guild) return fail("Discord didn't finish connecting. Please try again.");
+      // Switching from Slack: the admin must be able to sign in with Discord before Slack goes.
+      const slack = await slackForTeam(c.env, st.team);
+      if (slack) {
+        const linked = await linkIdentity(c.env, st.installBy, done.user.id, done.user.email);
+        if (linked !== "ok") return fail(`${linked} Slack is still connected.`);
+      }
       const result = await saveDiscordInstallation(c.env, {
         teamId: st.team,
         guildId: done.guild.id,
@@ -142,13 +149,14 @@ export const discordAuthRouter = new Hono<AppEnv>()
       });
       if (result === "taken")
         return fail("That Discord server is already connected to another team.");
-      if (result === "slack") return fail("Disconnect Slack before connecting Discord.");
       // The admin who added it can sign in with it too.
-      await linkIdentity(c.env, st.installBy, done.user.id, done.user.email);
+      if (!slack) await linkIdentity(c.env, st.installBy, done.user.id, done.user.email);
+      // The Slack bot's token stops working, so the app leaves the old workspace's bot list.
+      if (slack && !slack.fromSettings) c.executionCtx.waitUntil(revokeSlackToken(slack.slack));
       await logToTeam(c.env, st.team, {
         userId: st.installBy,
         app: "id",
-        what: "Discord connected",
+        what: slack ? "Switched from Slack to Discord" : "Discord connected",
         changed: [done.guild.name],
       });
       return integrations("connected=discord");
@@ -226,4 +234,12 @@ async function linkIdentity(
     updatedAt: now,
   });
   return "ok";
+}
+
+/** Revokes a Slack bot token after the team switched to Discord (best effort). */
+async function revokeSlackToken(slack: { SLACK_BOT_TOKEN: string }) {
+  await fetch("https://slack.com/api/auth.revoke", {
+    method: "POST",
+    headers: { Authorization: `Bearer ${slack.SLACK_BOT_TOKEN}` },
+  }).catch((err) => console.error("[slack] revoking the old token failed", err));
 }

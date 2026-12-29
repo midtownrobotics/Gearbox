@@ -34,6 +34,8 @@ function describe(action: Action): string {
       return `Changed team ${str(d.from)} to ${str(d.to)}`;
     case "transfer_owner":
       return `Handed the team over${d.previousKeptAdmin === false ? ", removing the previous owner's admin" : ""}`;
+    case "sign_in_link":
+      return "Made a sign-in link for one of the team's admins";
     case "suspend_team":
       return "Suspended the team";
     case "reactivate_team":

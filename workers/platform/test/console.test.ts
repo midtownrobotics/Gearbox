@@ -419,6 +419,21 @@ describe("teams", () => {
     });
   });
 
+  it("makes a sign-in link for an admin, with a reason, which the team's admins see", async () => {
+    const { id } = await createTeam();
+    const link = (body: Record<string, unknown>) =>
+      call(operator, `/teams/${id}/sign-in-link`, { method: "POST", body });
+    expect((await link({ userId: "u-founder" })).status).toBe(400);
+    const made = await link({ userId: "u-founder", reason: "Locked out after switching chats" });
+    expect(made.status).toBe(200);
+    expect(await made.json()).toMatchObject({ url: expect.stringContaining("sign-in-link") });
+    const action = await lastAction(id);
+    expect(action?.action).toBe("sign_in_link");
+    expect(JSON.parse(action?.details as string)).toEqual({ to: "u-founder" });
+    // Not for a member who's neither an admin nor the owner.
+    expect((await link({ userId: "u-member", reason: "x" })).status).toBe(400);
+  });
+
   it("suspends a team, taking its addresses away until it's reactivated", async () => {
     const { id } = await createTeam();
     const status = (to: string) =>

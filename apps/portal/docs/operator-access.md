@@ -10,7 +10,7 @@ Gearbox is run by volunteers. Rarely, an operator has to look at a team, for exa
 
 ## Team details
 
-**Team details** lists each time an operator opened your team's details, handed over its ownership, changed its program (FRC or FTC), suspended or reactivated it<!-- hidden -->, or switched one of its external apps off or back on<!-- /hidden -->. An operator opens your team's details only with a reason, which is shown here.
+**Team details** lists each time an operator opened your team's details, handed over its ownership, changed its program (FRC or FTC), suspended or reactivated it, made a one-time sign-in link for one of your admins or your team's owner<!-- hidden -->, or switched one of its external apps off or back on<!-- /hidden -->. An operator opens your team's details only with a reason, which is shown here.
 
 ## What operators see
 
@@ -28,5 +28,9 @@ They don't include any member's name or email.
 ## Member list
 
 **Member list** lists each time an operator opened your team's member list, which shows each member's name, email, roles, status and when they last signed in. An operator opens it only with a reason, for example to choose the new owner when handing your team over.
+
+## Sign-in links
+
+If your team's admins can't sign in at all (your team's chat was removed, for example), an operator can make a one-time link that signs in one of your admins or your team's owner, and nobody else. Every admin and the person it's for get a message with the operator's reason, and it's listed here under Team details.
 
 If you need an operator's help, ask on [GitHub](https://github.com/midtownrobotics/Gearbox/issues).
