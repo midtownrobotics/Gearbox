@@ -13,6 +13,7 @@ import { githubAuthRouter } from "./routes/auth/github";
 import { googleAuthRouter } from "./routes/auth/google";
 import { handoffRouter } from "./routes/auth/handoff";
 import { pinAuthRouter } from "./routes/auth/pin";
+import { signInLinkRouter } from "./routes/auth/sign-in-link";
 import { signupNameRouter } from "./routes/auth/signup-name";
 import { slackAuthRouter } from "./routes/auth/slack";
 import { steamAuthRouter } from "./routes/auth/steam";
@@ -60,6 +61,7 @@ const app = base
   .route("/auth", slackAuthRouter)
   .route("/auth", discordAuthRouter)
   .route("/auth", handoffRouter)
+  .route("/auth", signInLinkRouter)
   .route("/auth", steamAuthRouter)
   .route("/auth", demoAuthRouter)
   .route("/auth", signupNameRouter)

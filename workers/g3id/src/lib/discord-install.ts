@@ -36,8 +36,9 @@ export async function teamForGuild(env: Env, guildId: string): Promise<string | 
 }
 
 /**
- * Saves (or replaces) a team's server. "taken" when another team has that server, "slack" when
- * the team still has Slack connected (it disconnects Slack first).
+ * Saves (or replaces) a team's server. "taken" when another team has that server; "switched" when
+ * the team had Slack, which it forgets in the same batch (a team has one chat: switching is the
+ * only way to stop using one, so a team is never left without its chat by an admin).
  */
 export async function saveDiscordInstallation(
   env: Env,
@@ -47,7 +48,7 @@ export async function saveDiscordInstallation(
     guildName: string | null;
     installedBy: string | null;
   },
-): Promise<"saved" | "taken" | "slack"> {
+): Promise<"saved" | "taken" | "switched"> {
   const db = createDb(env.DB);
   const owner = await teamForGuild(env, install.guildId);
   if (owner && owner !== install.teamId) return "taken";
@@ -56,7 +57,6 @@ export async function saveDiscordInstallation(
     .from(slackInstallations)
     .where(eq(slackInstallations.teamId, install.teamId))
     .get();
-  if (slack) return "slack";
   const now = Math.floor(Date.now() / 1000);
   const values = {
     guildId: install.guildId,
@@ -64,14 +64,17 @@ export async function saveDiscordInstallation(
     installedBy: install.installedBy,
     updatedAt: now,
   };
-  await db
-    .insert(discordInstallations)
-    .values({ teamId: install.teamId, createdAt: now, ...values })
-    .onConflictDoUpdate({ target: discordInstallations.teamId, set: values });
-  return "saved";
+  await db.batch([
+    db
+      .insert(discordInstallations)
+      .values({ teamId: install.teamId, createdAt: now, ...values })
+      .onConflictDoUpdate({ target: discordInstallations.teamId, set: values }),
+    db.delete(slackInstallations).where(eq(slackInstallations.teamId, install.teamId)),
+  ]);
+  return slack ? "switched" : "saved";
 }
 
-/** Forgets a team's server (an admin disconnected it, or the bot is no longer in it). */
+/** Forgets a team's server (the bot is no longer in it). */
 export async function removeDiscordInstallation(env: Env, teamId: string): Promise<void> {
   await createDb(env.DB)
     .delete(discordInstallations)

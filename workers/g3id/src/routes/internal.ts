@@ -20,15 +20,16 @@ import {
   postError,
   postToChannel,
 } from "../lib/chat";
-import { saveDiscordInstallation } from "../lib/discord-install";
+import { discordForTeam, saveDiscordInstallation } from "../lib/discord-install";
 import { signInWithDiscord } from "../lib/discord-sign-in";
 import { displayLive, displaySignedOut, endDisplaySessions } from "../lib/display-sessions";
 import { MOVE_EMAIL_SENDS, emailUsage } from "../lib/email";
 import { createHandoff } from "../lib/handoff";
 import { dmAdmins, dmMembers } from "../lib/member-dm";
 import { deleteSession } from "../lib/session";
+import { activeMember, createSignInLink, tellAboutSignInLink } from "../lib/sign-in-links";
 import { createSigninCode } from "../lib/slack-code";
-import { saveInstallation } from "../lib/slack-install";
+import { saveInstallation, slackForTeam } from "../lib/slack-install";
 import { storagePolicy } from "../lib/storage-policy";
 import { siteTeamId } from "../lib/team";
 import { logToTeam } from "../lib/team-log";
@@ -463,9 +464,35 @@ export const internalRouter = new Hono<AppEnv>()
     }
     return c.json({ ok: true });
   })
+  // A one-time sign-in link an operator made in the console (lib/sign-in-links.ts), only for one
+  // of the team's admins or its owner (`ownerUserId`, which only the platform knows). The member
+  // is told, with the operator's reason, which the team's admins also see on Operator Access.
+  .post("/teams/:id/sign-in-links", async (c) => {
+    const teamId = c.req.param("id");
+    const body = (await c.req.json().catch(() => null)) as {
+      userId?: unknown;
+      ownerUserId?: unknown;
+      reason?: unknown;
+    } | null;
+    const userId = typeof body?.userId === "string" ? body.userId : "";
+    const reason = typeof body?.reason === "string" ? body.reason.trim() : "";
+    if (!reason) return c.json({ error: "A reason is required." }, 400);
+    const member = await activeMember(c.env, teamId, userId);
+    if (!member) return c.json({ error: "Only an active member can get a sign-in link." }, 404);
+    if (member.isAdmin !== 1 && body?.ownerUserId !== userId) {
+      return c.json({ error: "Operators make sign-in links only for a team's admins." }, 403);
+    }
+    const link = await createSignInLink(c.env, teamId, userId, "operator");
+    c.executionCtx.waitUntil(
+      tellAboutSignInLink(c.env, teamId, member, { operatorReason: reason }),
+    );
+    return c.json(link);
+  })
   // The team's Slack workspace, from the sign-up's "Add to Slack".
   .post("/slack-installations", async (c) => {
     const install = await c.req.json<NewInstallation>();
+    // A sign-up never switches a team's chat: only its admins do, on Integrations.
+    if (await discordForTeam(c.env, install.teamId)) return c.json({ result: "discord" }, 409);
     const result = await saveInstallation(c.env, { ...install, installedBy: null });
     return c.json({ result }, result === "saved" ? 200 : 409);
   })
@@ -476,6 +503,10 @@ export const internalRouter = new Hono<AppEnv>()
   .post("/teams/:id/discord-founder", async (c) => {
     const teamId = c.req.param("id");
     const body = await c.req.json<{ guild: DiscordGuild; user: DiscordUser }>();
+    // A sign-up never switches a team's chat: only its admins do, on Integrations.
+    if ((await slackForTeam(c.env, teamId))?.fromSettings === false) {
+      return c.json({ error: "This team already has Slack." }, 409);
+    }
     const saved = await saveDiscordInstallation(c.env, {
       teamId,
       guildId: body.guild.id,
@@ -485,7 +516,6 @@ export const internalRouter = new Hono<AppEnv>()
     if (saved === "taken") {
       return c.json({ error: "That Discord server is already connected to another team." }, 409);
     }
-    if (saved === "slack") return c.json({ error: "This team already has Slack." }, 409);
     const signIn = await signInWithDiscord(c.env, teamId, body.user);
     if (signIn.result === "failed") return c.json({ error: signIn.message }, 409);
     if (signIn.result !== "signed_in" || !signIn.firstAdmin) {

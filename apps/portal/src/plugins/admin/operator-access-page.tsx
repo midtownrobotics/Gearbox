@@ -28,6 +28,10 @@ function describe(entry: OperatorAccess): string {
       return entry.to
         ? `Handed ownership of the team${entry.from ? ` from ${entry.from}` : ""} to ${entry.to}`
         : "Handed ownership of the team to another member";
+    case "sign_in_link":
+      return entry.to
+        ? `Made a one-time sign-in link for ${entry.to}`
+        : "Made a one-time sign-in link for one of your admins";
     case "suspend_team":
       return "Suspended the team";
     case "reactivate_team":

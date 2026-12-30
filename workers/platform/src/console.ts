@@ -529,6 +529,30 @@ export const consoleRouter = new Hono<AppEnv>()
     });
     return c.json({ ok: true });
   })
+  // A one-time sign-in link for one of the team's admins or its owner, who can't sign in any other
+  // way (their chat is gone or was switched): G3ID makes it and DMs them the reason. The team's
+  // admins see it on Operator Access.
+  .post("/teams/:id/sign-in-link", async (c) => {
+    const body = await c.req.json<{ reason?: unknown; userId?: unknown }>().catch(() => ({}));
+    const reason = reasonOf(body);
+    if (!reason) return c.json({ error: NO_REASON }, 400);
+    const userId = (body as { userId?: unknown }).userId;
+    if (typeof userId !== "string") return c.json({ error: "Choose who it's for." }, 400);
+    const team = await teamById(c.env, c.req.param("id"));
+    if (!team) return c.json({ error: "No such team." }, 404);
+    if (team.status !== "active") return c.json({ error: "This team isn't active." }, 409);
+    const res = await g3id(c.env, `/teams/${team.id}/sign-in-links`, {
+      method: "POST",
+      body: { userId, ownerUserId: team.ownerUserId, reason },
+    });
+    if (!res.ok) return c.json({ error: await errorOf(res, "G3ID couldn't make it.") }, 400);
+    await log(c.env, c.get("userId"), "sign_in_link", {
+      teamId: team.id,
+      reason,
+      details: { to: userId },
+    });
+    return c.json(await res.json());
+  })
   // Changing a team's program (FRC or FTC) moves it to its id in that program, in every app
   // (src/moves.ts). Also how an operator tries a stopped move again at once.
   .post("/teams/:id/program", async (c) => {

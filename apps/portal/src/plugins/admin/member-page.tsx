@@ -131,6 +131,73 @@ function NameRow({ user, onSaved }: { user: Details; onSaved: (name: string) => 
   );
 }
 
+/**
+ * A one-time link that signs them in, for someone who can't sign in any other way (their chat was
+ * switched or is gone). The admin sends it to them; it's in the team's log, and they're told.
+ */
+function SignInLinkCard({ id }: { id: string }) {
+  const [link, setLink] = useState<{ url: string; expiresAt: number } | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [copied, setCopied] = useState(false);
+
+  async function make() {
+    setBusy(true);
+    setError(null);
+    setCopied(false);
+    try {
+      const res = await api.admin.users[":id"]["sign-in-link"].$post({ param: { id } });
+      const body = (await res.json()) as { url?: string; expiresAt?: number; error?: string };
+      if (!res.ok || !body.url || !body.expiresAt) {
+        throw new Error(body.error ?? "Couldn't make a link.");
+      }
+      setLink({ url: body.url, expiresAt: body.expiresAt });
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Couldn't make a link.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <Card title="Sign-in link">
+      <p className="text-sm text-secondary-600">
+        For someone who can't sign in any other way. Anyone with the link can sign in as them once,
+        within an hour, so send it only to them.
+      </p>
+      {error && <ErrorBanner message={error} />}
+      {link && (
+        <div className="mt-3 space-y-2">
+          <p className="min-w-0 break-all rounded border border-line bg-inset p-2 font-mono text-xs text-secondary-900">
+            {link.url}
+          </p>
+          <p className="text-xs text-secondary-500">
+            Works until{" "}
+            {new Date(link.expiresAt * 1000).toLocaleTimeString(undefined, {
+              hour: "numeric",
+              minute: "2-digit",
+            })}
+            .
+          </p>
+        </div>
+      )}
+      <div className="mt-3 flex flex-wrap gap-2">
+        {link && (
+          <Button
+            size="sm"
+            onClick={() => void navigator.clipboard.writeText(link.url).then(() => setCopied(true))}
+          >
+            {copied ? "Copied" : "Copy link"}
+          </Button>
+        )}
+        <Button size="sm" variant="secondary" disabled={busy} onClick={() => void make()}>
+          {link ? "Make a new link" : "Make a sign-in link"}
+        </Button>
+      </div>
+    </Card>
+  );
+}
+
 export function MemberPage() {
   const { id = "" } = useParams();
   const navigate = useNavigate();
@@ -302,6 +369,8 @@ export function MemberPage() {
               </ul>
             )}
           </Card>
+
+          {!self && user.status === "active" && <SignInLinkCard id={user.id} />}
 
           {/* Your own account: only the mentor role (an admin can't remove their own admin or delete
               themselves). */}

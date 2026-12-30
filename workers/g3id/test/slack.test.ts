@@ -111,13 +111,29 @@ describe("connecting Slack", () => {
     expect(again.headers.get("Location")).toContain("error=");
   });
 
-  it("lets an admin disconnect it", async () => {
+  it("links the admin who connected it to their Slack account", async () => {
+    const team = await createTeam();
+    const adminId = await createUser({ teamId: team, isAdmin: true });
+    const admin = await sessionCookie(adminId);
+    const start = await g3id("/slack/install", { cookie: admin, redirect: "manual" });
+    const state = new URL(start.headers.get("Location") as string).searchParams.get("state");
+    const ws = workspace();
+    await g3id(`/slack/oauth/callback?code=ws:${ws}&state=${state}`, { redirect: "manual" });
+    const linked = await testEnv.DB.prepare(
+      "SELECT user_id FROM core_user_identities WHERE provider = 'slack' AND provider_id = ?",
+    )
+      .bind(`U${ws}`)
+      .first<{ user_id: string }>();
+    expect(linked?.user_id).toBe(adminId);
+  });
+
+  it("has no way to disconnect it: a team switches to Discord instead", async () => {
     const team = await createTeam();
     const ws = workspace();
     await install(team, ws);
     const admin = await sessionCookie(await createUser({ teamId: team, isAdmin: true }));
-    expect((await g3id("/admin/slack", { method: "DELETE", cookie: admin })).status).toBe(200);
-    expect(await teamForWorkspace(testEnv, ws)).toBeNull();
+    expect((await g3id("/admin/slack", { method: "DELETE", cookie: admin })).status).toBe(404);
+    expect(await teamForWorkspace(testEnv, ws)).toBe(team);
   });
 });
 

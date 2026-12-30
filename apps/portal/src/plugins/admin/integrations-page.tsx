@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-import { type AppName, apiPath, appUrl, site } from "@g3/site-config";
+import { type AppName, apiPath, appUrl } from "@g3/site-config";
 import {
   Badge,
+  Button,
   Card,
-  ConfirmButton,
+  Dialog,
   ErrorBanner,
   Loading,
   Page,
@@ -25,7 +26,8 @@ import { EdgeCard } from "./edge-card";
 // The services outside Gearbox the team's apps work with: whether each is connected, what's known
 // about the connection, what the team uses it for, and where it's set up. The team's chat is
 // connected here: Slack (G3ID's /admin/slack and /slack/install) or Discord (/admin/discord and
-// /auth/discord/install), through /api/~id, one at a time; each sends the admin back here. Edge
+// /auth/discord/install), through /api/~id, one at a time; each sends the admin back here. There's
+// no disconnecting it (members sign in with it): connecting the other one switches the team over. Edge
 // boxes are switched on here too (edge-card.tsx). The
 // others' status comes from the app that connects them (its /team-settings), and they're set up
 // in that app.
@@ -39,12 +41,16 @@ type SlackStatus = {
   /** Connected through the server's settings (from before teams), not this page. */
   fromSettings: boolean;
   canConnect: boolean;
+  /** Active members who sign in only with Slack. */
+  onlyWithIt: number;
 };
 
 type DiscordStatus = {
   connected: boolean;
   guildId: string | null;
   guildName: string | null;
+  /** Active members who sign in only with Discord. */
+  onlyWithIt: number;
 };
 
 /** What the team uses an integration for, by the app that uses it ("id" and null: always). */
@@ -191,6 +197,10 @@ export function IntegrationsPage() {
   const [discord, setDiscord] = useState<DiscordStatus | "loading" | "unknown">("loading");
   const [error, setError] = useState(searchParams.get("error") ?? "");
   const [busy, setBusy] = useState(false);
+  /** The chat an admin is about to switch the team to. */
+  const [switchTo, setSwitchTo] = useState<"Slack" | "Discord" | null>(null);
+  /** How many members were asked to link another way, once they were. */
+  const [asked, setAsked] = useState<number | null>(null);
 
   async function loadSlack() {
     try {
@@ -231,36 +241,25 @@ export function IntegrationsPage() {
       .catch((reason: Error) => setError(reason.message));
   }, []);
 
-  async function disconnectSlack() {
+  /** DMs the members who sign in only with the team's chat to link another way first. */
+  async function askToLink() {
     setBusy(true);
     setError("");
+    setAsked(null);
     try {
-      const res = await g3id.admin.slack.$delete();
-      if (!res.ok) throw new Error();
-      await loadSlack();
-    } catch {
-      setError("Couldn't disconnect Slack.");
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  async function disconnectDiscord() {
-    setBusy(true);
-    setError("");
-    try {
-      const res = await g3id.admin.discord.$delete();
-      if (!res.ok) throw new Error();
-      await loadDiscord();
-    } catch {
-      setError("Couldn't disconnect Discord.");
+      const res = await g3id.admin.chat["ask-to-link"].$post();
+      const body = (await res.json()) as { sent?: number; members?: number; error?: string };
+      if (!res.ok) throw new Error(body.error);
+      setAsked(body.sent ?? 0);
+    } catch (err) {
+      setError(err instanceof Error && err.message ? err.message : "Couldn't send the messages.");
     } finally {
       setBusy(false);
     }
   }
 
   const on = new Set(apps?.filter((a) => a.enabled).map((a) => a.slug) ?? []);
-  // A team uses one chat at a time: the other can be connected once this one is disconnected.
+  // A team uses one chat at a time: connecting the other switches to it.
   const slackOn = typeof slack !== "string" && slack.connected;
   const discordOn = typeof discord !== "string" && discord.connected;
   const usesOf = (uses: Use[]) =>
@@ -296,6 +295,14 @@ export function IntegrationsPage() {
             : undefined,
         };
   const connected = searchParams.get("connected");
+  const onlyWithChat = slackOn
+    ? (slack as SlackStatus).onlyWithIt
+    : discordOn
+      ? (discord as DiscordStatus).onlyWithIt
+      : 0;
+  const current = slackOn ? "Slack" : "Discord";
+  const installUrl = (to: "Slack" | "Discord") =>
+    `${apiPath("id")}${to === "Slack" ? "/slack/install" : "/auth/discord/install"}`;
 
   return (
     <Page
@@ -314,25 +321,14 @@ export function IntegrationsPage() {
           uses={usesOf(SLACK_USES)}
         >
           {typeof slack !== "string" && slack.canConnect && discordOn && (
-            <p className="text-sm text-secondary-500">
-              Your team uses Discord. Disconnect it to use Slack instead.
-            </p>
+            <Button size="sm" variant="secondary" onClick={() => setSwitchTo("Slack")}>
+              Switch to Slack
+            </Button>
           )}
           {typeof slack !== "string" && slack.canConnect && !discordOn && (
-            <>
-              <a href={`${apiPath("id")}/slack/install`} className={linkButton}>
-                {slack.connected ? "Reconnect" : "Connect Slack"}
-              </a>
-              {slack.connected && !slack.fromSettings && (
-                <ConfirmButton
-                  size="sm"
-                  label="Disconnect"
-                  question="Disconnect Slack? Members can't sign in with Slack, and the apps can't message anyone, until it's connected again."
-                  disabled={busy}
-                  onConfirm={() => void disconnectSlack()}
-                />
-              )}
-            </>
+            <a href={`${apiPath("id")}/slack/install`} className={linkButton}>
+              {slack.connected ? "Reconnect" : "Connect Slack"}
+            </a>
           )}
           {typeof slack !== "string" && !slack.canConnect && (
             <p className="text-sm text-secondary-500">
@@ -348,29 +344,75 @@ export function IntegrationsPage() {
           uses={usesOf(DISCORD_USES)}
         >
           {typeof discord !== "string" && slackOn && (
-            <p className="text-sm text-secondary-500">
-              Your team uses Slack. Disconnect it to use Discord instead.
-            </p>
+            <Button size="sm" variant="secondary" onClick={() => setSwitchTo("Discord")}>
+              Switch to Discord
+            </Button>
           )}
           {typeof discord !== "string" && !slackOn && (
-            <>
-              <a href={`${apiPath("id")}/auth/discord/install`} className={linkButton}>
-                {discord.connected ? "Reconnect" : "Connect Discord"}
-              </a>
-              {discord.connected && (
-                <ConfirmButton
-                  size="sm"
-                  label="Disconnect"
-                  question={`Disconnect Discord? ${site.discordBotName} leaves your server, members can't sign in with Discord, and the apps can't message anyone, until it's connected again.`}
-                  disabled={busy}
-                  onConfirm={() => void disconnectDiscord()}
-                />
-              )}
-            </>
+            <a href={`${apiPath("id")}/auth/discord/install`} className={linkButton}>
+              {discord.connected ? "Reconnect" : "Connect Discord"}
+            </a>
           )}
         </IntegrationCard>
 
         {apps && <EdgeCard apps={apps} onChanged={setApps} />}
+
+        {switchTo && (
+          <Dialog
+            title={`Switch to ${switchTo}?`}
+            onClose={() => {
+              setSwitchTo(null);
+              setAsked(null);
+            }}
+          >
+            <div className="space-y-3 text-sm text-secondary-700">
+              <p>
+                Members sign in with {switchTo} from now on, and the apps message them there. You
+                sign in with the {switchTo} account you connect it with.
+              </p>
+              {onlyWithChat > 0 && (
+                <>
+                  <p>
+                    {onlyWithChat} {onlyWithChat === 1 ? "member signs" : "members sign"} in only
+                    with {current}. They can't sign in after the switch until they link another way
+                    on their Account page, or you give them a sign-in link from their page on
+                    Members.
+                  </p>
+                  {asked === null ? (
+                    <Button
+                      size="sm"
+                      variant="secondary"
+                      disabled={busy}
+                      onClick={() => void askToLink()}
+                    >
+                      Ask them on {current} first
+                    </Button>
+                  ) : (
+                    <p className="text-secondary-600">
+                      Sent {asked} {asked === 1 ? "message" : "messages"}. Switch once they've
+                      linked another way.
+                    </p>
+                  )}
+                </>
+              )}
+              <div className="flex flex-wrap gap-2 pt-2">
+                <a href={installUrl(switchTo)} className={linkButton}>
+                  Switch now
+                </a>
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  onClick={() => {
+                    setSwitchTo(null);
+                    setAsked(null);
+                  }}
+                >
+                  Cancel
+                </Button>
+              </div>
+            </div>
+          </Dialog>
+        )}
 
         {apps === null && !error && (
           <li>

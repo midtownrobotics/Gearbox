@@ -16,6 +16,7 @@ access: admin
 | Correct a member's name | | | Yes |
 | Make someone a mentor, or remove it | | | Yes |
 | Make someone an admin, or remove it | | | Yes, not themselves |
+| Make a sign-in link for someone | | | Yes, not for themselves |
 | Delete an account | | | Yes, not their own |
 
 Only admins manage members: being a mentor doesn't open these pages. Anyone else who opens them sees "Only your team's admins can manage the team." Make a mentor an admin too if they should manage members. For what each role adds in the apps, see [who can do what](/start/roles).
@@ -39,6 +40,10 @@ Members sign up from your team's home page with your team's Slack or Discord, or
 ## Give someone a role
 
 On a member's page, choose **Make mentor** or **Make admin** (**Remove mentor** or **Remove admin** to take it away). On your own page you can only change your mentor role: another admin has to remove your admin role.
+
+## Give someone a sign-in link
+
+For a member who can't sign in any other way (after your team switched chats, for example), choose **Make a sign-in link** on their page and send them the link yourself. It signs them in once, within an hour; they then link a way to sign in on their Account page. Anyone with the link can sign in as them, so send it only to them. Each link is in the team's Log, and every admin and the member get a message that one was made.
 
 ## Find someone
 

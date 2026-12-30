@@ -1,5 +1,4 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-import { leaveGuild } from "@g3/discord";
 import { SlackApiError } from "@g3/slack";
 import { and, desc, eq, gt, inArray, isNull, or } from "drizzle-orm";
 import { Hono } from "hono";
@@ -23,11 +22,12 @@ import {
   teamUiSettings,
 } from "../db/schema";
 import { CHAT_LABELS, chatForTeam, listChatChannels } from "../lib/chat";
-import { discordForTeam, removeDiscordInstallation } from "../lib/discord-install";
-import { dmMember } from "../lib/member-dm";
-import { methodOff } from "../lib/sign-in-methods";
+import { discordForTeam } from "../lib/discord-install";
+import { dmMember, dmMembers } from "../lib/member-dm";
+import { activeMember, createSignInLink, tellAboutSignInLink } from "../lib/sign-in-links";
+import { methodOff, onlyWithChat } from "../lib/sign-in-methods";
 import { NAME_MAX, cleanName } from "../lib/signup-name";
-import { removeInstallation, slackForTeam } from "../lib/slack-install";
+import { slackForTeam } from "../lib/slack-install";
 import { teamOfUser, teamUrl } from "../lib/team";
 import { appearanceChanges, logToTeam } from "../lib/team-log";
 import { isTeamUiSettings, loadTeamUi, renameTeam } from "../lib/team-ui";
@@ -254,6 +254,32 @@ export const adminRouter = new Hono<AppEnv>()
     }
 
     return c.json({ message: "User approved." });
+  })
+  // A one-time link that signs this member in (lib/sign-in-links.ts), for one who can't sign in
+  // any other way. Never for themselves. It goes in the team's log, and the member is told.
+  .post("/users/:id/sign-in-link", async (c) => {
+    const id = c.req.param("id");
+    const team = c.get("adminTeamId") as string;
+    const userId = c.get("userId") as string;
+    if (id === userId) return c.json({ error: "You can't make a sign-in link for yourself." }, 400);
+    const member = await activeMember(c.env, team, id);
+    if (!member) return c.json({ error: "Only an active member can get a sign-in link." }, 404);
+    const link = await createSignInLink(c.env, team, id, "admin");
+    await logToTeam(c.env, team, {
+      userId,
+      app: "id",
+      what: "Sign-in link made",
+      changed: [member.displayName],
+    });
+    const maker = await createDb(c.env.DB)
+      .select({ displayName: coreUsers.displayName })
+      .from(coreUsers)
+      .where(eq(coreUsers.id, userId))
+      .get();
+    c.executionCtx.waitUntil(
+      tellAboutSignInLink(c.env, team, member, { admin: maker?.displayName ?? "An admin" }),
+    );
+    return c.json(link);
   })
   .post("/users/:id/reject", async (c) => {
     const id = c.req.param("id");
@@ -546,6 +572,8 @@ export const adminRouter = new Hono<AppEnv>()
     const teamSlack = await slackForTeam(c.env, team);
     return c.json({
       connected: teamSlack !== null,
+      // Who'd need another way in after switching to Discord.
+      onlyWithIt: teamSlack ? (await onlyWithChat(createDb(c.env.DB), team, "slack")).length : 0,
       workspaceId: teamSlack?.workspaceId ?? null,
       workspaceName: teamSlack?.workspaceName ?? null,
       fromSettings: teamSlack?.fromSettings ?? false,
@@ -554,39 +582,41 @@ export const adminRouter = new Hono<AppEnv>()
   })
   // The team's Discord server, which an admin connects with /auth/discord/install.
   .get("/discord", async (c) => {
-    const teamDiscord = await discordForTeam(c.env, c.get("adminTeamId") as string);
+    const team = c.get("adminTeamId") as string;
+    const teamDiscord = await discordForTeam(c.env, team);
     return c.json({
       connected: teamDiscord !== null,
+      // Who'd need another way in after switching to Slack.
+      onlyWithIt: teamDiscord
+        ? (await onlyWithChat(createDb(c.env.DB), team, "discord")).length
+        : 0,
       guildId: teamDiscord?.guildId ?? null,
       guildName: teamDiscord?.guildName ?? null,
     });
   })
-  // Disconnects Discord: the bot leaves the server and the team forgets it.
-  .delete("/discord", async (c) => {
+  // Before switching chats: DMs the members who sign in only with the team's chat to link another
+  // way on their Account page, so they can still sign in after the switch.
+  .post("/chat/ask-to-link", async (c) => {
     const team = c.get("adminTeamId") as string;
-    const teamDiscord = await discordForTeam(c.env, team);
-    if (teamDiscord) {
-      await leaveGuild({ DISCORD_BOT_TOKEN: c.env.DISCORD_BOT_TOKEN }, teamDiscord.guildId).catch(
-        (err) => console.error("[discord] leaving the server failed", err),
-      );
-    }
-    await removeDiscordInstallation(c.env, team);
+    const chat = await chatForTeam(c.env, team);
+    if (!chat) return c.json({ error: "Your team has no chat connected." }, 409);
+    const ids = await onlyWithChat(createDb(c.env.DB), team, chat.provider);
+    const name = chat.provider === "slack" ? "Slack" : "Discord";
+    const sent =
+      ids.length === 0
+        ? { sent: 0, members: 0 }
+        : await dmMembers(
+            c.env,
+            team,
+            `🔗 Your team may switch its chat from ${name}. You sign in to Gearbox only with ${name}, so [link another way to sign in on your Account page](${teamUrl(c.env, team, "portal")}/account) to keep signing in after the switch.`,
+            inArray(coreUsers.id, ids),
+          );
     await logToTeam(c.env, team, {
       userId: c.get("userId") as string,
       app: "id",
-      what: "Discord disconnected",
+      what: "Asked members to link another sign-in",
     });
-    return c.json({ ok: true });
-  })
-  .delete("/slack", async (c) => {
-    const team = await teamOfUser(createDb(c.env.DB), c.get("userId") as string);
-    await removeInstallation(c.env, { teamId: team });
-    await logToTeam(c.env, team, {
-      userId: c.get("userId") as string,
-      app: "id",
-      what: "Slack disconnected",
-    });
-    return c.json({ ok: true });
+    return c.json({ sent: sent?.sent ?? 0, members: ids.length });
   })
   .get("/kiosk/devices", async (c) => {
     const db = createDb(c.env.DB);

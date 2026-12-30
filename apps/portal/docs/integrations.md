@@ -8,7 +8,7 @@ access: admin
 
 ## Slack or Discord
 
-A team uses one chat, Slack or Discord. It's connected when you sign up; [Integrations](team:portal/admin/integrations) lets admins connect it, reconnect it or disconnect it.
+A team uses one chat, Slack or Discord. It's connected when you sign up; [Integrations](team:portal/admin/integrations) lets admins connect it, reconnect it or switch to the other one. It can't be disconnected: members sign in with it.
 
 Gearbox uses it to:
 
@@ -18,7 +18,11 @@ Gearbox uses it to:
 
 To get direct messages, each member links the chat to their account on their [Account page](account) (signing up through the chat does this already).
 
-To switch from one to the other, disconnect the one you have first.
+### Switch to the other one
+
+Choose **Switch to Discord** (or **Switch to Slack**) and connect it the usual way. Your own account is linked to the new one as you connect it, and the old one stops working once the new one is connected.
+
+Members who sign in only with the old chat can't sign in after the switch until they link another way to sign in on their Account page. Before you switch, the page says how many there are: **Ask them first** sends each of them a message on the old chat. Anyone left out afterwards can get a sign-in link from their page on Members.
 
 ## Edge boxes
 

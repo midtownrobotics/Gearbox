@@ -23,9 +23,7 @@ type Blocked = { app: DemoWorker; method: string; path: RegExp };
 export const DEMO_BLOCKED: readonly Blocked[] = [
   // Sign-in, accounts and kiosks: the three visitor accounts are shared.
   { app: "id", method: "*", path: /^\/slack\/install/ },
-  { app: "id", method: "DELETE", path: /^\/admin\/slack$/ },
   { app: "id", method: "*", path: /^\/auth\/discord\/(install|link)/ },
-  { app: "id", method: "DELETE", path: /^\/admin\/discord$/ },
   { app: "id", method: "PUT", path: /^\/admin\/team\/sign-in/ },
   // Team Appearance: visitors can try the editor, but not save it.
   { app: "id", method: "PUT", path: /^\/admin\/team\/ui/ },

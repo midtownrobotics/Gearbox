@@ -100,6 +100,6 @@ Tests: G3ID (install, OAuth sign-in and sign-up with and without server membersh
 | Decision | Choice | Status |
 | --- | --- | --- |
 | Discord is a new vendor (roadmap rule: needs the owners' yes) | Yes: free, no paid add-on, no new Cloudflare product | Confirmed 16 October 2026 |
-| Can a team connect both Slack and Discord? | One at a time. Then DMs, the always-on sign-in method and the channel pickers each have one answer. A team switches by disconnecting one and connecting the other | Confirmed 16 October 2026 |
+| Can a team connect both Slack and Discord? | One at a time. Then DMs, the always-on sign-in method and the channel pickers each have one answer. A team switches by connecting the other one, which replaces it; there's no disconnecting (29 December 2026, issue #400) | Confirmed 16 October 2026 |
 | How members sign in with Discord | Discord OAuth plus a server-membership check, instead of the Slack code flow (which would need the Gateway, an always-on Durable Object) | Confirmed 16 October 2026 |
 | Separate Discord apps for production and staging | Yes, like Slack | Confirmed 16 October 2026 |

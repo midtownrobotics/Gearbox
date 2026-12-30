@@ -81,8 +81,8 @@ export async function teamForWorkspace(env: Env, workspaceId: string): Promise<s
 }
 
 /**
- * Saves (or replaces) a team's workspace. "taken" if another team already has that workspace,
- * "discord" when the team has Discord connected (it disconnects Discord first).
+ * Saves (or replaces) a team's workspace. "taken" if another team already has that workspace;
+ * "switched" when the team had Discord, which it forgets in the same batch (a team has one chat).
  */
 export async function saveInstallation(
   env: Env,
@@ -95,10 +95,10 @@ export async function saveInstallation(
     /** The admin who connected it; null when it came with the team's sign-up. */
     installedBy: string | null;
   },
-): Promise<"saved" | "taken" | "discord"> {
+): Promise<"saved" | "taken" | "switched"> {
   const owner = await teamForWorkspace(env, install.workspaceId);
   if (owner && owner !== install.teamId) return "taken";
-  if (await hasDiscord(env, install.teamId)) return "discord";
+  const hadDiscord = await hasDiscord(env, install.teamId);
   const now = Math.floor(Date.now() / 1000);
   const values = {
     slackTeamId: install.workspaceId,
@@ -108,14 +108,18 @@ export async function saveInstallation(
     installedBy: install.installedBy,
     updatedAt: now,
   };
-  await createDb(env.DB)
-    .insert(slackInstallations)
-    .values({ teamId: install.teamId, createdAt: now, ...values })
-    .onConflictDoUpdate({ target: slackInstallations.teamId, set: values });
-  return "saved";
+  const db = createDb(env.DB);
+  await db.batch([
+    db
+      .insert(slackInstallations)
+      .values({ teamId: install.teamId, createdAt: now, ...values })
+      .onConflictDoUpdate({ target: slackInstallations.teamId, set: values }),
+    db.delete(discordInstallations).where(eq(discordInstallations.teamId, install.teamId)),
+  ]);
+  return hadDiscord ? "switched" : "saved";
 }
 
-/** Forgets a team's workspace (the admin disconnected it, or Slack says the app was removed). */
+/** Forgets a team's workspace (Slack says the app was removed, or the team switched to Discord). */
 export async function removeInstallation(
   env: Env,
   by: { teamId: string } | { workspaceId: string },

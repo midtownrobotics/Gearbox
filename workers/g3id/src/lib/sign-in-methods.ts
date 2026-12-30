@@ -1,8 +1,13 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import { isDemoTeam } from "@g3/site-config";
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { createDb } from "../db";
-import { discordInstallations, teamSignInMethods } from "../db/schema";
+import {
+  coreUserIdentities,
+  coreUsers,
+  discordInstallations,
+  teamSignInMethods,
+} from "../db/schema";
 import type { AppEnv } from "../types";
 import { emailSignInReady } from "./email-sign-in";
 
@@ -111,3 +116,30 @@ export async function methodOff(
   const chat = methods.discord ? "Discord" : methods.slack ? "Slack" : null;
   return `Your team doesn't use ${METHOD_LABELS[method]} to sign in.${chat ? ` Sign in with ${chat} instead.` : ""}`;
 }
+
+/**
+ * The team's active members who sign in only with its chat (`chat`): after a switch to the other
+ * one, they can't sign in until they link another way (a chat sign-up refuses an email that has an
+ * account), or an admin gives them a sign-in link (lib/sign-in-links.ts).
+ */
+export async function onlyWithChat(
+  db: Db,
+  teamId: string,
+  chat: "slack" | "discord",
+): Promise<string[]> {
+  const rows = await db
+    .select({ userId: coreUserIdentities.userId, provider: coreUserIdentities.provider })
+    .from(coreUserIdentities)
+    .innerJoin(coreUsers, eq(coreUsers.id, coreUserIdentities.userId))
+    .where(and(eq(coreUsers.teamId, teamId), eq(coreUsers.status, "active")))
+    .all();
+  const byUser = new Map<string, Set<string>>();
+  for (const r of rows) byUser.set(r.userId, (byUser.get(r.userId) ?? new Set()).add(r.provider));
+  return [...byUser]
+    .filter(
+      ([, providers]) => providers.has(chat) && [...providers].every((p) => isChatProvider(p)),
+    )
+    .map(([userId]) => userId);
+}
+
+const isChatProvider = (provider: string) => provider === "slack" || provider === "discord";

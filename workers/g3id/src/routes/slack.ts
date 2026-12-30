@@ -1,10 +1,13 @@
 // SPDX-License-Identifier: AGPL-3.0-only
+import { leaveGuild } from "@g3/discord";
 import { signInCallbackApiUrl } from "@g3/site-config";
 import { SLACK_BOT_SCOPES, sendDM, verifySlackSignature } from "@g3/slack";
-import { and, eq } from "drizzle-orm";
+import { and, eq, or } from "drizzle-orm";
 import { Hono } from "hono";
 import { createDb } from "../db";
-import { coreSlackLinkCodes } from "../db/schema";
+import { coreSlackLinkCodes, coreUserIdentities, coreUsers } from "../db/schema";
+import { discordForTeam } from "../lib/discord-install";
+import { newId } from "../lib/id";
 import { handleSlackCode } from "../lib/slack-code";
 import {
   removeInstallation,
@@ -85,11 +88,20 @@ export const slackRouter = new Hono<AppEnv>()
       access_token?: string;
       bot_user_id?: string;
       team?: { id: string; name?: string };
+      /** The admin who installed it, on Slack. */
+      authed_user?: { id?: string };
     };
     if (!data.ok || !data.access_token || !data.team) {
       return fail("Slack didn't finish connecting. Please try again.");
     }
 
+    // Switching from Discord: the admin must be able to sign in with Slack before Discord goes.
+    const discord = await discordForTeam(c.env, team);
+    const slackUserId = data.authed_user?.id ?? "";
+    if (discord) {
+      const linked = await linkSlack(c.env, userId, slackUserId);
+      if (linked !== "ok") return fail(`${linked} Discord is still connected.`);
+    }
     const result = await saveInstallation(c.env, {
       teamId: team,
       workspaceId: data.team.id,
@@ -100,11 +112,19 @@ export const slackRouter = new Hono<AppEnv>()
     });
     if (result === "taken")
       return fail("That Slack workspace is already connected to another team.");
-    if (result === "discord") return fail("Disconnect Discord before connecting Slack.");
+    // The admin who installed it can sign in with it too.
+    if (!discord) await linkSlack(c.env, userId, slackUserId);
+    if (discord) {
+      c.executionCtx.waitUntil(
+        leaveGuild({ DISCORD_BOT_TOKEN: c.env.DISCORD_BOT_TOKEN }, discord.guildId).catch((err) =>
+          console.error("[discord] leaving the server failed", err),
+        ),
+      );
+    }
     await logToTeam(c.env, team, {
       userId,
       app: "id",
-      what: "Slack connected",
+      what: discord ? "Switched from Discord to Slack" : "Slack connected",
       changed: [data.team.name ?? data.team.id],
     });
     return back("connected=1");
@@ -260,3 +280,44 @@ export const slackRouter = new Hono<AppEnv>()
 
     return c.text("", 200);
   });
+
+/** Links the admin who installed the app to their Slack account, unless that can't be done. */
+async function linkSlack(
+  env: AppEnv["Bindings"],
+  userId: string,
+  slackUserId: string,
+): Promise<"ok" | string> {
+  if (!slackUserId) return "Slack didn't say who you are there.";
+  const db = createDb(env.DB);
+  const user = await db
+    .select({ status: coreUsers.status })
+    .from(coreUsers)
+    .where(eq(coreUsers.id, userId))
+    .get();
+  if (!user || user.status !== "active") return "Your account is not active.";
+  const linked = await db
+    .select({ userId: coreUserIdentities.userId, providerId: coreUserIdentities.providerId })
+    .from(coreUserIdentities)
+    .where(
+      and(
+        eq(coreUserIdentities.provider, "slack"),
+        or(eq(coreUserIdentities.providerId, slackUserId), eq(coreUserIdentities.userId, userId)),
+      ),
+    )
+    .all();
+  if (linked.some((l) => l.userId === userId && l.providerId === slackUserId)) return "ok";
+  if (linked.some((l) => l.providerId === slackUserId)) {
+    return "This Slack account is already linked to a different account.";
+  }
+  if (linked.length > 0) return "Your account already has a different Slack account linked.";
+  const now = Math.floor(Date.now() / 1000);
+  await db.insert(coreUserIdentities).values({
+    id: newId(),
+    userId,
+    provider: "slack",
+    providerId: slackUserId,
+    createdAt: now,
+    updatedAt: now,
+  });
+  return "ok";
+}
